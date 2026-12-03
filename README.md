@@ -5,15 +5,15 @@
 
 ## Windows
 
-[下载 Windows 1.0.32 安装包](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.32-windows.1)（x64，未签名 NotSigned）。本次未执行实际覆盖安装，真实模型服务需在软件内配置。
+[下载 Windows x64 1.0.44 安装包](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.1/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。已完成本机安装和既有数据文件校验。模型服务在软件内配置。
 
-[对应 Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.32)保存在同仓库发布分支；Mac/Android 主线保持现有实现。
+[Windows 1.0.44 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.1)
 
-以下为 Windows 1.0.32 当前构建在隔离合成数据中的真实运行截图（1440 × 932）。截图使用独立验收身份，与发布程序共享 409 项构建输入；红色标题栏为隔离标识，未配置真实 API Key。
+以下是在 Windows 隔离构建中截取的实际界面（1440 × 900），使用合成数据。
 
-| 聊天主页 | 模型选择 |
+| 聊天主页 | RelayCore 模型选择 |
 | --- | --- |
-| ![Windows 聊天主页](docs/release-previews/v1.0.32-windows.1/windows-home.jpg) | ![Windows 模型选择](docs/release-previews/v1.0.32-windows.1/windows-models.jpg) |
+| ![Windows 聊天主页](docs/release-previews/v1.0.44-windows.1/windows-home.jpg) | ![Windows RelayCore 模型](docs/release-previews/v1.0.44-windows.1/windows-models.jpg) |
 
 ## 下载
 
