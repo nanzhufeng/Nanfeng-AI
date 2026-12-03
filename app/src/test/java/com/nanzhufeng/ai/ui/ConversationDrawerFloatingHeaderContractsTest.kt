@@ -12,7 +12,7 @@ class ConversationDrawerFloatingHeaderContractsTest {
             source.indexOf("private fun ConversationNavigationDrawer"),
             source.indexOf("private fun ConversationBatchEditControls"),
         )
-        val headerStart = drawer.indexOf(".align(Alignment.TopStart)")
+        val headerStart = drawer.indexOf(".align(Alignment.TopCenter)")
         val header = drawer.substring(headerStart, drawer.lastIndexOf("if (batchEditing)"))
 
         assertTrue(drawer.contains("val drawerIdentityVisualSize = scaledAppIconSize(36.dp)"))
@@ -22,7 +22,7 @@ class ConversationDrawerFloatingHeaderContractsTest {
         assertTrue(header.contains(".zIndex(1f)"))
         assertTrue(header.contains(".statusBarsPadding()"))
         assertTrue(header.contains("R.drawable.nanfeng_ai_icon_foreground_image"))
-        assertTrue(header.contains("Text(\n                    \"南枫 AI\","))
+        assertTrue(header.contains("Text(\n                        \"南枫 AI\","))
         assertTrue(header.contains("fontSize = scaledAppTextUnit(22.sp)"))
         assertTrue(header.contains("fontFamily = DrawerIdentityRoundedFontFamily"))
         assertTrue(header.contains("fontWeight = FontWeight.Bold"))

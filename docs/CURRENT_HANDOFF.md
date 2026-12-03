@@ -4,6 +4,18 @@
 
 ## 当前目标与已完成
 
+- 2026-12-03 [GitHub Android 1.0.47](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.47) 对应同签名 OPPO 覆盖验收的冻结正式 APK 和本次 Android 源码。README Android 预览取自该 APK 在隔离模拟器的运行画面。macOS 下载仍为 1.0.44。
+
+- 2026-12-03 Android 普通侧栏右下搜索／设置胶囊已在工作树加宽。两项各自 64dp × 48dp，隔离模拟器在 413dp 与 320dp 窗口核验各自外缘有效。OPPO 已同签名保数据覆盖至正式 1.0.47（111）并正常启动。[覆盖回执](verification/2026-12-03-android-drawer-controls-cover/REPORT.md)。
+
+- 2026-12-03 磨砂透底修正已进入工作树。中性盖层由 88% 降至 64%，隔离模拟器以同一合成会话对比 1.0.46 正式包，确认底页模糊轮廓更明显。开发包与 JVM 通过，这项透底改动已随 1.0.47 覆盖到 OPPO。
+
+- 2026-12-03 侧栏二次修正已在工作树验证。前景随滑出快速聚焦，底页按位置连续增模糊，使用覆盖整窗的中性磨砂消掉滑动接缝。通过 Android 开发包、JVM 与硬件加速隔离模拟器逐帧验收。OPPO 已同签名保数据覆盖正式 1.0.46（110），正常启动。真机侧栏手感待验。[覆盖回执](verification/2026-12-03-android-drawer-focus-cover/REPORT.md)。
+
+- 2026-12-03 Android 工作树已完成全屏磨砂侧栏。普通侧栏保留原入口和行操作，搜索移至右下与设置合并。手机外屏及展开屏尺寸已在 Android 35 隔离模拟器验收横向位移与展开后画面。Android JVM、Release 和 Lint 通过。OPPO 正式版已同签名保数据覆盖至 1.0.45（109）并正常启动，GitHub Release 仍为 v1.0.44。真机手感待验。[覆盖回执](verification/2026-12-03-android-drawer-cover/REPORT.md)。
+
+- 2026-12-03 v1.0.44 已在 [GitHub 正式发布](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44)，同版本 Android APK 和 macOS DMG 两个公开下载与冻结本地包逐字节一致。源码和四张隔离预览已推送 `main`，标签定位 `6a52898af5b7d5d4da3a285d5e52150b504d990d`。Android 复用原签名 code108 精确包，Mac DMG 以原 Apple Development 证书签署并验证。
+
 - 2026-11-22 Android 侧栏和顶部会话重命名已修复。标题刷新保留弹窗及输入，保存以标题版本为条件，从最新事务快照写入，保存结果决定关闭或在原地显示错误。OPPO 已同签名覆盖 1.0.44（code108）并正常启动，真机改名交互待验。见[OPPO 覆盖回执](verification/2026-11-22-android-rename-cover/REPORT.md)。 测试见[项目状态](PROJECT_STATUS.md#tests)。
 
 - 2026-11-21 双端源码同位升级 RelayCore GPT-6.2 Astra、Gemini 4 Hydrogen／Carbon、直连 Qwen4 Max／Qwen3.8 Flash；原 Auto 槽位和服务凭据分组沿用。Mercury 3 当前无供应端点，停止新选模并保留历史身份。OPPO（code107）和 Mac 同签名正式 1.0.43 已覆盖并正常启动，见[双端覆盖回执](verification/2026-11-21-model-refresh-cover/REPORT.md)。新模型的真实响应、来源和 RelayCore 实扣待验。
@@ -22,7 +34,7 @@
 
 ## 下一动作与待验
 
-1. 现装 Android 1.0.44、Mac 1.0.43。手机实际聊天业务UI仍未验；原授权范围内直接推进，不再重复询问。主设备禁connected类、Debug／仪器／uiautomator／UI自动化／卸载清数据。
+1. 现装 Android 1.0.47、Mac 1.0.43。手机实际聊天业务UI仍未验；原授权范围内直接推进，不再重复询问。主设备禁connected类、Debug／仪器／uiautomator／UI自动化／卸载清数据。
 2. 自动记忆使用 DeepSeek Flash→GLM-5.3 Flash→Qwen3.8 Flash，自动内容更新、手动编辑／停用／删除保留。原失败正式来源仍待正常自然恢复，不用解析修复／安装证明入库；Mac窗口2026-11-03 01:18起，睡眠可延后，完整两周期未验。
 3. ai-2回读PAUSED，禁止恢复或替代项目定时跟进。原history-cycle私有baseline/events/config完整保留；本轮私有诊断根下`history-cycle-continuation`副本沿原observation_started_ms，仅更新Mac期望1.0.39／hash，手机期望已同步为1.0.39及最终APK哈希。正常到期人工只读观察；不force-run／改时间／写正式库。
 4. 原复杂问题、全部材料／联网组合、后台实扣、原截图精确Attempt、Opus EOF/499发起方、历史partial／UNKNOWN、线上同步／网关、Windows／公证等缺口保持原归档适用范围，不因代表短题关闭。

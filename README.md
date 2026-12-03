@@ -17,18 +17,18 @@
 
 ## 下载
 
-当前发布：[v1.0.44](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44)
-
-- Android：[APK](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44/Nanfeng-AI-Android-1.0.44.apk)
-- macOS：[DMG](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44/Nanfeng-AI-macOS-1.0.44.dmg)（开发签名，未公证）
+- Android 1.0.47 · [下载 APK](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.47/Nanfeng-AI-Android-1.0.47.apk) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.47)
+- macOS 1.0.44 · [下载 DMG](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44/Nanfeng-AI-macOS-1.0.44.dmg)（开发签名，未公证）
 
 ## 预览
 
 ### Android
 
-| 对话 | 设置 |
+| 对话 | 全屏磨砂侧栏 |
 | --- | --- |
-| ![Android 对话](docs/preview/android-conversation-1.0.44.jpg) | ![Android 设置界面](docs/preview/android-settings-1.0.44.jpg) |
+| ![Android 对话](docs/preview/android-conversation-1.0.47.jpg) | ![Android 全屏磨砂侧栏](docs/preview/android-drawer-1.0.47.jpg) |
+
+Android 1.0.47 正式 APK，Pixel 7 隔离模拟器（1140 × 2616），合成会话。
 
 ### macOS
 
@@ -36,7 +36,7 @@
 | --- | --- |
 | ![macOS 正常对话界面](docs/preview/macos-conversation-1.0.44.jpg) | ![macOS 个性化设置](docs/preview/macos-settings-1.0.44.jpg) |
 
-v1.0.44 隔离运行截图。Android 使用 Pixel 7 模拟器（1080 × 2400），macOS 使用 Apple Silicon 原生应用的独立验收身份（1440 × 900 点）。
+macOS 1.0.44，Apple Silicon 原生应用的独立验收身份（1440 × 900 点）。
 
 ## 源码
 

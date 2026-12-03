@@ -178,7 +178,6 @@ internal var ConversationDrawerCanvas by mutableStateOf(Color(0xFFF2F2F2))
 /** Ordinary conversation rows merge into the uninterrupted drawer base; only selected controls lift. */
 internal var ConversationDrawerRowSurface by mutableStateOf(ConversationDrawerBaseSurface)
 /** The drawer's search and planned shortcuts need one clear gray step above its continuous canvas. */
-internal var ConversationDrawerQuickActionSurface by mutableStateOf(Color(0xFFEBEEEC))
 // Only the page canvas is gray. Any surface that carries controls or readable
 // information must remain fully bright, including the settings entry cards.
 internal var ForegroundSurface by mutableStateOf(Color.White)
@@ -253,7 +252,6 @@ private fun applyAppearancePalette(dark: Boolean) {
         ConversationDrawerBaseSurface = Color(0xFF323232)
         ConversationDrawerCanvas = Color(0xFF323232)
         ConversationDrawerRowSurface = ConversationDrawerBaseSurface
-        ConversationDrawerQuickActionSurface = Color(0xFF454545)
         ForegroundSurface = Color(0xFF484848)
         BrandGreen = Color(0xFF75CBB0)
         AccentOrangeSoft = Color(0xFF5A4031)
@@ -279,7 +277,6 @@ private fun applyAppearancePalette(dark: Boolean) {
         ConversationDrawerBaseSurface = Color.White
         ConversationDrawerCanvas = Color(0xFFF2F2F2)
         ConversationDrawerRowSurface = ConversationDrawerBaseSurface
-        ConversationDrawerQuickActionSurface = Color(0xFFEBEEEC)
         ForegroundSurface = Color.White
         BrandGreen = Color(0xFF167A61)
         AccentOrangeSoft = Color(0xFFFFF1E5)
@@ -2967,6 +2964,7 @@ private fun FeatureReviewSettingsCard() {
             Text("功能审阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text("已确认：历史资料自动整理并更新自动记忆，保留手动内容。入口：个性化 → 历史资料库；沿用记忆摘要页，无新增常驻按键。理由：复用同次提取，减少费用；后续回答仍受启用记忆开关控制。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：定位为多模型聊天 AI，默认只显示对话区。", color = SecondaryText)
+            Text("建议保留全屏磨砂侧栏。从对话页打开，左上返回关闭，底部集中新对话、搜索和设置。铺满屏幕后，返回键提供明确的退出入口。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：南枫岛仅在后台生成时显示；前台不显示灵动岛，设置反馈沿用页面内提示，无新增常驻按钮。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("真实阶段、模型与已保存文字量帮助确认后台任务；语音、Agent步骤及跨App任务中心待评估，暂不新增入口。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("已确认：附件联网核验覆盖文本、表格、Office正文、可读PDF及ZIP文档；单附件、多附件和混合类型共同取要点，沿用原入口。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)

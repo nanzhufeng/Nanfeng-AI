@@ -1,7 +1,6 @@
 package com.nanzhufeng.ai.ui
 
 import java.io.File
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +8,7 @@ import org.junit.Test
 class ConversationDrawerEdgeFadeContractsTest {
     private val workspaceSource = File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
     private val edgeFadeSource = File("src/main/java/com/nanzhufeng/ai/ui/ConversationEdgeGrayFade.kt").readText()
+    private val glassSource = File("src/main/java/com/nanzhufeng/ai/ui/ConversationDrawerGlass.kt").readText()
     private val appSource = File("src/main/java/com/nanzhufeng/ai/ui/NanfengAiApp.kt").readText()
 
     @Test
@@ -27,11 +27,11 @@ class ConversationDrawerEdgeFadeContractsTest {
             workspaceSource.indexOf("private fun ConversationNavigationDrawer"),
             workspaceSource.indexOf("private fun ConversationBatchEditControls"),
         )
-        assertTrue(drawer.contains(".conversationEdgeGrayFade(edgeColor = ConversationDrawerBaseSurface)"))
+        assertTrue(drawer.contains(".conversationDrawerScrollFade(drawerListState,"))
         assertFalse(drawer.contains("conversationEdgeGrayFade(edgeColor = ConversationDrawerCanvas)"))
         assertFalse(drawer.contains("DrawerContentEdgeGrayFade"))
         val viewport = drawer.substring(drawer.indexOf("LazyColumn("), drawer.indexOf(") {", drawer.indexOf("LazyColumn(")) + 3)
-        assertTrue(viewport.contains(".conversationEdgeGrayFade(edgeColor = ConversationDrawerBaseSurface)"))
+        assertTrue(viewport.contains(".conversationDrawerScrollFade(drawerListState,"))
         assertTrue(viewport.contains("contentPadding = PaddingValues(top = drawerContentTopInset)"))
         assertFalse(viewport.contains("verticalScroll(rememberScrollState())"))
         assertTrue(drawer.contains("items(\n                        items = pinned,"))
@@ -39,16 +39,18 @@ class ConversationDrawerEdgeFadeContractsTest {
     }
 
     @Test
-    fun `drawer keeps a bright base through the status bar while gray remains edge-only`() {
+    fun `glass fills the drawer and list edges fade by masking content`() {
         assertTrue(appSource.contains("ConversationDrawerBaseSurface by mutableStateOf(Color.White)"))
         assertTrue(appSource.contains("ConversationDrawerCanvas by mutableStateOf(Color(0xFFF2F2F2))"))
-        assertTrue(workspaceSource.contains("drawerTonalElevation = 0.dp"))
-        assertTrue(workspaceSource.contains(".fillMaxHeight()\n                        .background(ConversationDrawerBaseSurface)"))
-        assertEquals(3, Regex("Box\\(.*fillMaxSize\\(\\)\\.background\\(ConversationDrawerBaseSurface\\)\\)").findAll(workspaceSource).count())
+        assertTrue(workspaceSource.contains(".fillMaxSize()\n                        .conversationDrawerMotion"))
+        assertTrue(glassSource.contains("BlendMode.DstIn"))
+        assertTrue(glassSource.contains("state.canScrollBackward"))
+        assertTrue(glassSource.contains("state.canScrollForward"))
+        assertFalse(workspaceSource.contains(".background(ConversationDrawerBaseSurface)"))
     }
 
     @Test
-    fun `drawer quick actions retain their own neutral surfaces and readable centered text`() {
+    fun `drawer quick actions keep readable icons and text`() {
         val drawer = workspaceSource.substring(
             workspaceSource.indexOf("private fun ConversationNavigationDrawer"),
             workspaceSource.indexOf("private fun WorkProjectNavigationDrawer"),
@@ -57,16 +59,12 @@ class ConversationDrawerEdgeFadeContractsTest {
             workspaceSource.indexOf("private fun ConversationNavigationRow"),
             workspaceSource.indexOf("private fun ConversationRowSwipeActions"),
         )
-        assertTrue(drawer.countOccurrences("color = ConversationDrawerQuickActionSurface") >= 1)
         assertTrue(drawer.contains("color = Color.Transparent"))
         assertTrue(drawer.countOccurrences("shape = P5AInteractiveShape") >= 2)
-        assertTrue(drawer.contains(".height(42.dp)"))
         assertTrue(drawer.contains(".height(48.dp)"))
-        assertTrue(drawer.contains("horizontalArrangement = Arrangement.Center,"))
         assertTrue(drawer.contains("horizontalArrangement = Arrangement.Start,"))
-        assertTrue(drawer.contains("Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(scaledAppIconSize(17.dp)), tint = BodyText"))
+        assertTrue(drawer.contains("Icons.Rounded.Search, contentDescription = \"搜索\", tint = BodyText"))
         assertTrue(drawer.contains("Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(scaledAppIconSize(24.dp)), tint = BodyText"))
-        assertTrue(drawer.contains("\"搜索\","))
         assertTrue(drawer.contains("\"定时任务\","))
         assertFalse(drawer.contains("\"已计划\","))
         assertTrue(drawer.countOccurrences("fontSize = scaledConversationTextUnit(16.sp)") >= 2)

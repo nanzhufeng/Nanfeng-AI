@@ -9,7 +9,7 @@ class ConversationDrawerGeometryContractsTest {
     fun `drawer reaches both system edges and tightens text rows without reducing card gaps`() {
         val source = File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
         val drawer = source.substring(
-            source.indexOf("ModalDrawerSheet("),
+            source.indexOf("ModalNavigationDrawer("),
             source.indexOf("private fun ConversationNavigationDrawer"),
         )
         val row = source.substring(
@@ -17,8 +17,10 @@ class ConversationDrawerGeometryContractsTest {
             source.indexOf("private data class ConversationActionMenuTarget"),
         )
 
-        assertTrue(drawer.contains("drawerShape = RectangleShape"))
-        assertTrue(drawer.contains("windowInsets = WindowInsets(0, 0, 0, 0)"))
+        assertTrue(drawer.contains(".fillMaxSize()\n                        .conversationDrawerMotion"))
+        assertTrue(drawer.contains("scrimColor = Color.Transparent"))
+        assertTrue(drawer.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
+        assertTrue(drawer.contains(".conversationDrawerMotion(drawerState)"))
         assertTrue(source.contains("Modifier.fillMaxSize().statusBarsPadding().padding("))
         assertTrue(row.contains("val baseRowHeight = if (batchEditing) 44.dp else 36.dp"))
         assertTrue(source.contains("verticalArrangement = Arrangement.spacedBy(8.dp)"))

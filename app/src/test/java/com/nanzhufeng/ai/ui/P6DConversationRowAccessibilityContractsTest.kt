@@ -53,10 +53,10 @@ class P6DConversationRowAccessibilityContractsTest {
     fun `conversation drawer keeps full canvas swipe and completes opening quickly`() {
         for (token in listOf(
             "gesturesEnabled = true",
-            "Modifier.quickConversationDrawerOpen",
-            "QuickDrawerOpenTravel = 36.dp",
-            "kotlinx.coroutines.yield()",
-            "if (openRequested) onOpen()",
+            "Modifier.quickConversationDrawerSwipe(towardOpen = true",
+            "Modifier.quickConversationDrawerSwipe(towardOpen = false",
+            "QuickDrawerSwipeTravel = 36.dp",
+            "travel > abs(delta.y) * QuickDrawerSwipeHorizontalRatio",
             ".then(quickDrawerOpenModifier)",
         )) assertTrue("quick drawer gesture must retain $token", source.contains(token))
     }
@@ -165,7 +165,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(drawer.contains("fun dismissRevealedConversation(): Boolean"))
         assertTrue(drawer.contains("enabled = revealedConversationId != null"))
         assertTrue(drawer.contains("if (!dismissRevealedConversation()) { onClearWatchLater(id); onSelect(id) }"))
-        assertTrue(drawer.contains("padding(start = 5.dp, end = 5.dp, top = 16.dp"))
+        assertTrue(drawer.contains(".conversationDrawerScrollFade(drawerListState,"))
         assertTrue(drawer.contains("verticalArrangement = Arrangement.spacedBy(8.dp)"))
         assertTrue(row.contains("else if (revealed) onRevealChanged(false)"))
         assertTrue(drawer.contains("ConversationManagementAction.PIN else ConversationManagementAction.UNPIN"))
@@ -173,7 +173,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(drawer.contains("ConversationRowSwipeAction.RENAME -> onRequestRename(conversation)"))
         assertTrue(drawer.contains("ConversationRowSwipeAction.DELETE -> if (cloudListVisible) onCancelConversationSync(conversation) else onRequestDelete(conversation)"))
         assertFalse(row.contains("ConversationManagementAction.SOFT_DELETE"))
-        assertTrue("the normal row surface must hide the action strip until it is swiped", row.contains("color = if (selected) AccentOrangeSoft else ConversationDrawerRowSurface"))
+        assertTrue("a moving row stays opaque over its action strip", row.contains("glass && translatedPx == 0f -> Color.Transparent") && row.contains("else -> ConversationDrawerRowSurface"))
         assertFalse("a transparent normal row leaks the underlying swipe actions", row.contains("color = if (selected) AccentOrangeSoft else Color.Transparent"))
         assertTrue("the opaque conversation surface must occupy the complete row height", row.contains("modifier = Modifier.fillMaxSize()"))
         val actions = row.substring(row.indexOf("private fun ConversationRowSwipeActions"))
@@ -518,8 +518,8 @@ class P6DConversationRowAccessibilityContractsTest {
     fun `FB-P6-091 Android drawer search opens a compact full screen search destination`() {
         val drawer = source.substring(source.indexOf("private fun ConversationNavigationDrawer"), source.indexOf("internal fun ConversationManagementSettingsCard"))
         val page = source.substring(source.indexOf("private fun ConversationSearchPage"), source.indexOf("private fun SearchAllOrTextResults"))
-        assertTrue(drawer.contains(".height(42.dp)"))
-        assertTrue(drawer.contains("onOpenSearchPage"))
+        assertTrue(drawer.contains("Icons.Rounded.Search, contentDescription = \"搜索\""))
+        assertTrue(drawer.contains("if (!dismissRevealedConversation()) onOpenSearchPage()"))
         assertFalse(drawer.contains("最近搜索"))
         assertTrue(page.contains("DialogProperties(usePlatformDefaultWidth = false"))
         assertTrue(page.contains("statusBarsPadding()"))
@@ -558,15 +558,15 @@ class P6DConversationRowAccessibilityContractsTest {
     }
 
     @Test
-    fun `Android conversation drawer keeps a hard-edge-free base and gray edge fade`() {
+    fun `Android conversation drawer fills the viewport with glass and retains its navigation owner`() {
         assertTrue(appSource.contains("PageBackground by mutableStateOf(Color(0xFFF7F7F7))"))
         assertTrue(appSource.contains("ConversationDrawerBaseSurface by mutableStateOf(Color.White)"))
         assertTrue(appSource.contains("ConversationDrawerCanvas by mutableStateOf(Color(0xFFF2F2F2))"))
         assertTrue(appSource.contains("ConversationDrawerRowSurface by mutableStateOf(ConversationDrawerBaseSurface)"))
         assertTrue(appSource.contains("ForegroundSurface by mutableStateOf(Color.White)"))
-        assertTrue(source.contains("drawerContainerColor = ConversationDrawerBaseSurface"))
-        assertTrue(source.contains(".requiredWidth(drawerWidth)"))
-        assertTrue(source.contains(".then(closedDrawerSemanticsModifier)"))
+        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
+        assertTrue(source.contains("scrimColor = Color.Transparent"))
+        assertTrue(source.contains("else closedDrawerSemanticsModifier"))
         assertTrue(source.contains("ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color.White)"))
         assertTrue(source.contains("LaunchedEffect(drawerOpen)"))
         assertTrue(source.contains("snapshotFlow { drawerState.currentValue }"))
@@ -581,11 +581,13 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(drawer.contains("onClick = { if (!dismissRevealedConversation()) onCreate() }"))
         assertTrue(source.contains("ConversationDrawerSettingsPillWidth = 108.dp"))
         assertFalse(source.contains("ConversationDrawerNewConversationPillWidth"))
-        assertTrue(drawer.contains("width(ConversationDrawerSettingsPillWidth)"))
+        assertTrue(drawer.contains("Icon(Icons.Rounded.Search, contentDescription = \"搜索\", tint = BodyText)"))
         assertFalse(drawer.contains("width(ConversationDrawerNewConversationPillWidth)"))
-        assertTrue(drawer.contains("IconButton(onClick = { if (!dismissRevealedConversation()) onOpenRoute(P5ARoute.SETTINGS) }, modifier = Modifier.fillMaxSize())"))
+        assertTrue(drawer.contains("onClick = { if (!dismissRevealedConversation()) onOpenRoute(P5ARoute.SETTINGS) }"))
+        assertTrue(drawer.contains("val utilityButtonSize = Modifier.size(width = 64.dp, height = 48.dp)"))
+        assertEquals(2, "modifier = utilityButtonSize".toRegex().findAll(drawer).count())
         assertTrue(drawer.contains("modifier = Modifier.align(Alignment.BottomCenter)"))
-        assertTrue(drawer.contains(".conversationEdgeGrayFade(edgeColor = ConversationDrawerBaseSurface)"))
+        assertTrue(drawer.contains(".conversationDrawerScrollFade(drawerListState,"))
         assertTrue(drawer.contains("LazyColumn("))
         assertTrue(drawer.contains("contentPadding = PaddingValues(top = drawerContentTopInset)"))
         assertFalse(drawer.contains(".verticalScroll(rememberScrollState())"))
@@ -795,13 +797,6 @@ class P6DConversationRowAccessibilityContractsTest {
 
 
     @Test
-    fun `expanded inner display gives the navigation drawer two thirds of available width`() {
-        assertTrue(source.contains("val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }"))
-        assertTrue(source.contains("val drawerWidth = if (windowWidth >= 600.dp) windowWidth * (2f / 3f) else 320.dp"))
-        assertTrue(source.contains(".requiredWidth(drawerWidth)"))
-    }
-
-    @Test
     fun `search history is never retained on the normal conversation canvas`() {
         assertTrue(source.contains("if (!searchPageVisible && state.searchHistoryOpen) onCloseSearchHistory()"))
         assertTrue(source.contains("if (searchPageVisible && state.searchHistoryOpen) BackHandler"))
@@ -1000,7 +995,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(source.contains("import androidx.compose.ui.zIndex"))
         assertTrue(source.contains(".zIndex(ConversationScrollToLatestZIndex)"))
         val drawer = source.substring(source.indexOf("private fun ConversationNavigationDrawer"), source.indexOf("private fun ConversationNavigationRow"))
-        assertEquals(3, Regex("width\\(ConversationDrawerSettingsPillWidth\\)").findAll(drawer).count())
+        assertEquals(2, Regex("width\\(ConversationDrawerSettingsPillWidth\\)").findAll(drawer).count())
         assertTrue(Regex("\\.conversationForegroundShadow\\(shape = P5AInteractiveShape\\)").findAll(drawer).count() >= 3)
         assertTrue(drawer.contains(".conversationForegroundShadow(shape = CircleShape)"))
         assertEquals(3, Regex("""Icon\(Icons\.Rounded\.Settings, contentDescription = "设置", tint = BodyText\)""").findAll(drawer).count())
@@ -1026,7 +1021,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(source.contains("floatingComposerHeight = with(density) { coordinates.size.height.toDp() }"))
         assertTrue(source.contains(".align(Alignment.BottomCenter)"))
         assertTrue(source.contains("padding(bottom = jumpToLatestBottomPadding + 28.dp)"))
-        assertTrue(source.contains("drawerContainerColor = ConversationDrawerBaseSurface"))
+        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
         val temporary = source.substring(source.indexOf("private fun TemporaryConversationPane"))
         assertTrue(temporary.contains("Box(Modifier.fillMaxSize())"))
         assertTrue(temporary.contains(".align(Alignment.BottomCenter)"))
@@ -1292,7 +1287,7 @@ class P6DConversationRowAccessibilityContractsTest {
     fun `conversation surfaces consume the shared live appearance accent token`() {
         val appSource = File("src/main/java/com/nanzhufeng/ai/ui/NanfengAiApp.kt").readText()
         for (token in listOf("internal val DefaultAccentOrange = Color(0xFFE97128)", "internal var AccentOrange by mutableStateOf(DefaultAccentOrange)", "internal var AccentOrangeHover by mutableStateOf", "internal var AccentOrangePressed by mutableStateOf", "internal var AccentOrangeSoft by mutableStateOf", "internal var ComposerFocusBorder by mutableStateOf", "internal var AccentDisabled by mutableStateOf", "primary = appearanceAccent", "onPrimary = AccentOnPrimary", "primaryContainer = appearance.accentColor.userBubbleColor(false)", "internal var BrandGreen by mutableStateOf")) assertTrue("missing $token", appSource.contains(token))
-        assertTrue(source.contains("if (selected) AccentOrangeSoft else ConversationDrawerRowSurface"))
+        assertTrue(source.contains("selected -> if (glass && translatedPx == 0f) AccentOrangeSoft.copy("))
         val row = source.substring(source.indexOf("private fun ConversationNavigationRow"), source.indexOf("private data class ConversationActionMenuTarget"))
         assertTrue(row.contains("contentColor = BodyText"))
         assertTrue(row.contains("color = if (selected) AccentOrange else BodyText"))

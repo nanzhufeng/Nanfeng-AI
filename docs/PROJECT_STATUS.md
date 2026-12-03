@@ -2,6 +2,18 @@
 
 ## Current
 
+- 2026-12-03 [GitHub Android 1.0.47](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.47) 对应同签名 OPPO 覆盖验收的冻结正式 APK 和本次 Android 源码。README Android 预览取自该 APK 在隔离模拟器的运行画面。macOS 下载仍为 1.0.44。
+
+- 2026-12-03 本地加宽 Android 普通侧栏右下的搜索／设置胶囊。两个独立点击区均为 64dp × 48dp，胶囊总宽 136dp。开发 APK 和 90 项定向测试通过，隔离模拟器在 413dp、320dp 窗口均实点两项外缘，进入各自页面。OPPO 已同签名保数据覆盖至 1.0.47（111）并正常启动。[覆盖回执](verification/2026-12-03-android-drawer-controls-cover/REPORT.md)。
+
+- 2026-12-03 本地降低侧栏磨砂中性盖层不透明度（88% → 64%）。在同一合成会话和视口对比 1.0.46 正式包与开发包，展开后底页模糊轮廓更明显，采样区域灰度差由 3 提升至 10。开发 APK、JVM 1,610 通过／12 跳过。这项透底改动已随 1.0.47 覆盖到 OPPO。
+
+- 2026-12-03 Android 侧栏动效修正在工作树。滑出时列表先模糊后聚焦，聊天底页沿左至右连续加深磨砂，移动边缘没有独立底色。浅色磨砂移除橙色光晕。本轮修改已在隔离模拟器验证，OPPO 已同签名保数据覆盖 1.0.46（110）并正常启动。[覆盖回执](verification/2026-12-03-android-drawer-focus-cover/REPORT.md)。
+
+- 2026-12-03 Android 本地工作树改为全屏磨砂会话侧栏。展开覆盖整个窗口，左上返回，底部为新对话与搜索／设置。会话列表上下淡出，横向拖动时实时跟手并模糊过渡。Android 12 及以上使用模糊底图，旧版使用同主题渐变。OPPO 已同签名保数据覆盖 1.0.45（109）并正常启动。[覆盖回执](verification/2026-12-03-android-drawer-cover/REPORT.md)。
+
+- 2026-12-03 v1.0.44 已在 [GitHub 正式发布](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44)，同版本 Android APK 和 macOS DMG 两个公开下载与冻结本地包逐字节一致。源码和四张隔离预览已推送 `main`，标签定位 `6a52898af5b7d5d4da3a285d5e52150b504d990d`。Android 复用原签名 code108 精确包，Mac DMG 以原 Apple Development 证书签署并验证。
+
 - 2026-11-22 Android 侧栏和顶部会话重命名已修复。标题刷新保留弹窗及输入，保存以标题版本为条件，从最新事务快照写入，保存结果决定关闭或在原地显示错误。OPPO 已同签名覆盖 1.0.44（code108）并正常启动，真机改名交互待验。见[OPPO 覆盖回执](verification/2026-11-22-android-rename-cover/REPORT.md)。
 
 - 2026-11-21 双端源码同位升级 RelayCore GPT-6.2 Astra、Gemini 4 Hydrogen／Carbon、直连 Qwen4 Max／Qwen3.8 Flash；原 Auto 槽位和服务凭据分组沿用。Mercury 3 当前无供应端点，停止新选模并保留历史身份。本地模型配置为 22 个聊天预设与 2 个专用模型。 同签名正式 1.0.43 已在 OPPO（code107）和 Mac 保数据覆盖并正常启动。见[双端覆盖回执](verification/2026-11-21-model-refresh-cover/REPORT.md)。
@@ -26,6 +38,10 @@
 - 原Opus EOF/499发起方、既有UNKNOWN与跨端partial费用、后台逐笔扣费、线上Google／Supabase／网关、Windows／公证等历史未验仍有效，原日期／适用版本见历史归档。
 
 ## Tests
+
+- 2026-12-03 侧栏磨砂过渡修正。开发 APK 构建通过，JVM 1,610 通过、12 跳过。隔离 Android 35 模拟器以 1140×2616、宿主 GPU 验证横向跟手及左右滑往返。逐帧检查侧栏聚焦、底页左重右轻、移动边缘过渡与浅色中性基底。一次拖动采样 275 帧，95 分位 18ms，2 帧超过预算。软件渲染仍有明显掉帧，OPPO 本轮实际手感未验。
+
+- 2026-12-03 全屏磨砂侧栏。Android 开发 APK 构建与 JVM 测试通过，1,608 通过、12 跳过。隔离 Android 35 模拟器导入 18 条合成会话，在 1140×2616 与 2248×2480 核验窗口覆盖、浅／深色、横向跟手、短滑吸附、右滑会话操作、左滑和系统返回、末项滚动到浮钮上方、搜索与设置入口。1.0.45 正式 APK 构建、Lint、OPPO 同签名保数据覆盖与启动通过。真机侧栏手感待验。[覆盖回执](verification/2026-12-03-android-drawer-cover/REPORT.md)。
 
 - 2026-11-22 重命名回归。旧实现可复现弹窗在标题刷新时关闭、非标题操作推进会话版本后重命名被拒绝。修复后 Compose 点击／IME／取消／失败重试及 Room 并发保留回归通过，Android 全量 JVM 1,607 通过、12 跳过，开发 APK 编译通过。
 

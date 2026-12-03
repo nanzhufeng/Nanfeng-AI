@@ -81,11 +81,11 @@ class ReadingHorizontalTouchTest {
             activity.setContent {
                 MaterialTheme {
                     val scope = rememberCoroutineScope()
-                    val open: () -> Unit = { opens++; scope.launch { drawer.open() }; Unit }
+                    val open: () -> Unit = { opens++; scope.launch { drawer.completeConversationDrawerSwipe(DrawerValue.Open) }; Unit }
                     CompositionLocalProvider(LocalReadingDrawerOpen provides open) {
                         ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = true,
                             drawerContent = { ModalDrawerSheet { Box(Modifier.size(240.dp, 300.dp)) } }) {
-                            Box(Modifier.size(300.dp).nestedScroll(trace).quickConversationDrawerOpen(open)) {
+                            Box(Modifier.size(300.dp).nestedScroll(trace).quickConversationDrawerSwipe(towardOpen = true, onSettle = open)) {
                                 val scrollModifier = if (reading) Modifier.readingHorizontalScroll(scroll) else Modifier.horizontalScroll(scroll)
                                 Box(Modifier.size(300.dp, 150.dp).onGloballyPositioned { bounds = it.boundsInWindow() }.then(scrollModifier)) {
                                     Box(Modifier.size(contentWidth.dp, 150.dp))
@@ -215,8 +215,11 @@ class ReadingHorizontalTouchTest {
 
     @Test fun ordinaryCanvasRightSwipeStillOpensDrawer() = exercise {
         touch(MotionEvent.ACTION_DOWN, 40f, 110f)
+        val closedOffset = drawer.currentOffset
         for (x in 60..160 step 20) touch(MotionEvent.ACTION_MOVE, x.toFloat(), 110f)
+        assertTrue("The drawer must visibly follow the finger before release", drawer.currentOffset > closedOffset)
         touch(MotionEvent.ACTION_UP, 160f, 110f)
+        repeat(8) { pump() }
         assertEquals(1, opens)
         assertTrue(drawer.isOpen)
     }

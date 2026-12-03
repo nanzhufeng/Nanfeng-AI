@@ -34,6 +34,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.Orientation
@@ -60,10 +62,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -164,7 +166,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -214,6 +215,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -832,6 +834,13 @@ internal fun ConversationWorkspaceDialog(
     val copyText = rememberConversationCopyTextAction()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
+    val settleDrawerOpen: () -> Unit = remember(drawerState, drawerScope) {
+        { drawerScope.launch { drawerState.completeConversationDrawerSwipe(DrawerValue.Open) } }
+    }
+    val settleDrawerClosed: () -> Unit = remember(drawerState, drawerScope) {
+        { drawerScope.launch { drawerState.completeConversationDrawerSwipe(DrawerValue.Closed) } }
+    }
     // Search can briefly leave the full-screen destination to preview or locate one result.
     // Keep one viewport owner per category above searchPageVisible so returning restores the
     // exact result neighbourhood instead of recreating a list at item zero.
@@ -933,14 +942,7 @@ internal fun ConversationWorkspaceDialog(
         Modifier
     }
     val quickDrawerOpenModifier = if (!returnToSearchAfterSearchOpen && !searchPageVisible) {
-        Modifier.quickConversationDrawerOpen {
-            drawerScope.launch {
-                // Let ModalNavigationDrawer finish dispatching the same pointer-up first, then
-                // win the settle decision with the requested open state.
-                kotlinx.coroutines.yield()
-                drawerState.open()
-            }
-        }
+        Modifier.quickConversationDrawerSwipe(towardOpen = true, onSettle = settleDrawerOpen)
     } else {
         Modifier
     }
@@ -992,10 +994,6 @@ internal fun ConversationWorkspaceDialog(
             else -> navigateToFindMatch(0)
         }
     }
-    val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    // The inner display is a separate expanded contract: navigation can use two thirds of
-    // the wide canvas, while the outer display keeps its compact, one-hand drawer width.
-    val drawerWidth = if (windowWidth >= 600.dp) windowWidth * (2f / 3f) else 320.dp
     // The platform text-classifier toolbar is not application state. Releasing the text focus
     // while the activity is backgrounded prevents a stale paste/AI-writing action mode from
     // resurfacing when the user returns to the conversation.
@@ -1063,75 +1061,79 @@ internal fun ConversationWorkspaceDialog(
             // conversation canvas opens the left drawer. Search-result return is a separate,
             // edge-only observer and must not weaken this normal navigation gesture.
             gesturesEnabled = true,
+            scrimColor = Color.Transparent,
             drawerContent = {
-                ModalDrawerSheet(
-                    drawerShape = RectangleShape,
-                    drawerContainerColor = ConversationDrawerBaseSurface,
-                    drawerTonalElevation = 0.dp,
-                    windowInsets = WindowInsets(0, 0, 0, 0),
+                Box(
                     modifier = Modifier
-                        .requiredWidth(drawerWidth)
-                        // The transparent system bar exposes this sheet. Keep the same bright
-                        // base through that area; only the dedicated edge fade may add gray.
-                        .fillMaxHeight()
-                        .background(ConversationDrawerBaseSurface)
-                        .then(closedDrawerSemanticsModifier),
+                        .fillMaxSize()
+                        .conversationDrawerMotion(drawerState)
+                        // Own blank-space hit testing while leaving horizontal drag to Material.
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                        .then(
+                            if (drawerOpen) Modifier.quickConversationDrawerSwipe(towardOpen = false, onSettle = settleDrawerClosed)
+                            else closedDrawerSemanticsModifier,
+                        ),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    ConversationTextScale {
-                    if (state.temporaryRecovery != null) {
-                        TemporaryConversationNavigationDrawer(
-                            onExit = { onExitTemporary(); drawerScope.launch { drawerState.close() } },
-                            onOpenSettings = { onDismiss(); onOpenRoute(P5ARoute.SETTINGS) },
-                        )
-                    } else {
-                        ConversationNavigationDrawer(
-                            state = state,
-                            notificationReminderSettings = notificationReminderSettings,
-                            projects = projects,
-                            onCreate = { onCreate(); drawerScope.launch { drawerState.close() } },
-                            onSelect = { id -> onSelect(id); drawerScope.launch { drawerState.close() } },
-                            onClearWatchLater = onClearWatchLater,
-                            onScope = onListScope,
-                            onOpenSearchPage = {
-                                searchReturnAttachmentId = null
-                                searchLocateConversationId = null
-                                searchLocateMessageId = null
-                                searchLocateAttachmentId = null
-                                onSearchChanged("")
-                                searchPageVisible = true
-                                drawerScope.launch { drawerState.close() }
-                            },
-                            onManage = onManage,
-                            onRenameConversation = onRenameConversation,
-                            onBatchSoftDelete = onBatchSoftDelete,
-                            onCancelConversationSync = onCancelConversationSync,
-                            onCancelConversationsSync = onCancelConversationsSync,
-                            workMode = workMode,
-                            onModeChanged = { enabled -> onSurfaceChanged(if (enabled) com.nanzhufeng.ai.domain.ConversationSurface.WORK else com.nanzhufeng.ai.domain.ConversationSurface.CHAT) },
-                            onRequestRename = { conversation -> renameConversationId = conversation.id.value },
-                            renameConversationId = renameConversationId.takeIf { drawerOpen },
-                            onRenameFinished = { renameConversationId = null },
-                            onRequestProject = { conversation -> onSelect(conversation.id); choosingProject = true },
-                            onRequestDelete = { conversation -> onSelect(conversation.id); confirmingDelete = true },
-                            onRequestConversationActions = { conversation, anchor, cloudList ->
-                                conversationActionTarget = ConversationActionMenuTarget(conversation.id.value, anchor, cloudList = cloudList)
-                            },
-                            onCreateProject = { onCreateProject(); drawerScope.launch { drawerState.close() } },
-                            onManageProjects = { onManageProjects(); drawerScope.launch { drawerState.close() } },
-                            onManageProject = { projectId -> onManageProject(projectId); drawerScope.launch { drawerState.close() } },
-                            onPinProject = onPinProject,
-                            onArchiveProject = onArchiveProject,
-                            onCreateWorkConversation = { projectId -> onCreateWorkConversation(projectId); drawerScope.launch { drawerState.close() } },
-                            onOpenRoute = { route -> onDismiss(); onOpenRoute(route) },
-                            onOpenScheduledMonitors = { onOpenScheduledMonitors(); drawerScope.launch { drawerState.close() } },
-                            onExport = { drawerScope.launch { drawerState.close() }; onExport() },
-                            syncedConversationIds = syncedConversationIds,
-                            cloudConversations = cloudConversations,
-                            cloudPinnedConversationIds = cloudPinnedConversationIds,
-                            onToggleCloudConversationPinned = onToggleCloudConversationPinned,
-                            onReadCloudConversations = onReadCloudConversations,
-                        )
-                    }
+                    Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                        ConversationTextScale {
+                            if (state.temporaryRecovery != null) {
+                                TemporaryConversationNavigationDrawer(
+                                    onClose = closeDrawer,
+                                    onExit = { onExitTemporary(); drawerScope.launch { drawerState.close() } },
+                                    onOpenSettings = { onDismiss(); onOpenRoute(P5ARoute.SETTINGS) },
+                                )
+                            } else {
+                                ConversationNavigationDrawer(
+                                    onClose = closeDrawer,
+                                    state = state,
+                                    notificationReminderSettings = notificationReminderSettings,
+                                    projects = projects,
+                                    onCreate = { onCreate(); drawerScope.launch { drawerState.close() } },
+                                    onSelect = { id -> onSelect(id); drawerScope.launch { drawerState.close() } },
+                                    onClearWatchLater = onClearWatchLater,
+                                    onScope = onListScope,
+                                    onOpenSearchPage = {
+                                        searchReturnAttachmentId = null
+                                        searchLocateConversationId = null
+                                        searchLocateMessageId = null
+                                        searchLocateAttachmentId = null
+                                        onSearchChanged("")
+                                        searchPageVisible = true
+                                        drawerScope.launch { drawerState.close() }
+                                    },
+                                    onManage = onManage,
+                                    onRenameConversation = onRenameConversation,
+                                    onBatchSoftDelete = onBatchSoftDelete,
+                                    onCancelConversationSync = onCancelConversationSync,
+                                    onCancelConversationsSync = onCancelConversationsSync,
+                                    workMode = workMode,
+                                    onModeChanged = { enabled -> onSurfaceChanged(if (enabled) com.nanzhufeng.ai.domain.ConversationSurface.WORK else com.nanzhufeng.ai.domain.ConversationSurface.CHAT) },
+                                    onRequestRename = { conversation -> renameConversationId = conversation.id.value },
+                                    renameConversationId = renameConversationId.takeIf { drawerOpen },
+                                    onRenameFinished = { renameConversationId = null },
+                                    onRequestProject = { conversation -> onSelect(conversation.id); choosingProject = true },
+                                    onRequestDelete = { conversation -> onSelect(conversation.id); confirmingDelete = true },
+                                    onRequestConversationActions = { conversation, anchor, cloudList ->
+                                        conversationActionTarget = ConversationActionMenuTarget(conversation.id.value, anchor, cloudList = cloudList)
+                                    },
+                                    onCreateProject = { onCreateProject(); drawerScope.launch { drawerState.close() } },
+                                    onManageProjects = { onManageProjects(); drawerScope.launch { drawerState.close() } },
+                                    onManageProject = { projectId -> onManageProject(projectId); drawerScope.launch { drawerState.close() } },
+                                    onPinProject = onPinProject,
+                                    onArchiveProject = onArchiveProject,
+                                    onCreateWorkConversation = { projectId -> onCreateWorkConversation(projectId); drawerScope.launch { drawerState.close() } },
+                                    onOpenRoute = { route -> onDismiss(); onOpenRoute(route) },
+                                    onOpenScheduledMonitors = { onOpenScheduledMonitors(); drawerScope.launch { drawerState.close() } },
+                                    onExport = { drawerScope.launch { drawerState.close() }; onExport() },
+                                    syncedConversationIds = syncedConversationIds,
+                                    cloudConversations = cloudConversations,
+                                    cloudPinnedConversationIds = cloudPinnedConversationIds,
+                                    onToggleCloudConversationPinned = onToggleCloudConversationPinned,
+                                    onReadCloudConversations = onReadCloudConversations,
+                                )
+                            }
+                        }
                     }
                 }
             },
@@ -1140,6 +1142,8 @@ internal fun ConversationWorkspaceDialog(
                 color = ConversationWorkspaceCanvas,
                 modifier = Modifier
                     .fillMaxSize()
+                    .conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)
+                    .then(if (drawerOpen) Modifier.semantics { hideFromAccessibility() } else Modifier)
                     .clearComposerFocusOnBlankTap(focusManager),
             ) {
             if (state.temporaryRecovery != null) {
@@ -2392,50 +2396,32 @@ private suspend fun LazyListState.scrollToTrueTop() {
 private val ScreenEdgeGestureWidth = 24.dp
 private val ScreenEdgeGestureTravel = 48.dp
 private const val ScreenEdgeGestureHorizontalRatio = 1.3f
-private val QuickDrawerOpenTravel = 36.dp
-private const val QuickDrawerOpenHorizontalRatio = 1.35f
+private val QuickDrawerSwipeTravel = 36.dp
+private const val QuickDrawerSwipeHorizontalRatio = 1.35f
 
-/**
- * Keeps Material's full-canvas drawer gesture, then finishes a clearly horizontal right swipe
- * promptly instead of making the user drag the sheet across most of a wide screen.
- */
-internal fun Modifier.quickConversationDrawerOpen(onOpen: () -> Unit): Modifier = pointerInput(onOpen) {
-    val openThresholdPx = QuickDrawerOpenTravel.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        var previousPosition = down.position
-        var horizontalDistancePx = 0f
-        var verticalDistancePx = 0f
-        var openRequested = false
-        var childOwnsGesture = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            // A code/table scroll or text selection has priority over the canvas shortcut.
-            if (change.isConsumed && !openRequested) childOwnsGesture = true
-            val delta = change.position - previousPosition
-            previousPosition = change.position
-            horizontalDistancePx += delta.x
-            verticalDistancePx += delta.y
-            if (!childOwnsGesture && !openRequested &&
-                horizontalDistancePx >= openThresholdPx &&
-                horizontalDistancePx > abs(verticalDistancePx) * QuickDrawerOpenHorizontalRatio
-            ) {
-                openRequested = true
-            }
-            if (openRequested) {
-                // After intent is established, own the remainder of this swipe so Material does
-                // not settle the same partial drag closed. Taps, vertical scroll and left swipes
-                // never reach this branch and remain free.
-                change.consume()
-            }
-            if (change.changedToUpIgnoreConsumed()) {
-                if (openRequested) onOpen()
-                break
+/** Material owns interactive movement. A short, deliberate swipe can still reach the next anchor. */
+internal fun Modifier.quickConversationDrawerSwipe(towardOpen: Boolean, onSettle: () -> Unit): Modifier =
+    pointerInput(towardOpen, onSettle) {
+        val threshold = QuickDrawerSwipeTravel.toPx()
+        val direction = if (towardOpen) 1 else -1
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var childOwnsGesture = false
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                // Scrollable reading content and revealed row actions keep their own gestures.
+                if (change.isConsumed && change.position != change.previousPosition) childOwnsGesture = true
+                if (change.changedToUpIgnoreConsumed()) {
+                    val delta = change.position - down.position
+                    val travel = delta.x * direction
+                    if (!childOwnsGesture && travel >= threshold &&
+                        travel > abs(delta.y) * QuickDrawerSwipeHorizontalRatio
+                    ) onSettle()
+                    break
+                }
             }
         }
     }
-}
 
 /** A search result may temporarily open its owner conversation; only an inward edge swipe returns. */
 private fun Modifier.searchAttachmentReturnSwipe(onReturn: () -> Unit): Modifier = pointerInput(onReturn) {
@@ -2574,6 +2560,7 @@ private fun attemptTokenLabel(item: com.nanzhufeng.ai.domain.ConversationAttempt
 
 @Composable
 private fun ConversationNavigationDrawer(
+    onClose: () -> Unit,
     state: ConversationFoundationUiState,
     notificationReminderSettings: com.nanzhufeng.ai.domain.NotificationReminderSettings,
     projects: List<ProjectSnapshot>,
@@ -2661,6 +2648,7 @@ private fun ConversationNavigationDrawer(
     }
     if (workMode) {
         WorkProjectNavigationDrawer(
+            onClose = { if (!dismissRevealedConversation()) onClose() },
             projects = projects,
             conversations = drawerConversations,
             selectedConversationId = state.selectedConversationId,
@@ -2723,70 +2711,31 @@ private fun ConversationNavigationDrawer(
         val drawerIdentityTitleLineHeight = scaledAppTextUnit(28.sp)
         val drawerContentTopInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() } + 16.dp
         val drawerIdentityHeaderReservedHeight = maxOf(
+            48.dp,
             drawerIdentityVisualSize,
             with(LocalDensity.current) { drawerIdentityTitleLineHeight.toDp() },
         )
-        // The settings and new-conversation controls are true overlays, but the final
-        // conversation must still be able to scroll completely above them.  This is
-        // scrollable end space only: it never creates a fixed drawer tray or a gap in
-        // the list while the user is reading earlier conversations.
-        val drawerScrollableEndInset = if (batchEditing) 156.dp else 96.dp
-        Box(modifier = Modifier.fillMaxSize().background(ConversationDrawerBaseSurface)) {
-            // Empty drawer space is a neutral dismissal target for the currently revealed row.
-            // Interactive children remain above this transparent layer and retain their action.
+        val drawerNavigationInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val drawerScrollableEndInset = drawerNavigationInset + (if (batchEditing) 156.dp else 96.dp)
+        val drawerListState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
-                // The two bottom actions are independent floating controls.  Keep the
-                // conversation canvas continuous beneath them instead of reserving a
-                // bottom tray (which visually reads as a white strip behind the actions).
-                // The sheet itself reaches the status-bar edge to keep one continuous drawer
-                // canvas. The list starts below the fixed app identity at rest, while the
-                // identity itself is a later, non-scrolling overlay below the status bar.
+                state = drawerListState,
                 modifier = Modifier
                     .fillMaxSize()
-                    // This is the scroll viewport treatment: it must wrap the scroll node,
-                    // not be a sibling layer or be clipped by the content safe-area inset.
-                    .conversationEdgeGrayFade(edgeColor = ConversationDrawerBaseSurface)
-                    .padding(horizontal = 5.dp)
+                    .conversationDrawerScrollFade(drawerListState, drawerContentTopInset + drawerIdentityHeaderReservedHeight)
+                    .padding(horizontal = 16.dp)
                     .clickable(
                         enabled = revealedConversationId != null,
                         interactionSource = drawerDismissInteractionSource,
                         indication = null,
                         onClick = { dismissRevealedConversation() },
-                ),
+                    ),
                 contentPadding = PaddingValues(top = drawerContentTopInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // This is scrollable top space for the fixed identity header. It must match the
-                // larger icon/title line so the first quick action never sits underneath it.
                 item(key = "drawer-identity-space", contentType = "spacer") {
                     Spacer(Modifier.height(drawerIdentityHeaderReservedHeight))
-                }
-                item(key = "drawer-search", contentType = "quick-action") {
-                    Surface(
-                        color = ConversationDrawerQuickActionSurface,
-                        shape = P5AInteractiveShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                            .clip(P5AInteractiveShape)
-                            .combinedClickable(onClick = {
-                                if (!dismissRevealedConversation()) onOpenSearchPage()
-                            }),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(scaledAppIconSize(17.dp)), tint = BodyText)
-                            Text(
-                                "搜索",
-                                color = BodyText,
-                                fontSize = scaledConversationTextUnit(16.sp),
-                                lineHeight = scaledConversationTextUnit(20.sp),
-                            )
-                        }
-                    }
                 }
                 item(key = "drawer-scheduled", contentType = "quick-action") {
                     Surface(
@@ -2887,6 +2836,7 @@ private fun ConversationNavigationDrawer(
                         ConversationNavigationRow(
                             conversation = conversation,
                             selected = conversation.id == state.selectedConversationId,
+                        glass = true,
                             presentationPinned = if (cloudListVisible) conversation.id.value in cloudPinnedConversationIds else conversation.pinnedAt != null,
                             syncedToCloud = !cloudListVisible && conversation.id.value in syncedConversationIds,
                             generating = conversation.id in state.runningConversationIds,
@@ -2923,6 +2873,7 @@ private fun ConversationNavigationDrawer(
                     ConversationNavigationRow(
                         conversation = conversation,
                         selected = conversation.id == state.selectedConversationId,
+                        glass = true,
                         presentationPinned = if (cloudListVisible) conversation.id.value in cloudPinnedConversationIds else conversation.pinnedAt != null,
                         syncedToCloud = !cloudListVisible && conversation.id.value in syncedConversationIds,
                         generating = conversation.id in state.runningConversationIds,
@@ -2951,42 +2902,49 @@ private fun ConversationNavigationDrawer(
                     Spacer(Modifier.height(drawerScrollableEndInset))
                 }
             }
-            Row(
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopCenter)
                     .zIndex(1f)
                     .statusBarsPadding()
-                    .padding(start = 5.dp, end = 5.dp, top = 16.dp)
-                    .clickable(
-                        enabled = revealedConversationId != null,
-                        interactionSource = drawerDismissInteractionSource,
-                        indication = null,
-                        onClick = { dismissRevealedConversation() },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 16.dp)
+                    .fillMaxWidth()
+                    .height(drawerIdentityHeaderReservedHeight),
             ) {
-                Box(
-                    modifier = Modifier.size(drawerIdentityVisualSize).clip(RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
+                IconButton(
+                    onClick = { if (!dismissRevealedConversation()) onClose() },
+                    modifier = Modifier.align(Alignment.CenterStart),
                 ) {
-                    // Android's adaptive launcher mask crops the outer safe zone. Apply the
-                    // same optical crop here so the 85% master has one visible subject size
-                    // in the drawer and on the launcher, without changing either hit target.
-                    Image(
-                        painter = painterResource(R.drawable.nanfeng_ai_icon_foreground_image),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.24f, scaleY = 1.24f),
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "关闭侧栏", tint = BodyText)
+                }
+                Row(
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(drawerIdentityVisualSize).clip(RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Android's adaptive launcher mask crops the outer safe zone. Apply the
+                        // same optical crop here so the 85% master has one visible subject size
+                        // in the drawer and on the launcher, without changing either hit target.
+                        Image(
+                            painter = painterResource(R.drawable.nanfeng_ai_icon_foreground_image),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.24f, scaleY = 1.24f),
+                        )
+                    }
+                    Text(
+                        "南枫 AI",
+                        fontSize = scaledAppTextUnit(22.sp),
+                        lineHeight = drawerIdentityTitleLineHeight,
+                        fontFamily = DrawerIdentityRoundedFontFamily,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
-                Text(
-                    "南枫 AI",
-                    fontSize = scaledAppTextUnit(22.sp),
-                    lineHeight = drawerIdentityTitleLineHeight,
-                    fontFamily = DrawerIdentityRoundedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                )
             }
             if (batchEditing) {
                 ConversationBatchEditControls(
@@ -3003,28 +2961,18 @@ private fun ConversationNavigationDrawer(
                         batchEditing = false
                         selectedBatchConversationIds = emptySet()
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 72.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 72.dp),
                 )
             }
             Row(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    color = ForegroundSurface,
-                    shape = P5AInteractiveShape,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .width(ConversationDrawerSettingsPillWidth)
-                        .height(48.dp)
-                        .conversationForegroundShadow(shape = P5AInteractiveShape),
-                ) {
-                    IconButton(onClick = { if (!dismissRevealedConversation()) onOpenRoute(P5ARoute.SETTINGS) }, modifier = Modifier.fillMaxSize()) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = BodyText)
-                    }
-                }
                 Button(
                     onClick = { if (!dismissRevealedConversation()) onCreate() },
                     shape = CircleShape,
@@ -3037,6 +2985,28 @@ private fun ConversationNavigationDrawer(
                     Icon(painterResource(R.drawable.ic_lucide_file_pen), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("新对话", style = centeredControlTextStyle(MaterialTheme.typography.labelLarge.fontSize), maxLines = 1)
+                }
+                Surface(
+                    color = ForegroundSurface.copy(alpha = 0.94f),
+                    shape = P5AInteractiveShape,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.conversationForegroundShadow(shape = P5AInteractiveShape),
+                ) {
+                    Row(Modifier.padding(horizontal = 4.dp)) {
+                        val utilityButtonSize = Modifier.size(width = 64.dp, height = 48.dp)
+                        IconButton(
+                            onClick = { if (!dismissRevealedConversation()) onOpenSearchPage() },
+                            modifier = utilityButtonSize,
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = BodyText)
+                        }
+                        IconButton(
+                            onClick = { if (!dismissRevealedConversation()) onOpenRoute(P5ARoute.SETTINGS) },
+                            modifier = utilityButtonSize,
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = BodyText)
+                        }
+                    }
                 }
             }
         }
@@ -3266,6 +3236,7 @@ private fun ConversationBatchEditAction(
 /** Work is organized by persisted local Project membership, never by the normal-chat list. */
 @Composable
 private fun WorkProjectNavigationDrawer(
+    onClose: () -> Unit,
     projects: List<ProjectSnapshot>,
     conversations: List<com.nanzhufeng.ai.domain.Conversation>,
     selectedConversationId: com.nanzhufeng.ai.domain.ConversationId?,
@@ -3290,7 +3261,7 @@ private fun WorkProjectNavigationDrawer(
             .thenByDescending { watchLaterAtEpochMs[it.id] ?: Long.MIN_VALUE },
     )
     val ungrouped = prioritizeWatchLater(conversations.filter { it.projectId !in activeProjectIds })
-    Box(Modifier.fillMaxSize().background(ConversationDrawerBaseSurface)) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             // Match the normal-chat drawer: the last work conversation must be able
             // to scroll above the floating settings action instead of stopping under it.
@@ -3298,6 +3269,9 @@ private fun WorkProjectNavigationDrawer(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "关闭侧栏", tint = BodyText)
+                }
                 Text("项目", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Box {
@@ -3365,6 +3339,7 @@ private fun WorkProjectNavigationDrawer(
             shadowElevation = 0.dp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .navigationBarsPadding()
                 .padding(start = 24.dp, bottom = 12.dp)
                 .width(ConversationDrawerSettingsPillWidth)
                 .height(48.dp)
@@ -3456,13 +3431,18 @@ private fun WorkProjectFolder(
 
 /** TEMP is one isolated recovery record, so it must never render normal or work histories. */
 @Composable
-private fun TemporaryConversationNavigationDrawer(onExit: () -> Unit, onOpenSettings: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(ConversationDrawerBaseSurface)) {
+private fun TemporaryConversationNavigationDrawer(onClose: () -> Unit, onExit: () -> Unit, onOpenSettings: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("临时对话", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "关闭侧栏", tint = BodyText)
+                }
+                Text("临时对话", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
             Surface(color = NeutralSystemSurface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("当前临时会话", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -3479,6 +3459,7 @@ private fun TemporaryConversationNavigationDrawer(onExit: () -> Unit, onOpenSett
             shadowElevation = 0.dp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .navigationBarsPadding()
                 .padding(start = 24.dp, bottom = 12.dp)
                 .width(ConversationDrawerSettingsPillWidth)
                 .height(48.dp)
@@ -5359,6 +5340,7 @@ private fun ConversationNavigationRow(
     onRenameFinished: () -> Unit = {},
     batchEditing: Boolean = false,
     batchSelected: Boolean = false,
+    glass: Boolean = false,
     onBatchSelectionChanged: (Boolean) -> Unit = {},
 ) {
     var rowBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -5392,8 +5374,33 @@ private fun ConversationNavigationRow(
     } else {
         RoundedCornerShape(14.dp)
     }
+    val updateReveal by rememberUpdatedState(onRevealChanged)
     val dragModifier = if (swipeAction == null) {
         Modifier
+    } else if (glass && !revealed) {
+        // Give a left swipe on a resting row to the full-screen drawer. A right
+        // swipe still opens this row's action strip before the parent can drag.
+        Modifier.pointerInput(revealWidthPx) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                    if (overSlop > 0f) {
+                        change.consume()
+                        dragging = true
+                        dragOffsetPx = overSlop.coerceAtMost(revealWidthPx)
+                    }
+                } ?: return@awaitEachGesture
+                try {
+                    val completed = horizontalDrag(start.id) { change ->
+                        dragOffsetPx = (dragOffsetPx + change.positionChange().x).coerceIn(0f, revealWidthPx)
+                        change.consume()
+                    }
+                    if (completed) updateReveal(dragOffsetPx >= revealWidthPx * 0.42f)
+                } finally {
+                    dragging = false
+                }
+            }
+        }
     } else {
         Modifier.draggable(
             state = rememberDraggableState { delta ->
@@ -5415,7 +5422,7 @@ private fun ConversationNavigationRow(
     Box(
         modifier = Modifier.fillMaxWidth().height(rowHeight)
             .clip(RoundedCornerShape(14.dp))
-            .background(ConversationDrawerRowSurface),
+            .background(if (glass) Color.Transparent else ConversationDrawerRowSurface),
     ) {
         if (swipeAction != null && translatedPx > 0f) {
             ConversationRowSwipeActions(
@@ -5432,7 +5439,11 @@ private fun ConversationNavigationRow(
         // The swipe actions are deliberately drawn beneath this surface. Keep the normal
         // row opaque, otherwise the buttons bleed through every unselected conversation.
         Surface(
-            color = if (selected) AccentOrangeSoft else ConversationDrawerRowSurface,
+            color = when {
+                selected -> if (glass && translatedPx == 0f) AccentOrangeSoft.copy(alpha = 0.72f) else AccentOrangeSoft
+                glass && translatedPx == 0f -> Color.Transparent
+                else -> ConversationDrawerRowSurface
+            },
             contentColor = BodyText,
             shape = rowSurfaceShape,
             modifier = Modifier.fillMaxSize()
