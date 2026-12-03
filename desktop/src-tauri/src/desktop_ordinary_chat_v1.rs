@@ -633,7 +633,7 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
                     object.insert("provider".into(),json!({"only":["OpenAI"],"allow_fallbacks":false}));
                 }
                 "OPENROUTER_SERVER_TOOL" => {
-                    if request.provider_id=="OPENROUTER" && matches!(request.model_id.as_str(), "google/gemini-3.8-flash" | "google/gemini-4-hydrogen" | "google/gemini-4-argon" | "anthropic/claude-haiku-5.5") {
+                    if request.provider_id=="OPENROUTER" && matches!(request.model_id.as_str(), "google/gemini-3.8-flash" | "google/gemini-4-hydrogen" | "google/gemini-4-argon" | "google/gemini-4-neon" | "anthropic/claude-haiku-5.5") {
                         // The optional server tool can skip historical questions. Start native
                         // grounding at request entry without changing model, key or recipient.
                         if !request.grounded_answer {object.insert("plugins".into(),json!([{"id":"web","engine":if request.model_id=="anthropic/claude-haiku-5.5" {"exa"} else {"native"},"max_results":5}]));}
@@ -664,12 +664,12 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
             body
         }
     };
-    if request.web_search_route == "RELAYCORE_GPT_RESPONSES" && matches!(request.model_id.as_str(), "gpt-6.1-sol" | "gpt-6.2-sol" | "gpt-6-astra") {
+    if request.web_search_route == "RELAYCORE_GPT_RESPONSES" && matches!(request.model_id.as_str(), "gpt-6.1-sol" | "gpt-6.2-sol" | "gpt-6-astra" | "gpt-6.2-astra") {
         let complex = relay_search_complex_question(&request.messages);
         body["tools"][0]["search_context_size"] = json!(if complex { "medium" } else { "low" });
         body["reasoning"] = json!({"effort": if complex { "medium" } else { "low" }});
     }
-    if request.provider_id == "QWEN" && request.model_id == "qwen3.8-max" {
+    if request.provider_id == "QWEN" && matches!(request.model_id.as_str(), "qwen3.8-max" | "qwen4-max") {
         if request.web_search_route == "QWEN_RESPONSES" {
             body["enable_thinking"] = json!(true);
             body["reasoning"] = json!({"effort":"low"});
@@ -722,7 +722,7 @@ pub fn ordinary_output_token_limit(provider: &str, model: &str) -> u32 {
     if provider=="ZHIPU" && matches!(model,"glm-5.3"|"glm-5.3-flash") {
         // max effort reasoning consumes the same output budget as visible text.
         32_768
-    } else if provider == "QWEN" && model == "qwen3.8-max" {
+    } else if provider == "QWEN" && matches!(model, "qwen3.8-max" | "qwen4-max") {
         16_384
     } else {
         8192
@@ -2003,8 +2003,9 @@ mod tests {
     }
 
     #[test]
-    fn mercury_exact_catalog_identity_reaches_streaming_request_and_preserves_sources_usage() {
-        let preset = crate::desktop_model_service_v1::preset("OPENROUTER", "MERCURY_3").unwrap();
+    fn frozen_mercury_identity_reaches_streaming_adapter_and_preserves_sources_usage() {
+        assert!(crate::desktop_model_service_v1::preset("OPENROUTER", "MERCURY_3").is_err());
+        let preset = crate::desktop_model_service_v1::chat_presets().into_iter().find(|preset| preset.id == "MERCURY_3").unwrap();
         let mut input = request("https://openrouter.ai/api/v1/chat/completions".into());
         input.model_id = preset.model_id.into();
         input.web_search_route = "OPENROUTER_SERVER_TOOL".into();
@@ -2194,7 +2195,7 @@ mod tests {
     }
     #[test]
     fn gemini_toggle_selects_native_grounding_for_all_message_shapes_only_when_enabled() {
-        for model_id in ["google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon"] {
+        for model_id in ["google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon", "google/gemini-4-neon"] {
         for messages in [json!([{"role":"user","content":"力帆与理想有什么关系"}]),json!([{"role":"user","content":[{"type":"text","text":"first.md fact"},{"type":"text","text":"second.json fact"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]}])] {
             for route in ["NONE","OPENROUTER_SERVER_TOOL"] {for grounded in [false,true] {
                 let mut input=request("https://openrouter.ai/api/v1/chat/completions".into());input.provider_id="OPENROUTER".into();input.model_id=model_id.into();input.web_search_route=route.into();input.grounded_answer=grounded;input.messages=messages.clone();
@@ -2603,23 +2604,24 @@ mod tests {
     fn qwen_max_uses_low_reasoning_and_combined_token_budget() {
         let mut fixture = request("https://provider.invalid/chat/completions".into());
         fixture.provider_id = "QWEN".into();
-        fixture.model_id = "qwen3.8-max".into();
-        fixture.max_output_tokens = ordinary_output_token_limit("QWEN", "qwen3.8-max");
-        for route in ["NONE", "QWEN_CHAT_COMPLETIONS"] {
-            fixture.web_search_route = route.into();
+        for model_id in ["qwen3.8-max", "qwen4-max"] {
+            fixture.model_id = model_id.into();
+            fixture.max_output_tokens = ordinary_output_token_limit("QWEN", model_id);
+            for route in ["NONE", "QWEN_CHAT_COMPLETIONS"] {
+                fixture.web_search_route = route.into();
+                let body = transport_body(&fixture);
+                assert_eq!(body["reasoning_effort"], "low");
+                assert_eq!(body["preserve_thinking"], false);
+                assert_eq!(body["max_completion_tokens"], 16384);
+                assert!(body.get("max_tokens").is_none());
+            }
+            fixture.web_search_route = "QWEN_RESPONSES".into();
             let body = transport_body(&fixture);
-            assert_eq!(body["reasoning_effort"], "low");
-            assert_eq!(body["preserve_thinking"], false);
-            assert_eq!(body["max_completion_tokens"], 16384);
-            assert!(body.get("max_tokens").is_none());
+            assert_eq!(body["enable_thinking"], true);
+            assert_eq!(body["reasoning"]["effort"], "low");
+            assert_eq!(body["model"], model_id);
+            assert_eq!(body["tools"][0]["type"], "web_search");
         }
-        fixture.web_search_route = "QWEN_RESPONSES".into();
-        let body = transport_body(&fixture);
-        assert_eq!(body["enable_thinking"], true);
-        assert_eq!(body["reasoning"]["effort"], "low");
-        assert_eq!(body["model"], "qwen3.8-max");
-        assert_eq!(body["tools"][0]["type"], "web_search");
-
     }
 
     #[tokio::test]

@@ -2,6 +2,12 @@
 
 ## Current
 
+- 2026-11-22 Android 侧栏和顶部会话重命名已修复。标题刷新保留弹窗及输入，保存以标题版本为条件，从最新事务快照写入，保存结果决定关闭或在原地显示错误。OPPO 已同签名覆盖 1.0.44（code108）并正常启动，真机改名交互待验。见[OPPO 覆盖回执](verification/2026-11-22-android-rename-cover/REPORT.md)。
+
+- 2026-11-21 双端源码同位升级 RelayCore GPT-6.2 Astra、Gemini 4 Hydrogen／Carbon、直连 Qwen4 Max／Qwen3.8 Flash；原 Auto 槽位和服务凭据分组沿用。Mercury 3 当前无供应端点，停止新选模并保留历史身份。本地模型配置为 22 个聊天预设与 2 个专用模型。 同签名正式 1.0.43 已在 OPPO（code107）和 Mac 保数据覆盖并正常启动。见[双端覆盖回执](verification/2026-11-21-model-refresh-cover/REPORT.md)。
+
+- 2026-11-20 本地工作树新增 Gemini 4 Neon（OpenRouter），接替 Android／Mac 深度档的 Argon 位置，定位为高阶通用推理与深度对话。旧 Argon 当前选择迁移到 Neon，独立音视频识读继续使用 Argon。正式版 1.0.42 已同签名覆盖 OPPO（code106）与 Mac 并正常启动。GitHub 发布证据对应 1.0.41。见[本轮安装验证](verification/2026-11-20-gemini-4-neon/REPORT.md)。
+
 - 2026-11-18 的本地工作树将 Android／Mac 的 OpenRouter、RelayCore Sol 深度入口和 Auto 原位置升级至 GPT-6.2 Sol。旧当前选择使用原渠道的新预设，历史调用按原模型归因。RelayCore GPT 只读目录已确认精确 ID，模型费率与推理仍待实证。正式版 1.0.41 已同签名覆盖 OPPO（code105）与 Mac，双端正常启动。见[安装验证](verification/2026-11-18-gpt-6-2-sol/REPORT.md)。
 
 - 2026-11-14 本地工作树的 Android／Mac OpenRouter 日常 Gemini 已同位替换为 Gemini 4 Hydrogen。当前 3.7／3.8 选择升级，旧消息、Attempt 和账目保留历史身份。RelayCore 目录仅列旧 Flash，沿用独立配置。正式版 1.0.40 已同签名覆盖 OPPO（code104）与 Mac 并正常启动。Hydrogen 真实聊天、附件和联网来源仍待验。见[接入记录](verification/2026-11-14-gemini-hydrogen/REPORT.md)。
@@ -21,6 +27,12 @@
 
 ## Tests
 
+- 2026-11-22 重命名回归。旧实现可复现弹窗在标题刷新时关闭、非标题操作推进会话版本后重命名被拒绝。修复后 Compose 点击／IME／取消／失败重试及 Room 并发保留回归通过，Android 全量 JVM 1,607 通过、12 跳过，开发 APK 编译通过。
+
+- 2026-11-21 模型更新本地验证。Android JVM 1,604 通过、12 跳过，Debug APK 和公开验收变体编译通过。Mac Rust 487 通过、46 忽略，Node 569 通过、12 跳过，Lint、typecheck、静态及原生开发构建通过。模型与治理合同 45 项通过。真实推理与实扣待验。正式覆盖见[双端覆盖回执](verification/2026-11-21-model-refresh-cover/REPORT.md)。
+
+- 2026-11-20 Gemini 4 Neon 本地验证。Android 单测 1,604 通过、12 跳过，Debug APK 和公开验收变体编译通过。依赖缓存不足的离线构建切换到常规依赖解析后通过。Mac Rust 486 通过、46 忽略，Node 568 通过、12 跳过，前端 lint、typecheck、静态构建和原生开发编译通过。模型与领域合同 45 项通过。运行层的跨端联网来源与真实推理待验。
+
 - 2026-11-18 GPT-6.2 Sol 本地验证。Android JDK 21 单测 1,603 通过、12 跳过，开发 APK 编译和模型档案读回通过。Mac Rust 486 通过、46 忽略，Node 568 通过、12 跳过，前端 lint、typecheck、静态构建与 macOS 原生开发构建通过。协议与领域合同 45 项通过。只读目录查询未发起推理。
 
 - 2026-11-14 12:04 +08:00 Hydrogen 工作树验证。Android JDK 21 单测 1,602 通过／12 跳过，Debug APK 通过。Mac Rust 486 通过／46 忽略，Node 568 通过／12 跳过，ARM64 开发构建通过。模型合同及治理 45 项通过。底层 HEAD 与本机缓存 upstream 一致，新增改动仅在本地。命令、产物哈希和适用边界见[接入记录](verification/2026-11-14-gemini-hydrogen/REPORT.md)。
@@ -30,7 +42,7 @@
 
 ## Next
 
-1. 双端 1.0.41 覆盖已完成，旧版本安装证据留作历史；后续真实业务问题沿现有来源／费用回执定向核验，不重复收费或恢复定时跟进。
+1. 双端 1.0.42 覆盖已完成，旧版本安装证据留作历史；后续真实业务问题沿现有来源／费用回执定向核验，不重复收费或恢复定时跟进。
 2. 自然到期时只读核验原失败恢复、真实Memory修订与手动保护、连续第二周期；不可用安装／NO_CANDIDATE冒充成功。
 3. 对新的真实业务失败定向复用回执定位，保留UNKNOWN，不擅自扩大模型／材料／付费矩阵。
 

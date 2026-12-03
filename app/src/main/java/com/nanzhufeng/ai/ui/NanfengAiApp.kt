@@ -2974,7 +2974,8 @@ private fun FeatureReviewSettingsCard() {
             Text("理由：按渠道与材料限制检索次数、结果和摘录长度；发送流程核验 Luna／Exa 接收方和当前材料；对话界面去掉重复说明，逐事项保留真实来源，原模型、原渠道及费用分别记录。",color=SecondaryText,style=MaterialTheme.typography.labelSmall)
             Text("理由：避免只搜报告写法或遗漏后面的文件；来源对应事项。扫描件和媒体按模型能力或转写结果处理，不以截取或目录代替全文，无新增常驻按钮。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("建议保留：所有当前模型共用附件处理流程；原生支持的原件直接交原模型，本机无法完整读取的图片／PDF由已披露的 Haiku 5.5 · OpenRouter 识读，音视频由 Gemini 4 Argon · OpenRouter 识读，原选模型回答，按实际调用分别计费。沿用附件与发送入口，不新增常驻按钮；理由：避免文字接口拒收或混合附件遗漏，识读失败须停止，未知结果不自动重发。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            Text("已确认：日常档加入 Mercury 3，经 OpenRouter，紧接 Luna；深度档 Gemini 4 Argon 在 Android 输入框显示为 4 Argon，沿用原选模入口。理由：便于日常调用与外屏辨认；设置和历史归因保留完整身份，无新增常驻按键。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("已确认：日常档加入 Mercury 3，经 OpenRouter，紧接 Luna，沿用原选模入口。理由：便于日常调用与外屏辨认；设置和历史归因保留完整身份，无新增常驻按键。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("深度档保留高阶通用推理入口，Gemini 4 Neon 接替 Argon，用于复杂分析与深度对话。沿用选模与模型设置，Argon 继续用于音视频识读。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("保留 Sol 深度入口。OpenRouter 与 RelayCore 使用 GPT-6.2 Sol，沿用现有模型选择和设置。理由是让原 Sol 选择接续新版本，历史回答仍显示原模型。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("保留 Gemini 日常入口。OpenRouter 使用 Gemini 4 Hydrogen，沿用日常选模和模型设置。理由：接续原有 Gemini 选择与多模态任务，历史账目按原模型显示。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("已确认：深度档加入 Muse Wonder，经 OpenRouter，位于智谱 GLM 上方；沿用原模型选择入口。已确认：新对话沿用上一次最后选择的模型；重启后保留，只有最后选择自动才沿用自动。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
@@ -3375,6 +3376,7 @@ private fun ConversationFoundationCard(
         onStop = viewModel::stopLocalStream, onAction = viewModel::performAction, onSwitchBranch = viewModel::switchToBranch, onBranchFromMessage = viewModel::branchFromMessage, onDismissBranchCreation = viewModel::dismissBranchCreation,
         onEditUserMessage = viewModel::editCurrentPathUserMessage,
         onListScope = viewModel::setListScope, onSearchChanged = viewModel::updateSearchQuery, onSearchCategoryChanged = viewModel::selectSearchCategory, onSearchRequested = viewModel::submitSearch, onSearchFocus = viewModel::openSearchHistory, onCloseSearchHistory = viewModel::closeSearchHistory, onFillSearchHistory = viewModel::fillSearchHistory, onClearSearchHistory = viewModel::clearSearchHistory, onCloseSearch = viewModel::closeSearchPanel, onOpenSearchHit = viewModel::openSearchHit, onOpenSearchAttachment = viewModel::openSearchAttachment, onOpenGlmOcrSearchHit = onOpenGlmOcrSearchHit, onDeleteGlmOcrSearchHit = viewModel::deleteGlmOcrSearchDocument, onLocateSearchAttachment = viewModel::locateSearchAttachment, onDeleteSearchAttachment = viewModel::deleteSearchAttachment, onEnsureSearchAttachmentPreview = viewModel::ensureSearchAttachmentPreview, onEnsureAttachmentPreview = viewModel::ensureAttachmentPreview,
+        onRenameConversation = viewModel::rename,
         onManage = viewModel::manage, onMarkWatchLater = viewModel::markConversationWatchLater, onBatchSoftDelete = viewModel::softDeleteConversations, onExport = viewModel::exportCurrentConversation,
         onSyncConversation = onSyncConversation,
         onCancelConversationSync = onCancelConversationSync,

@@ -75,7 +75,7 @@ class RelayCoreIntegrationTest {
     }
 
     @Test fun `six explicit platform entries preserve names and independent receivers`() {
-        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/relaycore-models-20261118.json").readText()).getJSONArray("models")
+        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/relaycore-models-20261121.json").readText()).getJSONArray("models")
         assertEquals(6, RelayCoreModels.specs.size)
         assertEquals(3, RelayCoreModels.providers.size)
         for (i in 0 until fixture.length()) {
@@ -107,8 +107,11 @@ class RelayCoreIntegrationTest {
             ModelPresetId.RELAYCORE_SONNET_5_5 to "Sonnet 5.5",
             ModelPresetId.RELAYCORE_GPT_6_2_SOL to "6.2 Sol",
             ModelPresetId.RELAYCORE_GPT_6_ASTRA to "6 Astra",
+            ModelPresetId.RELAYCORE_GPT_6_2_ASTRA to "6.2 Astra",
             ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH to "Gemini 3.8",
             ModelPresetId.RELAYCORE_GEMINI_3_1_PRO to "Gemini 3.1",
+            ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN to "Gemini 4 Hydrogen",
+            ModelPresetId.RELAYCORE_GEMINI_4_CARBON to "Gemini 4 Carbon",
         )
         for ((preset, name) in names) {
             val spec = RelayCoreModels.spec(preset)!!
@@ -213,8 +216,8 @@ class RelayCoreIntegrationTest {
         for (facts in listOf(AutoRoutingFacts(), AutoRoutingFacts(requiresComplexReasoning = true), AutoRoutingFacts(hasAttachment = true))) {
             assertTrue(AutoModelRouter.candidates(facts).none { it in hidden })
         }
-        assertTrue(ModelPresetId.RELAYCORE_GPT_6_ASTRA in AutoModelRouter.candidates(AutoRoutingFacts(requiresComplexReasoning = true)))
-        assertTrue(ComposerModelRoutingCatalog.relayCore.any { ModelPresetId.RELAYCORE_GPT_6_ASTRA in it.routes })
+        assertTrue(ModelPresetId.RELAYCORE_GPT_6_2_ASTRA in AutoModelRouter.candidates(AutoRoutingFacts(requiresComplexReasoning = true)))
+        assertTrue(ComposerModelRoutingCatalog.relayCore.any { ModelPresetId.RELAYCORE_GPT_6_2_ASTRA in it.routes })
         assertTrue(ComposerModelRoutingCatalog.isRetired("logical:deep:gpt-astra"))
     }
 

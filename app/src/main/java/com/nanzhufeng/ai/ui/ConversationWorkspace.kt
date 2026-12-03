@@ -188,6 +188,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -635,6 +636,7 @@ internal fun ConversationWorkspaceDialog(
     onEnsureSearchAttachmentPreview: (com.nanzhufeng.ai.domain.ConversationAttachmentReference) -> Unit,
     onEnsureAttachmentPreview: (com.nanzhufeng.ai.domain.ConversationAttachmentReference) -> Unit,
     onManage: (com.nanzhufeng.ai.domain.Conversation, ConversationManagementAction, String?) -> Unit,
+    onRenameConversation: suspend (com.nanzhufeng.ai.domain.Conversation, String) -> String?,
     onMarkWatchLater: (com.nanzhufeng.ai.domain.Conversation) -> Unit,
     onBatchSoftDelete: (List<com.nanzhufeng.ai.domain.Conversation>) -> Unit,
     onExport: () -> Unit,
@@ -1100,6 +1102,7 @@ internal fun ConversationWorkspaceDialog(
                                 drawerScope.launch { drawerState.close() }
                             },
                             onManage = onManage,
+                            onRenameConversation = onRenameConversation,
                             onBatchSoftDelete = onBatchSoftDelete,
                             onCancelConversationSync = onCancelConversationSync,
                             onCancelConversationsSync = onCancelConversationsSync,
@@ -1437,8 +1440,13 @@ internal fun ConversationWorkspaceDialog(
                     temporaryTint = ConversationControlGlyph,
                     showContentActions = hasConversationContent,
                     title = selectedConversation?.title,
+                    titleOwnerId = selectedConversation?.id,
                     renameRequested = !drawerOpen && selectedConversation?.id?.value == renameConversationId,
-                    onRename = { title -> selectedConversation?.let { onManage(it, ConversationManagementAction.RENAME, title) }; renameConversationId = null },
+                    onRename = { title ->
+                        val target = selectedConversation
+                        if (target == null) "会话已切换，未保存标题。"
+                        else onRenameConversation(target, title)
+                    },
                     onRenameFinished = { renameConversationId = null },
                     onCreateConversation = onCreate,
                     onConversationActionsRequested = { anchor ->
@@ -2043,8 +2051,9 @@ private fun ConversationShellHeader(
     temporaryTint: Color,
     showContentActions: Boolean,
     title: String? = null,
+    titleOwnerId: com.nanzhufeng.ai.domain.ConversationId? = null,
     renameRequested: Boolean = false,
-    onRename: (String) -> Unit = {},
+    onRename: suspend (String) -> String? = { null },
     onRenameFinished: () -> Unit = {},
     onCreateConversation: () -> Unit,
     onConversationActionsRequested: (androidx.compose.ui.geometry.Rect) -> Unit,
@@ -2055,11 +2064,13 @@ private fun ConversationShellHeader(
             ConversationHeaderFloatingIconButton(onClick = onLeftAction) {
                 Icon(leftIcon, contentDescription = leftDescription, tint = ConversationControlGlyph)
             }
-            if (!title.isNullOrBlank()) InlineConversationTitle(
-                title = title, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                style = centeredControlTextStyle(scaledConversationTextUnit(16.sp)),
-                renameRequested = renameRequested, onRename = onRename, onRenameFinished = onRenameFinished,
-            ) else Spacer(Modifier.weight(1f))
+            if (!title.isNullOrBlank()) key(titleOwnerId) {
+                InlineConversationTitle(
+                    title = title, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    style = centeredControlTextStyle(scaledConversationTextUnit(16.sp)),
+                    renameRequested = renameRequested, onRename = onRename, onRenameFinished = onRenameFinished,
+                )
+            } else Spacer(Modifier.weight(1f))
             if (showContentActions) {
                 ConversationHeaderContentActions(
                     onCreateConversation = onCreateConversation,
@@ -2572,6 +2583,7 @@ private fun ConversationNavigationDrawer(
     onScope: (ConversationListScope) -> Unit,
     onOpenSearchPage: () -> Unit,
     onManage: (com.nanzhufeng.ai.domain.Conversation, ConversationManagementAction, String?) -> Unit,
+    onRenameConversation: suspend (com.nanzhufeng.ai.domain.Conversation, String) -> String?,
     onBatchSoftDelete: (List<com.nanzhufeng.ai.domain.Conversation>) -> Unit,
     onCancelConversationSync: (com.nanzhufeng.ai.domain.Conversation) -> Unit,
     onCancelConversationsSync: (List<com.nanzhufeng.ai.domain.Conversation>) -> Unit,
@@ -2611,8 +2623,10 @@ private fun ConversationNavigationDrawer(
         // cloud-list presentation pin, then the common conversation update time.
         // Without this explicit order a phone could show a locally pinned row
         // ahead of Desktop's cloud order even after both had read the same data.
+        val localById = allDrawerConversations.associateBy { it.id }
         cloudConversations
             .filter { it.id.value in syncedConversationIds }
+            .map { localById[it.id] ?: it }
             .sortedWith(compareByDescending<com.nanzhufeng.ai.domain.Conversation> { it.updatedAt }.thenBy { it.id.value })
     } else {
         allDrawerConversations
@@ -2884,7 +2898,7 @@ private fun ConversationNavigationDrawer(
                             },
                             onSwipeAction = onConversationSwipeAction,
                             renameRequested = renameConversationId == conversation.id.value,
-                            onRename = { title -> onManage(conversation, ConversationManagementAction.RENAME, title); onRenameFinished() },
+                            onRename = { title -> onRenameConversation(conversation, title) },
                             onRenameFinished = onRenameFinished,
                             revealed = revealedConversationId == conversation.id.value,
                             onRevealChanged = { opened -> revealedConversationId = conversation.id.value.takeIf { opened } },
@@ -2920,7 +2934,7 @@ private fun ConversationNavigationDrawer(
                         },
                         onSwipeAction = onConversationSwipeAction,
                             renameRequested = renameConversationId == conversation.id.value,
-                            onRename = { title -> onManage(conversation, ConversationManagementAction.RENAME, title); onRenameFinished() },
+                            onRename = { title -> onRenameConversation(conversation, title) },
                             onRenameFinished = onRenameFinished,
                         revealed = revealedConversationId == conversation.id.value,
                         onRevealChanged = { opened -> revealedConversationId = conversation.id.value.takeIf { opened } },
@@ -5341,7 +5355,7 @@ private fun ConversationNavigationRow(
     revealed: Boolean = false,
     onRevealChanged: (Boolean) -> Unit = {},
     renameRequested: Boolean = false,
-    onRename: (String) -> Unit = {},
+    onRename: suspend (String) -> String? = { null },
     onRenameFinished: () -> Unit = {},
     batchEditing: Boolean = false,
     batchSelected: Boolean = false,
@@ -5495,26 +5509,48 @@ internal fun InlineConversationTitle(
     style: androidx.compose.ui.text.TextStyle,
     enabled: Boolean = true,
     renameRequested: Boolean = false,
-    onRename: (String) -> Unit,
+    onRename: suspend (String) -> String?,
     onRenameFinished: () -> Unit = {},
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
 ) {
-    var editing by remember(title) { mutableStateOf(false) }
-    var value by remember(title) { mutableStateOf(TextFieldValue(title, TextRange(0, title.length))) }
+    var editing by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf(TextFieldValue(title)) }
+    var initialTitle by remember { mutableStateOf(title) }
+    var submitRename by remember { mutableStateOf(onRename) }
+    var saving by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    val currentRename by rememberUpdatedState(onRename)
     val currentClick by rememberUpdatedState(onClick)
     val currentLongClick by rememberUpdatedState(onLongClick)
-    fun finish(save: Boolean) {
-        if (!editing || (save && value.text.isBlank())) return
+    fun close() {
         editing = false
         keyboard?.hide()
-        val updated = value.text.trim()
-        if (save && updated != title) onRename(updated)
         onRenameFinished()
     }
+    fun finish(save: Boolean) {
+        if (!editing || saving || (save && value.text.isBlank())) return
+        val updated = value.text.trim()
+        if (!save || updated == initialTitle) {
+            close()
+            return
+        }
+        saving = true
+        renameError = null
+        scope.launch {
+            val error = submitRename(updated)
+            saving = false
+            if (error == null) close() else renameError = error
+        }
+    }
     fun begin() {
+        if (editing) return
+        initialTitle = title
+        submitRename = currentRename
+        renameError = null
         value = TextFieldValue(title, TextRange(0, title.length))
         editing = true
     }
@@ -5532,25 +5568,32 @@ internal fun InlineConversationTitle(
         shape = RoundedCornerShape(24.dp),
         title = { Text("重命名") },
         text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                singleLine = true,
-                label = { Text("对话标题") },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = BodyText),
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { finish(true) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                    .onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) { finish(true); true }
-                        else if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { finish(false); true } else false
-                    },
-            )
+            Column {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    readOnly = saving,
+                    isError = renameError != null,
+                    singleLine = true,
+                    label = { Text("对话标题") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = BodyText),
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { finish(true) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) { finish(true); true }
+                            else if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { finish(false); true } else false
+                        },
+                )
+                renameError?.let { error ->
+                    Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
             LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
         },
-        confirmButton = { TextButton(onClick = { finish(true) }, enabled = value.text.isNotBlank()) { Text("确认") } },
-        dismissButton = { TextButton(onClick = { finish(false) }) { Text("取消") } },
+        confirmButton = { TextButton(onClick = { finish(true) }, enabled = !saving && value.text.isNotBlank()) { Text(if (saving) "正在保存" else "确认") } },
+        dismissButton = { TextButton(onClick = { finish(false) }, enabled = !saving) { Text("取消") } },
     )
 }
 

@@ -28,7 +28,10 @@ class InlineConversationTitleTest {
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize()) {
-                    InlineConversationTitle("原来的标题", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge, onRename = { saved.add(it) })
+                    InlineConversationTitle("原来的标题", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge, onRename = {
+                        saved.add(it)
+                        null
+                    })
                 }
             }
         }
@@ -51,7 +54,10 @@ class InlineConversationTitleTest {
         compose.setContent {
             MaterialTheme {
                 InlineConversationTitle("菜单改名", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge,
-                    renameRequested = true, onRename = { saved.add(it) }, onRenameFinished = { finished++ })
+                    renameRequested = true, onRename = {
+                        saved.add(it)
+                        null
+                    }, onRenameFinished = { finished++ })
             }
         }
         val editor = compose.onNode(hasSetTextAction())
@@ -69,13 +75,51 @@ class InlineConversationTitleTest {
         compose.setContent {
             MaterialTheme {
                 InlineConversationTitle("原标题", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge,
-                    renameRequested = true, onRename = { saved.add(it) })
+                    renameRequested = true, onRename = {
+                        saved.add(it)
+                        null
+                    })
             }
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("  已编辑标题  ")
-        compose.onNodeWithText("确认").performClick()
+        compose.onNodeWithText("确认").performTouchInput { click() }
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         compose.runOnIdle { assertEquals(listOf("已编辑标题"), saved) }
+    }
+
+    @Test fun `title refresh while typing keeps the rename dialog and typed text`() {
+        val title = mutableStateOf("原标题")
+        compose.setContent {
+            MaterialTheme {
+                InlineConversationTitle(title.value, Modifier.width(240.dp), MaterialTheme.typography.bodyLarge,
+                    renameRequested = true, onRename = { null })
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("手动输入")
+        compose.runOnIdle { title.value = "自动生成的标题" }
+        compose.onNodeWithText("重命名").assertIsDisplayed()
+        compose.onNodeWithText("手动输入").assertIsDisplayed()
+    }
+
+    @Test fun `save rejection keeps the edit visible and allows explicit retry`() {
+        var attempts = 0
+        compose.setContent {
+            MaterialTheme {
+                InlineConversationTitle("原标题", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge,
+                    renameRequested = true, onRename = {
+                        assertEquals("待保存标题", it)
+                        attempts += 1
+                        if (attempts == 1) "本机暂时无法保存" else null
+                    })
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("待保存标题")
+        compose.onNodeWithText("确认").performTouchInput { click() }
+        compose.onNodeWithText("本机暂时无法保存").assertIsDisplayed()
+        compose.onNodeWithText("待保存标题").assertIsDisplayed()
+        compose.onNodeWithText("确认").performTouchInput { click() }
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.runOnIdle { assertEquals(2, attempts) }
     }
 
     @Test fun `title still opens row on one tap and retains long press actions`() {
@@ -84,7 +128,7 @@ class InlineConversationTitleTest {
         compose.setContent {
             MaterialTheme {
                 InlineConversationTitle("标题", Modifier.width(240.dp), MaterialTheme.typography.bodyLarge,
-                    onRename = {}, onClick = { selected++ }, onLongClick = { menu++ })
+                    onRename = { null }, onClick = { selected++ }, onLongClick = { menu++ })
             }
         }
         compose.onNodeWithText("标题").performTouchInput { click() }

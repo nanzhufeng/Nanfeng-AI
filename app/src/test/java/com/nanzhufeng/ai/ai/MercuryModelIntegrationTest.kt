@@ -6,10 +6,11 @@ import org.junit.Test
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class MercuryModelIntegrationTest {
-    @Test fun `Mercury is an exact manual daily OpenRouter model immediately below Luna`() {
+    @Test fun `Mercury is retired for new selection while exact historical identity is readable`() {
         val preset = ModelPresetId.valueOf("MERCURY_3")
-        val daily = ComposerModelRoutingCatalog.daily.flatMap { it.routes }
-        assertEquals(preset, daily[daily.indexOf(ModelPresetId.GPT_6_LUNA) + 1])
+        assertTrue(ComposerModelRoutingCatalog.choices.none { preset in it.routes })
+        assertTrue(ComposerModelRoutingCatalog.isRetired("logical:daily:mercury-3"))
+        assertEquals(ModelPresetUsage.RETIRED, NanfengModelServiceCatalog.preset(preset).usage)
         assertEquals(ProviderId.OPENROUTER, NanfengModelServiceCatalog.providerFor(preset))
         val existing = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(java.io.File("../protocol/fixtures/model-upgrade-20261009.json").readBytes())
         val mercury = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(java.io.File("../protocol/fixtures/mercury-3-20261020.json").readBytes())

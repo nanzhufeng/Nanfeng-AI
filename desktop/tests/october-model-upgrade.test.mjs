@@ -19,11 +19,12 @@ test('October models replace old choices in both composer groups', () => {
   assert.equal(compactModelName('Claude Opus 5.5'), 'Opus 5.5');
 });
 
- test('Gemini 4 Argon is a manual OpenRouter deep choice immediately above GLM', () => {
+ test('Gemini 4 Neon replaces Argon in the manual OpenRouter deep group', () => {
   const models = desktopComposerModelCandidates(MODEL_SERVICE_PREVIEW_SETTINGS, [], true);
   const deep = models.filter(m => m.tiers.includes('DEEP')).map(m => m.modelId);
-  assert.equal(deep[deep.indexOf('GLM_5_3') - 1], 'GEMINI_4_ARGON');
-  assert.equal(models.find(m => m.modelId === 'GEMINI_4_ARGON').providerId, 'OPENROUTER');
+  assert.equal(deep[deep.indexOf('GLM_5_3') - 1], 'GEMINI_4_NEON');
+  assert.equal(models.find(m => m.modelId === 'GEMINI_4_NEON').providerId, 'OPENROUTER');
+  assert.ok(!models.some(m => m.modelId === 'GEMINI_4_ARGON'));
 });
 
  test('Argon cost projection includes its cache tariff and keeps provider money authoritative', async () => {

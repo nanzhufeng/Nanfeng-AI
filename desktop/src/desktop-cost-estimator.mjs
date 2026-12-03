@@ -9,6 +9,7 @@ const price = (priceVersion, input, output, cachedInput = null, currencyCode = '
 
 const flatPrices = new Map([
   ['inception/mercury-3', price('openrouter-mercury-3-2026-10-20-v1', 0.1, 0.35, 0.01)],
+  ['google/gemini-4-neon', price('openrouter-gemini-4-neon-standard-2026-11-20-v1', 3, 15, 0.15)],
   ['google/gemini-4-argon', price('openrouter-gemini-4-argon-2026-10-15-v1', 2, 10, 0.1)],
   ['anthropic/claude-opus-5.5', price('openrouter-public-prices-2026-10-09-v1', 4, 20, 0.2)],
   ['anthropic/claude-sonnet-5.5', price('openrouter-public-prices-2026-10-09-v1', 2, 10, 0.1)],
@@ -79,6 +80,10 @@ function relayPrice(modelId, displayName, occurredAtMs) {
 }
 function currentQwenPrice(modelId,input,at) {
   if (at<Date.UTC(2026,9,10) || input>1000000) return null;
+  if (at >= Date.UTC(2026,10,21)) {
+    if (modelId === 'qwen4-max') return price('qwen-cn-beijing-published-standard-2026-11-21', 10, 30, 0.5, 'CNY');
+    if (modelId === 'qwen3.8-flash') return price('qwen-cn-beijing-published-standard-2026-11-21', 0.8, 2.7, 0.1, 'CNY');
+  }
   const long=input>256000;
   if (modelId==='qwen3.7-plus') return price('qwen-cn-beijing-published-standard-2026-10-10',long?6:2,long?24:8,long?1.2:0.4,'CNY');
   if (modelId==='qwen3.6-flash') return price('qwen-cn-beijing-published-standard-2026-10-10',long?4.8:1.2,long?28.8:7.2,long?0.96:0.24,'CNY');

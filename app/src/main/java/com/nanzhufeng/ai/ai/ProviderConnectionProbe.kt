@@ -9,6 +9,7 @@ import com.nanzhufeng.ai.domain.ProviderDiagnosticErrorClass
 import com.nanzhufeng.ai.domain.ProviderDiagnosticRecord
 import com.nanzhufeng.ai.domain.ProviderDiagnosticStore
 import com.nanzhufeng.ai.domain.ModelPresetId
+import com.nanzhufeng.ai.domain.ModelPresetUsage
 import com.nanzhufeng.ai.domain.ProviderId
 import com.nanzhufeng.ai.domain.classifyProviderFailure
 import java.time.Clock
@@ -36,6 +37,9 @@ class ProviderConnectionProbe(
         val configuration = configuration.execute(providerId)
             ?.takeIf { it.settings.enabled }
             ?: return ProviderConnectionProbeResult.Blocked("请先启用该服务商并保存设置。")
+        if (!ocr && configuration.preset.usage != ModelPresetUsage.CHAT) {
+            return ProviderConnectionProbeResult.Blocked("当前模型已退出可用目录，请重新选择。")
+        }
         val modelId = if (ocr) "glm-ocr" else (modelResolver.resolve(configuration.settings.presetId) as? ResolvedModelResult.Resolved)
             ?.model?.takeIf { it.providerId == providerId && it.capabilities.supportsText }?.modelId
             ?: return ProviderConnectionProbeResult.Blocked("该服务商的模型档案尚未确认或不支持文本。")

@@ -10,6 +10,12 @@ object NanfengModelServiceCatalog {
         ModelPresetId.GPT_5_6_TERRA, ModelPresetId.GPT_5_6_LUNA -> ModelPresetId.GPT_6_LUNA
         ModelPresetId.GEMINI_3_7_FLASH, ModelPresetId.GEMINI_3_8_FLASH -> ModelPresetId.GEMINI_4_HYDROGEN
         ModelPresetId.RELAYCORE_GPT_6_1_SOL -> ModelPresetId.RELAYCORE_GPT_6_2_SOL
+        ModelPresetId.GEMINI_4_ARGON -> ModelPresetId.GEMINI_4_NEON
+        ModelPresetId.RELAYCORE_GPT_6_ASTRA -> ModelPresetId.RELAYCORE_GPT_6_2_ASTRA
+        ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH -> ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN
+        ModelPresetId.RELAYCORE_GEMINI_3_1_PRO -> ModelPresetId.RELAYCORE_GEMINI_4_CARBON
+        ModelPresetId.QWEN_3_8_MAX -> ModelPresetId.QWEN_4_MAX
+        ModelPresetId.QWEN_3_6_FLASH -> ModelPresetId.QWEN_3_8_FLASH
         else -> preset
     }
 
@@ -41,6 +47,27 @@ object NanfengModelServiceCatalog {
         ModelPresetDescriptor(
             id = ModelPresetId.RELAYCORE_GPT_6_1_SOL,
             displayName = "GPT-6.1 Sol · Pro3",
+            description = "历史模型。",
+            modelFamilyHint = "RelayCore",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.RELAYCORE_GPT_6_ASTRA,
+            displayName = "GPT-6 Astra",
+            description = "历史模型。",
+            modelFamilyHint = "RelayCore",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH,
+            displayName = "Gemini 3.8 Flash",
+            description = "历史模型。",
+            modelFamilyHint = "RelayCore",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.RELAYCORE_GEMINI_3_1_PRO,
+            displayName = "Gemini 3.1 Pro",
             description = "历史模型。",
             modelFamilyHint = "RelayCore",
             usage = ModelPresetUsage.RETIRED,
@@ -92,14 +119,22 @@ object NanfengModelServiceCatalog {
         ModelPresetDescriptor(
             id = ModelPresetId.MERCURY_3,
             displayName = "Mercury 3",
-            description = "适合快速文字问答、代码与联网检索。",
+            description = "当前渠道无可用供应，只保留历史识别。",
             modelFamilyHint = "Inception",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.GEMINI_4_NEON,
+            displayName = "Gemini 4 Neon",
+            description = "高阶通用推理、复杂分析与深度对话。",
+            modelFamilyHint = "Google",
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.GEMINI_4_ARGON,
             displayName = "Gemini 4 Argon",
-            description = "适合深度推理、复杂分析与代码任务。",
+            description = "用于独立音视频识读。",
             modelFamilyHint = "Google",
+            usage = ModelPresetUsage.ATTACHMENT_READER,
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.MUSE_WONDER,
@@ -226,9 +261,22 @@ object NanfengModelServiceCatalog {
             modelFamilyHint = "Qwen · 官方直连",
         ),
         ModelPresetDescriptor(
+            id = ModelPresetId.QWEN_4_MAX,
+            displayName = "Qwen4 Max",
+            description = "适合深度分析与复杂任务。",
+            modelFamilyHint = "Qwen · 官方直连",
+        ),
+        ModelPresetDescriptor(
             id = ModelPresetId.QWEN_3_8_MAX,
             displayName = "Qwen3.8-Max",
             description = "适合深度分析与复杂任务。",
+            modelFamilyHint = "Qwen · 官方直连",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.QWEN_3_8_FLASH,
+            displayName = "Qwen3.8 Flash",
+            description = "适合大批量知识整理与快速检索。",
             modelFamilyHint = "Qwen · 官方直连",
         ),
         ModelPresetDescriptor(
@@ -236,6 +284,7 @@ object NanfengModelServiceCatalog {
             displayName = "Qwen3.6 Flash",
             description = "适合大批量知识整理与快速检索。",
             modelFamilyHint = "Qwen · 官方直连",
+            usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.DEEPSEEK_V4_PRO,
@@ -285,7 +334,8 @@ object NanfengModelServiceCatalog {
     }
 
     fun providerFor(presetId: ModelPresetId): ProviderId = RelayCoreModels.spec(presetId)?.provider ?: when (presetId) {
-        ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_3_8_MAX, ModelPresetId.QWEN_3_6_FLASH -> ProviderId.QWEN
+        ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_4_MAX, ModelPresetId.QWEN_3_8_FLASH -> ProviderId.QWEN
+        ModelPresetId.QWEN_3_8_MAX, ModelPresetId.QWEN_3_6_FLASH -> ProviderId.QWEN
         ModelPresetId.DEEPSEEK_V4_PRO, ModelPresetId.DEEPSEEK_V4_FLASH -> ProviderId.DEEPSEEK
         ModelPresetId.GLM_5_3, ModelPresetId.GLM_5_3_FLASH, ModelPresetId.GLM_OCR -> ProviderId.ZHIPU
         else -> ProviderId.OPENROUTER
@@ -298,7 +348,7 @@ object NanfengModelServiceCatalog {
         ProviderId.ZHIPU -> ModelPresetId.GLM_5_3_FLASH
         ProviderId.RELAYCORE_CLAUDE -> ModelPresetId.RELAYCORE_SONNET_5_5
         ProviderId.RELAYCORE_GPT -> ModelPresetId.RELAYCORE_GPT_6_2_SOL
-        ProviderId.RELAYCORE_GEMINI -> ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH
+        ProviderId.RELAYCORE_GEMINI -> ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN
         ProviderId.MOCK -> ModelPresetId.GPT_6_LUNA
     }
 
@@ -311,18 +361,18 @@ object NanfengModelServiceCatalog {
     private val autoPlans = mapOf(
         AutoTask.DEFAULT_TEXT to listOf(
             ModelPresetId.RELAYCORE_GPT_6_2_SOL,
-            ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH,
+            ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN,
             ModelPresetId.DEEPSEEK_V4_FLASH,
             ModelPresetId.RELAYCORE_SONNET_5_5,
             ModelPresetId.QWEN_3_7_PLUS,
             ModelPresetId.GLM_5_3_FLASH,
-            ModelPresetId.QWEN_3_6_FLASH,
-            ModelPresetId.RELAYCORE_GEMINI_3_1_PRO,
+            ModelPresetId.QWEN_3_8_FLASH,
+            ModelPresetId.RELAYCORE_GEMINI_4_CARBON,
             ModelPresetId.DEEPSEEK_V4_PRO,
             ModelPresetId.GLM_5_3,
-            ModelPresetId.QWEN_3_8_MAX,
+            ModelPresetId.QWEN_4_MAX,
             ModelPresetId.RELAYCORE_OPUS_5_5,
-            ModelPresetId.RELAYCORE_GPT_6_ASTRA,
+            ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_LUNA,
             ModelPresetId.CLAUDE_HAIKU_5_5,
@@ -331,19 +381,19 @@ object NanfengModelServiceCatalog {
             ModelPresetId.GEMINI_4_HYDROGEN,
         ),
         AutoTask.COMPLEX_REASONING to listOf(
-            ModelPresetId.RELAYCORE_GPT_6_ASTRA,
+            ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,
             ModelPresetId.RELAYCORE_OPUS_5_5,
             ModelPresetId.RELAYCORE_GPT_6_2_SOL,
             ModelPresetId.DEEPSEEK_V4_PRO,
-            ModelPresetId.QWEN_3_8_MAX,
+            ModelPresetId.QWEN_4_MAX,
             ModelPresetId.GLM_5_3,
-            ModelPresetId.RELAYCORE_GEMINI_3_1_PRO,
+            ModelPresetId.RELAYCORE_GEMINI_4_CARBON,
             ModelPresetId.RELAYCORE_SONNET_5_5,
-            ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH,
+            ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN,
             ModelPresetId.DEEPSEEK_V4_FLASH,
             ModelPresetId.QWEN_3_7_PLUS,
             ModelPresetId.GLM_5_3_FLASH,
-            ModelPresetId.QWEN_3_6_FLASH,
+            ModelPresetId.QWEN_3_8_FLASH,
             ModelPresetId.CLAUDE_OPUS_5_5,
             ModelPresetId.GPT_6_2_SOL,
             ModelPresetId.CLAUDE_SONNET_5_5,
@@ -354,8 +404,8 @@ object NanfengModelServiceCatalog {
         AutoTask.ATTACHMENT to listOf(
             ModelPresetId.QWEN_3_7_PLUS,
             ModelPresetId.DEEPSEEK_V4_FLASH,
-            ModelPresetId.QWEN_3_6_FLASH,
-            ModelPresetId.QWEN_3_8_MAX,
+            ModelPresetId.QWEN_3_8_FLASH,
+            ModelPresetId.QWEN_4_MAX,
             ModelPresetId.GLM_5_3_FLASH,
             ModelPresetId.DEEPSEEK_V4_PRO,
             ModelPresetId.GLM_5_3,
@@ -438,6 +488,7 @@ fun composerModelShortNameForUser(displayName: String): String = if (displayName
     "GPT-6.2 Sol" -> "6.2 Sol"
     "GPT-6 Luna" -> "6 Luna"
     "Gemini 4 Argon" -> "4 Argon"
+    "Gemini 4 Neon" -> "4 Neon"
     "Gemini 4 Hydrogen" -> "4 Hydrogen"
     "Claude Fable 5" -> "Fable 5"
     "Claude Fable 5.1" -> "Fable 5.1"
@@ -448,6 +499,7 @@ fun composerModelShortNameForUser(displayName: String): String = if (displayName
     "GPT-5.6 Terra" -> "5.6 Terra"
     "GPT-5.6 Luna" -> "5.6 Luna"
     "GPT-6 Astra" -> "6 Astra"
+    "GPT-6.2 Astra" -> "6.2 Astra"
     "Astra" -> "6 Astra"
     "Grok 4.1 Fast" -> "4.1 Fast"
     "Grok 4.6 High" -> "4.6 High"
@@ -456,6 +508,7 @@ fun composerModelShortNameForUser(displayName: String): String = if (displayName
     "Qwen3.7-Plus" -> "Qwen 3.7"
     "Qwen3.8-Max" -> "Qwen 3.8"
     "Qwen3.6 Flash" -> "Qwen 3.6"
+    "Qwen3.8 Flash" -> "Qwen 3.8 Flash"
     "DeepSeek V4 Pro" -> "DS V4"
     "DeepSeek V4 Flash" -> "DS V4"
     "DeepSeek V4.1 Flash" -> "DS V4.1"

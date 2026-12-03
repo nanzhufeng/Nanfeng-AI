@@ -75,7 +75,7 @@ test('C05 daily candidates show the section title and runtime Provider plus live
   ]) assert.ok(!html.includes(stale), stale);
 });
 
-test('C06 deep candidates use Qwen3.8-Max and truthful offline runtime labels', () => {
+test('C06 deep candidates use Qwen4 Max and truthful offline runtime labels', () => {
   const html = renderPicker({ tier: 'DEEP', webSearchEnabled: false, now: '2026-09-02T04:00:00Z' });
   const text = visibleText(html);
   for (const token of [
@@ -84,7 +84,7 @@ test('C06 deep candidates use Qwen3.8-Max and truthful offline runtime labels', 
     'DeepSeek V4 Pro',
     'GPT-6.2 Sol',
     'GLM-5.3',
-    'Qwen3.8-Max',
+    'Qwen4 Max',
     'OpenRouter · 未联网',
     '当前低谷 · 未联网',
     '智谱 · 未联网',

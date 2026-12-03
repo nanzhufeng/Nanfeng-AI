@@ -53,6 +53,7 @@ pub fn estimate(id:&str, display:&str, input:Option<i64>, output:Option<i64>, ca
     let large=input>271999;
     let (a,b,c,currency,version):(f64,f64,Option<f64>,&str,String)=match id {
         "openai/gpt-6.2-sol" => (2., 10., Some(0.1), "USD", "openrouter-gpt-6.2-sol-standard-2026-11-18-v1".into()),
+        "google/gemini-4-neon" => (3., 15., Some(0.15), "USD", "openrouter-gemini-4-neon-standard-2026-11-20-v1".into()),
         "google/gemini-4-hydrogen" => (1.50, 7.50, Some(0.075), "USD", "openrouter-gemini-4-hydrogen-2026-11-14-v1".into()),
         "claude-opus-5-5"|"claude-opus-5.5"|"claude-sonnet-5-5"|"gpt-6.1-sol"|"gpt-6-astra"|"gemini-3.8-flash"|"gemini-3.1-pro" => {
             let channel=display.split(" · ").nth(1).or_else(||current.then_some(match id {"claude-opus-5-5"|"claude-opus-5.5"|"claude-sonnet-5-5"=>"Kiro正价","gpt-6.1-sol"|"gpt-6-astra"=>"Pro3",_=>"Gemini"}))?;
@@ -64,6 +65,8 @@ pub fn estimate(id:&str, display:&str, input:Option<i64>, output:Option<i64>, ca
             let (a,b)=if id=="qwen3.7-plus" {if long {(6.,24.)} else {(2.,8.)}} else if long {(4.8,28.8)} else {(1.2,7.2)};
             (a,b,Some(a*0.2),"CNY","qwen-cn-beijing-published-standard-2026-10-10".into())
         }
+        "qwen4-max" if at >= 1795219200000 && input <= 1000000 => (10.,30.,Some(0.5),"CNY","qwen-cn-beijing-published-standard-2026-11-21".into()),
+        "qwen3.8-flash" if at >= 1795219200000 && input <= 1000000 => (0.8,2.7,Some(0.1),"CNY","qwen-cn-beijing-published-standard-2026-11-21".into()),
         "qwen3.8-max"=>(12.,36.,Some(if current {2.4}else{1.5}),"CNY",if current {"qwen-cn-beijing-published-standard-2026-10-10"} else {"qwen-cn-beijing-standard-2026-08-v2"}.into()),
         "qwen3.7-plus" if input<=1000000=>{let (a,b)=if long {(0.826,3.301)} else {(0.276,1.101)};(a,b,None,"USD","qwen-cn-beijing-standard-2026-08-v2".into())},
         "qwen3.6-flash" if input<=1000000=>{let (a,b)=if long {(0.66,3.961)} else {(0.165,0.99)};(a,b,None,"USD","qwen-cn-beijing-standard-2026-08-v2".into())},

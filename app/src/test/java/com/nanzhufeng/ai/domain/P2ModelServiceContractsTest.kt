@@ -290,7 +290,7 @@ class P2ModelServiceContractsTest {
             preferences.edit().putString("OPENROUTER.preset", old).commit()
             val repository = AndroidModelServiceSettingsRepository(context)
             assertEquals(ModelPresetId.GEMINI_4_HYDROGEN, repository.load(ProviderId.OPENROUTER).presetId)
-            assertEquals(ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH, repository.load(ProviderId.RELAYCORE_GEMINI).presetId)
+            assertEquals(ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN, repository.load(ProviderId.RELAYCORE_GEMINI).presetId)
         }
         assertEquals(ModelPresetId.GEMINI_4_HYDROGEN, ComposerModelRoutingCatalog.choice("logical:daily:gemini-flash").routes.single())
     }
@@ -298,8 +298,8 @@ class P2ModelServiceContractsTest {
     @Test
     fun `catalog contains the approved logical provider models`() {
         assertEquals(
-            listOf("Gemini 4 Hydrogen", "Qwen3.7-Plus", "Qwen3.8-Max", "Qwen3.6 Flash", "DeepSeek V4 Pro", "DeepSeek V4.1 Flash", "GLM-5.3", "GLM-5.3 Flash"),
-            NanfengModelServiceCatalog.presets.filter { it.id in setOf(ModelPresetId.GEMINI_4_HYDROGEN, ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_3_8_MAX, ModelPresetId.QWEN_3_6_FLASH, ModelPresetId.DEEPSEEK_V4_PRO, ModelPresetId.DEEPSEEK_V4_FLASH, ModelPresetId.GLM_5_3, ModelPresetId.GLM_5_3_FLASH) }.map { it.displayName },
+            listOf("Gemini 4 Hydrogen", "Qwen3.7-Plus", "Qwen4 Max", "Qwen3.8 Flash", "DeepSeek V4 Pro", "DeepSeek V4.1 Flash", "GLM-5.3", "GLM-5.3 Flash"),
+            NanfengModelServiceCatalog.presets.filter { it.id in setOf(ModelPresetId.GEMINI_4_HYDROGEN, ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_4_MAX, ModelPresetId.QWEN_3_8_FLASH, ModelPresetId.DEEPSEEK_V4_PRO, ModelPresetId.DEEPSEEK_V4_FLASH, ModelPresetId.GLM_5_3, ModelPresetId.GLM_5_3_FLASH) }.map { it.displayName },
         )
     }
 

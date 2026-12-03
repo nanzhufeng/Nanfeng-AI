@@ -49,6 +49,7 @@ object ConversationCostEstimator {
 
     private val prices = mapOf(
         "inception/mercury-3" to price("openrouter-mercury-3-2026-10-20-v1", "0.1", "0.35", "0.01"),
+        "google/gemini-4-neon" to price("openrouter-gemini-4-neon-standard-2026-11-20-v1", "3", "15", "0.15"),
         "google/gemini-4-argon" to price("openrouter-gemini-4-argon-2026-10-15-v1", "2", "10", "0.1"),
         "meta/muse-wonder" to price("openrouter-muse-wonder-2026-10-13-v1", "4", "20", "0.2"),
         "anthropic/claude-opus-5.5" to price("openrouter-public-prices-2026-10-09-v1", "4", "20", "0.2"),
@@ -181,6 +182,12 @@ object ConversationCostEstimator {
 
     private fun currentQwenPrice(modelId: String, input: Long, at: Instant): Price? {
         if (at.isBefore(Instant.parse("2026-10-10T00:00:00Z")) || input > 1_000_000) return null
+        if (!at.isBefore(Instant.parse("2026-11-21T00:00:00Z"))) {
+            when (modelId) {
+                "qwen4-max" -> return price("qwen-cn-beijing-published-standard-2026-11-21", "10", "30", "0.5", "CNY")
+                "qwen3.8-flash" -> return price("qwen-cn-beijing-published-standard-2026-11-21", "0.8", "2.7", "0.1", "CNY")
+            }
+        }
         val longInput=input > 256_000
         return when(modelId) {
             "qwen3.7-plus" -> price("qwen-cn-beijing-published-standard-2026-10-10",if(longInput) "6" else "2",if(longInput) "24" else "8",if(longInput) "1.2" else "0.4",currencyCode="CNY")

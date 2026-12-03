@@ -29,7 +29,7 @@ Desktop “历史资料库”是一个低频、可恢复、自动提取并保留
 ## dispatch、模型与账本
 
 - 网络请求前必须提交 reservation 与 checkpoint；同一 workspace／conversation／source hash 唯一。
-- 固定路由顺序为 `DEEPSEEK_V4_FLASH`、`GLM_5_3_FLASH`、`QWEN_3_6_FLASH`，只使用已启用且有 credential 的现有模型服务 owner；localhost 验收使用显式 mock endpoint。
+- 固定路由顺序为 `DEEPSEEK_V4_FLASH`、`GLM_5_3_FLASH`、`QWEN_3_8_FLASH`，只使用已启用且有 credential 的现有模型服务 owner；localhost 验收使用显式 mock endpoint。
 - 输出预算上限 768 Token；关闭思考，响应必须是严格 JSON，`confidence >= 0.86` 才能形成候选。
 - 记录 requested／actual provider model、Token、费用事实与 cost source，并追加现有 Usage Ledger；未报告费用保持未知，不写 0。
 

@@ -7,7 +7,7 @@ import { MODEL_SERVICE_PREVIEW_SETTINGS, renderAndroidSettingsShell } from '../s
 import { compactModelName, desktopComposerModelCandidates, composerModelRuntimeDetail, transcriptMetadata } from '../src/chat-shell.mjs';
 
 test('Relay six entries preserve identity with model and rate selection labels', () => {
-  const fixture = JSON.parse(readFileSync(new URL('../../protocol/fixtures/relaycore-models-20261118.json', import.meta.url)));
+  const fixture = JSON.parse(readFileSync(new URL('../../protocol/fixtures/relaycore-models-20261121.json', import.meta.url)));
   assert.deepEqual(RELAYCORE_MODELS, fixture.models);
   const candidates = desktopComposerModelCandidates(MODEL_SERVICE_PREVIEW_SETTINGS, [], true);
   for (const model of RELAYCORE_MODELS) {
@@ -48,7 +48,7 @@ test('Relay six entries preserve identity with model and rate selection labels',
     assert.ok(!temporary.includes('composer-provider-mark'));
   }
   assert.ok(!candidates.some(item => ['CLAUDE_FABLE_5_1', 'GPT_6_ASTRA'].includes(item.modelId)));
-  assert.ok(candidates.some(item => item.modelId === 'RELAYCORE_GPT_6_ASTRA'));
+  assert.ok(candidates.some(item => item.modelId === 'RELAYCORE_GPT_6_2_ASTRA'));
 });
 
 test('Relay transcript follows returned model and frozen channel, with no rate or platform prefix', () => {
@@ -157,12 +157,13 @@ test('an explicit non-Relay provider does not gain RC from a legacy channel labe
  assert.equal(snapshot.displayName,'Sonnet 5.5 · Kiro正价');
 });
 
-test('Astra uses version 6 in the selector and footer while keeping RC and its identity',()=>{
- const model=RELAYCORE_MODELS.find(m=>m.presetId==='RELAYCORE_GPT_6_ASTRA');
- assert.equal(relayCorePickerName(model),'6 Astra · 0.25×');
+test('Astra selector uses 6.2 while historical footers retain version 6',()=>{
+ const model=RELAYCORE_MODELS.find(m=>m.presetId==='RELAYCORE_GPT_6_2_ASTRA');
+ assert.equal(relayCorePickerName(model),'6.2 Astra · 0.25×');
+ assert.equal(compactModelName('GPT-6.2 Astra · Pro3'),'6.2 Astra · RC');
  assert.equal(compactModelName('GPT-6 Astra · Pro3'),'6 Astra · RC');
  assert.equal(compactModelName('Astra · RC'),'6 Astra · RC');
- assert.equal(model.modelId,'gpt-6-astra');
+ assert.equal(model.modelId,'gpt-6.2-astra');
 });
 
 test('Luna consent fingerprint matches the Rust golden and changes with retry material', async () => {

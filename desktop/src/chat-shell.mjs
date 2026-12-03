@@ -267,18 +267,19 @@ export function compactModelName(value) {
     'deepseek-v4-pro': 'DS V4', 'deepseek-v4-flash': 'DS V4', 'deepseek-flash': 'DS V4.1',
     'inception/mercury-3': 'Mercury 3',
     'meta/muse-wonder': 'Muse Wonder',
+    'google/gemini-4-neon': 'Gemini 4 Neon',
     'google/gemini-4-argon': 'Gemini 4 Argon',
-    'qwen3.7-plus': 'Qwen 3.7', 'qwen3.8-max': 'Qwen 3.8', 'glm-5.3-flash': 'GLM 5.3', 'x-ai/grok-4.6': '4.6 High', 'moonshotai/kimi-k3': 'Kimi K3',
+    'qwen3.7-plus': 'Qwen 3.7', 'qwen3.8-max': 'Qwen 3.8', 'qwen4-max': 'Qwen4 Max', 'Qwen4 Max': 'Qwen4 Max', 'glm-5.3-flash': 'GLM 5.3', 'x-ai/grok-4.6': '4.6 High', 'moonshotai/kimi-k3': 'Kimi K3',
   })[normalized] || normalized;
 }
 
 const DAILY_COMPOSER_MODEL_IDS = Object.freeze([
-  'CLAUDE_SONNET_5_5', 'CLAUDE_HAIKU_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA', 'MERCURY_3',
+  'CLAUDE_SONNET_5_5', 'CLAUDE_HAIKU_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
   'GLM_5_3_FLASH', 'QWEN_3_7_PLUS', 'GEMINI_4_HYDROGEN',
 ]);
 const DEEP_COMPOSER_MODEL_IDS = Object.freeze([
   'CLAUDE_OPUS_5_5', 'GPT_6_2_SOL', 'DEEPSEEK_V4_PRO',
-  'MUSE_WONDER', 'GEMINI_4_ARGON', 'GLM_5_3', 'QWEN_3_8_MAX',
+  'MUSE_WONDER', 'GEMINI_4_NEON', 'GLM_5_3', 'QWEN_4_MAX',
 ]);
 
 const COMPOSER_MODEL_PROVIDER_LABELS = Object.freeze({
@@ -357,6 +358,15 @@ function renderComposerAddSheetFrame({ page = 'root', body }) {
  * its local acceptance fixture is never a user-selectable Composer model.
  */
 const upgradedModelIds = Object.freeze({
+  "inception/mercury-3": "MERCURY_3",
+  "RELAYCORE_GPT_6_ASTRA": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6-astra": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6.2-astra": "RELAYCORE_GPT_6_2_ASTRA",
+  "RELAYCORE_GEMINI_3_8_FLASH": "RELAYCORE_GEMINI_4_HYDROGEN", "gemini-3.8-flash": "RELAYCORE_GEMINI_4_HYDROGEN", "gemini-4-hydrogen": "RELAYCORE_GEMINI_4_HYDROGEN",
+  "RELAYCORE_GEMINI_3_1_PRO": "RELAYCORE_GEMINI_4_CARBON", "gemini-3.1-pro": "RELAYCORE_GEMINI_4_CARBON", "gemini-4-carbon": "RELAYCORE_GEMINI_4_CARBON",
+  "QWEN_3_8_MAX": "QWEN_4_MAX", "qwen3.8-max": "QWEN_4_MAX", "qwen4-max": "QWEN_4_MAX",
+  "QWEN_3_6_FLASH": "QWEN_3_8_FLASH", "qwen3.6-flash": "QWEN_3_8_FLASH", "qwen3.8-flash": "QWEN_3_8_FLASH",
+
+  GEMINI_4_ARGON: "GEMINI_4_NEON",
+  "google/gemini-4-argon": "GEMINI_4_NEON",
   GPT_6_1_SOL: "GPT_6_2_SOL",
   RELAYCORE_GPT_6_1_SOL: "RELAYCORE_GPT_6_2_SOL",
   "gpt-6.1-sol": "RELAYCORE_GPT_6_2_SOL",
@@ -368,6 +378,11 @@ const upgradedModelIds = Object.freeze({
   "claude-opus-5": "CLAUDE_OPUS_5_5", "claude-sonnet-5": "CLAUDE_SONNET_5_5", "claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "gpt-5.6-sol": "GPT_6_2_SOL", "gpt-5.6-terra": "GPT_6_LUNA", "gpt-5.6-luna": "GPT_6_LUNA", "anthropic/claude-opus-5": "CLAUDE_OPUS_5_5", "anthropic/claude-sonnet-5": "CLAUDE_SONNET_5_5", "anthropic/claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "openai/gpt-5.6-sol": "GPT_6_2_SOL", "openai/gpt-5.6-terra": "GPT_6_LUNA", "openai/gpt-5.6-luna": "GPT_6_LUNA", "CLAUDE_OPUS_5": "CLAUDE_OPUS_5_5", "CLAUDE_SONNET_5": "CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_4_5": "CLAUDE_HAIKU_5_5", "GPT_5_6_SOL": "GPT_6_2_SOL", "GPT_5_6_TERRA": "GPT_6_LUNA", "GPT_5_6_LUNA": "GPT_6_LUNA"});
 const currentComposerModelId = value => upgradedModelIds[value] || (['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-flash'].includes(value) ? 'DEEPSEEK_V4_FLASH' : value);
 const currentComposerModelName = (value, modelId) => {
+  const relay = relayCoreModel(modelId);
+  if (relay) return relayCoreCompactName(relay);
+  if (modelId === 'QWEN_4_MAX') return 'Qwen4 Max';
+  if (modelId === 'QWEN_3_8_FLASH') return 'Qwen3.8 Flash';
+  if (modelId === 'GEMINI_4_NEON') return 'Gemini 4 Neon';
   if (modelId === 'GPT_6_2_SOL') return 'GPT-6.2 Sol';
   if (modelId === 'GEMINI_4_HYDROGEN') return 'Gemini 4 Hydrogen';
   return value === 'DeepSeek V4 Flash' ? 'DeepSeek V4.1 Flash' : value;
@@ -403,7 +418,7 @@ export function desktopComposerModelCandidates(modelServiceSettings = [], p6gCan
   }).filter(item => item?.modelId
     && !reviewedIds.has(item.modelId)
     && item.modelId !== 'KIMI_K3'
-    && !['CLAUDE_FABLE_5_1', 'GPT_6_ASTRA'].includes(item.modelId)
+    && !['CLAUDE_FABLE_5_1', 'GPT_6_ASTRA', 'MERCURY_3', 'inception/mercury-3'].includes(item.modelId)
     && item.displayName !== 'Kimi K3'
     && item.providerFamily !== 'LOCAL'
     && item.providerId !== 'local-fixture'

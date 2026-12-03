@@ -5805,7 +5805,7 @@ impl DesktopWorkspaceStore {
                     record.preset_id = canonical_preset_id;
                     record.revision = record.revision.saturating_add(1);
                 }
-                desktop_model_service_v1::validate_configuration(
+                desktop_model_service_v1::validate_stored_configuration(
                     &record.provider_id,
                     &record.preset_id,
                 )?;
@@ -25704,7 +25704,7 @@ mod tests {
         assert_eq!(route.0,"RELAYCORE_GPT");assert_eq!(route.1,"gpt-6.2-sol");
         let connection=store.connection().unwrap();
         let deep=store.ordinary_chat_route_for_task(&connection,&imported.summary.id,&conversation.object_id,None,"架构设计与权衡",&[],false).unwrap();
-        assert_eq!(deep.1,"gpt-6-astra");
+        assert_eq!(deep.1,"gpt-6.2-astra");
         let image=store.ordinary_chat_route_for_task(&connection,&imported.summary.id,&conversation.object_id,None,"",&["image/png".into()],false).unwrap();
         assert_eq!(image.0,"DEEPSEEK");
         let pdf=store.ordinary_chat_route_for_task(&connection,&imported.summary.id,&conversation.object_id,None,"",&["application/pdf".into()],false).unwrap();
@@ -25752,8 +25752,8 @@ mod tests {
         let (provider, model, _, _) = reopened.ordinary_chat_route(&connection, workspace, id, None).unwrap();
         assert_eq!(provider, "OPENROUTER");
         assert_eq!(model, "google/gemini-4-hydrogen");
-        assert_eq!(canonical_desktop_model_choice("RELAYCORE_GEMINI_3_8_FLASH"), "RELAYCORE_GEMINI_3_8_FLASH");
-        assert_eq!(canonical_desktop_model_choice("gemini-3.8-flash"), "gemini-3.8-flash");
+        assert_eq!(canonical_desktop_model_choice("RELAYCORE_GEMINI_3_8_FLASH"), "RELAYCORE_GEMINI_4_HYDROGEN");
+        assert_eq!(canonical_desktop_model_choice("gemini-3.8-flash"), "RELAYCORE_GEMINI_4_HYDROGEN");
     }
 
     #[test]
@@ -25770,7 +25770,7 @@ mod tests {
         drop(store);
         let reopened=DesktopWorkspaceStore::open(directory.path().join("app-data")).unwrap();
         assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[0]).unwrap().conversation_override.model_id.as_deref(),Some("CLAUDE_OPUS_5_5"));
-        assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[1]).unwrap().conversation_override.model_id.as_deref(),Some("RELAYCORE_GPT_6_ASTRA"));
+        assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[1]).unwrap().conversation_override.model_id.as_deref(),Some("RELAYCORE_GPT_6_2_ASTRA"));
         reopened.p6g_set_conversation_override(P6gConversationOverrideArgs {workspace_id:imported.summary.id.clone(),conversation_id:ids[0].clone(),expected_revision:1,model_id:Some("GPT_6_1_SOL".into())}).unwrap();
         assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[0]).unwrap().conversation_override.model_id.as_deref(),Some("GPT_6_2_SOL"));
     }
@@ -30538,7 +30538,7 @@ mod search_routing_target_tests {
     }
 
     #[test]
-    fn mercury_image_preparation_rejects_missing_or_changed_recipient_grants() {
+    fn text_only_image_preparation_rejects_missing_or_changed_recipient_grants() {
         use desktop_model_service_v1::ProviderCredentialStore;
         for valid in [false,true] {
             let (_dir,mut store,imported)=tests::imported_store();
@@ -30546,11 +30546,13 @@ mod search_routing_target_tests {
             store.credentials.save_user_provided_secret("OPENROUTER",b"synthetic-fixture-only").unwrap();
             let setting=store.read_desktop_model_service_setting_records().unwrap().into_iter().find(|s|s.provider_id=="OPENROUTER").unwrap();
             store.save_desktop_model_service_setting_record("OPENROUTER",true,"GPT_6_LUNA",setting.revision).unwrap();
+            store.credentials.save_user_provided_secret("ZHIPU", b"synthetic-fixture-only").unwrap();
+            store.save_desktop_model_service_setting_record("ZHIPU", true, "GLM_5_3", 0).unwrap();
             let fixture=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src/publicModelAcceptance/assets/public-search-fixtures/public-sample-order.png");
             let asset=store.import_conversation_attachment(DesktopAttachmentImportArgs{workspace_id:imported.summary.id.clone(),selected_path:fixture.to_string_lossy().into_owned()}).unwrap();
             let ids=vec![asset.id];let text="读图";
             let grant=relaycore_web_search_v1::RetrievalGrant{disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),provider_id:"OPENROUTER".into(),preset_id:attachment_web_search_execution_v1::IMAGE_READER_PRESET.into(),model_id:attachment_web_search_execution_v1::IMAGE_READER_MODEL.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint(if valid {text}else{"changed"},&ids)};
-            let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("MERCURY_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:grant.material_fingerprint,answer_provider_id:"OPENROUTER".into(),answer_model_id:"inception/mercury-3".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})})},None);
+            let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("GLM_5_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:grant.material_fingerprint,answer_provider_id:"ZHIPU".into(),answer_model_id:"glm-5.3".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})})},None);
             assert_eq!(prepared.is_ok(),valid);
         }
     }

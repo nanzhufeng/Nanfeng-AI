@@ -68,7 +68,7 @@ interface ModelHealthStore {
     fun record(providerId: ProviderId, presetId: ModelPresetId, observation: ModelHealthObservation)
 }
 
-internal const val GEMINI_HYDROGEN_SYNC_OUTPUT_LIMIT = 65_536L
+internal const val GEMINI_SYNC_OUTPUT_LIMIT = 65_536L
 
 interface ModelHealthReporter {
     fun recordSuccess(presetId: ModelPresetId)
@@ -87,8 +87,8 @@ class UnifiedModelResolver(
             ?: ResolvedModelResult.Unavailable("模型档案不存在或已失效。")
         return when (val value = registry.resolve(provider, presetId)) {
             is ModelRegistryResolution.Resolved -> ResolvedModelResult.Resolved(value.model.let { descriptor ->
-                val maxOutputTokens = if (presetId == ModelPresetId.GEMINI_4_HYDROGEN) {
-                    (descriptor.maxOutputTokens ?: GEMINI_HYDROGEN_SYNC_OUTPUT_LIMIT).coerceAtMost(GEMINI_HYDROGEN_SYNC_OUTPUT_LIMIT)
+                val maxOutputTokens = if (presetId == ModelPresetId.GEMINI_4_HYDROGEN || presetId == ModelPresetId.GEMINI_4_NEON) {
+                    (descriptor.maxOutputTokens ?: GEMINI_SYNC_OUTPUT_LIMIT).coerceAtMost(GEMINI_SYNC_OUTPUT_LIMIT)
                 } else descriptor.maxOutputTokens
                 withObservedHealth(ResolvedModel(provider, descriptor.id, NanfengModelServiceCatalog.preset(presetId).displayName, descriptor.capabilities.copy(
                     supportsPdf = "pdf" in descriptor.inputModalities || "file" in descriptor.inputModalities,
@@ -154,6 +154,7 @@ private object OpenRouterColdStartTextFallback {
         ModelPresetId.MERCURY_3 to "inception/mercury-3",
         ModelPresetId.MUSE_WONDER to "meta/muse-wonder",
         ModelPresetId.GEMINI_4_ARGON to "google/gemini-4-argon",
+        ModelPresetId.GEMINI_4_NEON to "google/gemini-4-neon",
 
         ModelPresetId.CLAUDE_FABLE_5 to "anthropic/claude-fable-5",
         ModelPresetId.CLAUDE_FABLE_5_1 to "anthropic/claude-fable-5.1-20260831",

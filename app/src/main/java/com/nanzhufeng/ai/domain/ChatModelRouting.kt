@@ -38,7 +38,6 @@ object ComposerModelRoutingCatalog {
         ComposerModelChoice("${PREFIX}daily:deepseek-flash", ComposerModelSlot.DAILY, "DeepSeek V4.1 Flash", listOf(ModelPresetId.DEEPSEEK_V4_FLASH)),
         ComposerModelChoice("${PREFIX}daily:gpt-6.1-terra", ComposerModelSlot.DAILY, "GPT-6.1 Terra", listOf(ModelPresetId.GPT_6_1_TERRA)),
         ComposerModelChoice("${PREFIX}daily:gpt-luna", ComposerModelSlot.DAILY, "GPT-6 Luna", listOf(ModelPresetId.GPT_6_LUNA)),
-        ComposerModelChoice("${PREFIX}daily:mercury-3", ComposerModelSlot.DAILY, "Mercury 3", listOf(ModelPresetId.MERCURY_3)),
         ComposerModelChoice("${PREFIX}daily:glm-flash", ComposerModelSlot.DAILY, "GLM-5.3 Flash", listOf(ModelPresetId.GLM_5_3_FLASH)),
         ComposerModelChoice("${PREFIX}daily:qwen-plus", ComposerModelSlot.DAILY, "Qwen3.7-Plus", listOf(ModelPresetId.QWEN_3_7_PLUS)),
         ComposerModelChoice("${PREFIX}daily:gemini-flash", ComposerModelSlot.DAILY, "Gemini 4 Hydrogen", listOf(ModelPresetId.GEMINI_4_HYDROGEN)),
@@ -52,9 +51,9 @@ object ComposerModelRoutingCatalog {
         ComposerModelChoice("${PREFIX}deep:gpt-sol", ComposerModelSlot.DEEP, "GPT-6.2 Sol", listOf(ModelPresetId.GPT_6_2_SOL)),
         ComposerModelChoice("${PREFIX}deep:deepseek-pro", ComposerModelSlot.DEEP, "DeepSeek V4 Pro", listOf(ModelPresetId.DEEPSEEK_V4_PRO)),
         ComposerModelChoice("${PREFIX}deep:muse-wonder", ComposerModelSlot.DEEP, "Muse Wonder", listOf(ModelPresetId.MUSE_WONDER)),
-        ComposerModelChoice("${PREFIX}deep:gemini-4-argon", ComposerModelSlot.DEEP, "Gemini 4 Argon", listOf(ModelPresetId.GEMINI_4_ARGON)),
+        ComposerModelChoice("${PREFIX}deep:gemini-4-neon", ComposerModelSlot.DEEP, "Gemini 4 Neon", listOf(ModelPresetId.GEMINI_4_NEON)),
         ComposerModelChoice("${PREFIX}deep:glm-5.3", ComposerModelSlot.DEEP, "GLM-5.3", listOf(ModelPresetId.GLM_5_3)),
-        ComposerModelChoice("${PREFIX}deep:qwen-max", ComposerModelSlot.DEEP, "Qwen3.8-Max", listOf(ModelPresetId.QWEN_3_8_MAX)),
+        ComposerModelChoice("${PREFIX}deep:qwen-max", ComposerModelSlot.DEEP, "Qwen4 Max", listOf(ModelPresetId.QWEN_4_MAX)),
     )
     val relayCore = RelayCoreModels.specs.map { ComposerModelChoice("logical:relaycore:${it.preset.name}", it.slot, it.pickerName, listOf(it.preset)) }
     val groups: Map<ComposerModelSlot, List<ComposerModelChoice>> = mapOf(
@@ -64,6 +63,7 @@ object ComposerModelRoutingCatalog {
     // Preserve the persisted legacy ID so it fails visibly at the exact-model gate instead of
     // silently falling through to Auto and sending the user's message to another model.
     private val retired = listOf(
+        ComposerModelChoice("${PREFIX}daily:mercury-3", ComposerModelSlot.DAILY, "Mercury 3", listOf(ModelPresetId.MERCURY_3)),
         ComposerModelChoice("${PREFIX}deep:claude-fable-5.1", ComposerModelSlot.DEEP, "Claude Fable 5.1", listOf(ModelPresetId.CLAUDE_FABLE_5_1)),
         ComposerModelChoice("${PREFIX}deep:gpt-astra", ComposerModelSlot.DEEP, "GPT-6 Astra", listOf(ModelPresetId.GPT_6_ASTRA)),
         ComposerModelChoice(LEGACY_CLAUDE_FABLE_5_DEEP_ID, ComposerModelSlot.DEEP, "Claude Fable 5（已升级）", listOf(ModelPresetId.CLAUDE_FABLE_5)),
@@ -81,6 +81,10 @@ object ComposerModelRoutingCatalog {
         when (id) {
             "${PREFIX}daily:gpt-terra" -> "${PREFIX}daily:gpt-luna"
             "${PREFIX}relaycore:RELAYCORE_GPT_6_1_SOL" -> "${PREFIX}relaycore:RELAYCORE_GPT_6_2_SOL"
+            "${PREFIX}relaycore:RELAYCORE_GPT_6_ASTRA" -> "${PREFIX}relaycore:RELAYCORE_GPT_6_2_ASTRA"
+            "${PREFIX}relaycore:RELAYCORE_GEMINI_3_8_FLASH" -> "${PREFIX}relaycore:RELAYCORE_GEMINI_4_HYDROGEN"
+            "${PREFIX}relaycore:RELAYCORE_GEMINI_3_1_PRO" -> "${PREFIX}relaycore:RELAYCORE_GEMINI_4_CARBON"
+            "${PREFIX}deep:gemini-4-argon" -> "${PREFIX}deep:gemini-4-neon"
             else -> id
         }
 

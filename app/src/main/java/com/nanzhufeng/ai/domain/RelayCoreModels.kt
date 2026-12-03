@@ -6,12 +6,17 @@ data class RelayCoreModelSpec(
     val modelName: String, val channel: String, val multiplier: String, val slot: ComposerModelSlot,
 ) {
     val compactName get() = if (channel == "Gemini" && modelName.startsWith("Gemini ")) modelName else "$modelName · $channel"
-    val uiName get() = if (modelName == "GPT-6 Astra") "6 Astra" else modelName
+    val uiName get() = when (modelName) {
+        "GPT-6 Astra" -> "6 Astra"
+        "GPT-6.2 Astra" -> "6.2 Astra"
+        else -> modelName
+    }
     val pickerName get() = "$uiName · ${multiplier}×"
     val composerName get() = when (modelName) {
         "GPT-6.1 Sol" -> "6.1 Sol"
         "GPT-6.2 Sol" -> "6.2 Sol"
         "GPT-6 Astra" -> "6 Astra"
+        "GPT-6.2 Astra" -> "6.2 Astra"
         "Gemini 3.8 Flash" -> "Gemini 3.8"
         "Gemini 3.1 Pro" -> "Gemini 3.1"
         else -> modelName
@@ -40,9 +45,15 @@ object RelayCoreModels {
         RelayCoreModelSpec(ModelPresetId.RELAYCORE_OPUS_5_5, ProviderId.RELAYCORE_CLAUDE, "claude-opus-5.5", "Opus 5.5", "Kiro正价", "0.35", ComposerModelSlot.DEEP),
         RelayCoreModelSpec(ModelPresetId.RELAYCORE_SONNET_5_5, ProviderId.RELAYCORE_CLAUDE, "claude-sonnet-5-5", "Sonnet 5.5", "Kiro正价", "0.35", ComposerModelSlot.DAILY),
         RelayCoreModelSpec(ModelPresetId.RELAYCORE_GPT_6_2_SOL, ProviderId.RELAYCORE_GPT, "gpt-6.2-sol", "GPT-6.2 Sol", "Pro3", "0.25", ComposerModelSlot.DEEP),
-        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GPT_6_ASTRA, ProviderId.RELAYCORE_GPT, "gpt-6-astra", "GPT-6 Astra", "Pro3", "0.25", ComposerModelSlot.DEEP),
-        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH, ProviderId.RELAYCORE_GEMINI, "gemini-3.8-flash", "Gemini 3.8 Flash", "Gemini", "0.28", ComposerModelSlot.DAILY),
-        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GEMINI_3_1_PRO, ProviderId.RELAYCORE_GEMINI, "gemini-3.1-pro", "Gemini 3.1 Pro", "Gemini", "0.28", ComposerModelSlot.DEEP),
+        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GPT_6_2_ASTRA, ProviderId.RELAYCORE_GPT, "gpt-6.2-astra", "GPT-6.2 Astra", "Pro3", "0.25", ComposerModelSlot.DEEP),
+        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN, ProviderId.RELAYCORE_GEMINI, "gemini-4-hydrogen", "Gemini 4 Hydrogen", "Gemini", "0.28", ComposerModelSlot.DAILY),
+        RelayCoreModelSpec(ModelPresetId.RELAYCORE_GEMINI_4_CARBON, ProviderId.RELAYCORE_GEMINI, "gemini-4-carbon", "Gemini 4 Carbon", "Gemini", "0.28", ComposerModelSlot.DEEP),
+    )
+    private val historicalSpecs = listOf(
+        historicalSol,
+        RelayCoreModelSpec(preset = ModelPresetId.RELAYCORE_GPT_6_ASTRA, ProviderId.RELAYCORE_GPT, "gpt-6-astra", "GPT-6 Astra", "Pro3", "0.25", ComposerModelSlot.DEEP),
+        RelayCoreModelSpec(preset = ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH, ProviderId.RELAYCORE_GEMINI, "gemini-3.8-flash", "Gemini 3.8 Flash", "Gemini", "0.28", ComposerModelSlot.DAILY),
+        RelayCoreModelSpec(preset = ModelPresetId.RELAYCORE_GEMINI_3_1_PRO, ProviderId.RELAYCORE_GEMINI, "gemini-3.1-pro", "Gemini 3.1 Pro", "Gemini", "0.28", ComposerModelSlot.DEEP),
     )
     /** Exact published Claude alias pairs only. Sonnet's configured request ID stays unchanged. */
     fun canonicalApiId(provider: ProviderId, modelId: String): String =
@@ -53,7 +64,7 @@ object RelayCoreModels {
         }
     fun sameApiModel(provider: ProviderId, left: String, right: String) =
         canonicalApiId(provider,left) == canonicalApiId(provider,right)
-    val knownSpecs = specs + historicalSol
+    val knownSpecs = specs + historicalSpecs
     val providers = specs.map { it.provider }.distinct()
     // Ordinary native search remains unverified: Opus probes returned missing sources and 504.
     // Keep protocol support separate from permission to replace the reliable ordinary route.

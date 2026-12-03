@@ -32,6 +32,12 @@ fun conversationAttachmentSearchCategory(mimeType: String): ConversationSearchCa
     else -> ConversationSearchCategory.FILE
 }
 
+data class ConversationRenameBase(
+    val title: String,
+    val titleRevision: Long?,
+    val deletedAt: Instant?,
+)
+
 data class ConversationManagementIntent(
     val id: ConversationManagementIntentId,
     val conversationId: ConversationId,
@@ -39,6 +45,7 @@ data class ConversationManagementIntent(
     val expectedRevision: Long,
     val title: String? = null,
     val projectId: String? = null,
+    val renameBase: ConversationRenameBase? = null,
 )
 
 sealed interface ConversationManagementResult {
@@ -52,7 +59,17 @@ class ConversationManagementDomain(private val clock: Clock) {
     fun apply(snapshot: ConversationSnapshot, intent: ConversationManagementIntent): ConversationSnapshot {
         require(snapshot.conversation.id == intent.conversationId) { "管理 intent 与会话不匹配。" }
         val before = snapshot.conversation
-        require(before.revision == intent.expectedRevision) { "REVISION_CONFLICT：expected=${intent.expectedRevision}，actual=${before.revision}" }
+        val renameBase = intent.renameBase
+        if (intent.action == ConversationManagementAction.RENAME && renameBase != null) {
+            require(before.deletedAt == renameBase.deletedAt) { "会话状态已变化，未保存标题。" }
+            require(before.title == renameBase.title && before.titleRevision == renameBase.titleRevision) {
+                "标题已有其他更新。请重新打开重命名，再保存你的标题。"
+            }
+        } else {
+            require(before.revision == intent.expectedRevision) {
+                "REVISION_CONFLICT：expected=${intent.expectedRevision}，actual=${before.revision}"
+            }
+        }
         val now = clock.instant()
         val next = when (intent.action) {
             ConversationManagementAction.RENAME -> before.copy(
@@ -258,6 +275,17 @@ class ConversationSearchProjection(private val management: ConversationManagemen
 }
 
 class ManageConversationUseCase(private val domain: ConversationManagementDomain, private val repository: ConversationManagementRepository) {
+    fun rename(conversation: Conversation, title: String): ConversationManagementResult = execute(
+        ConversationManagementIntent(
+            id = ConversationManagementIntentId.new(),
+            conversationId = conversation.id,
+            action = ConversationManagementAction.RENAME,
+            expectedRevision = conversation.revision,
+            title = title,
+            renameBase = ConversationRenameBase(conversation.title, conversation.titleRevision, conversation.deletedAt),
+        ),
+    )
+
     fun execute(intent: ConversationManagementIntent): ConversationManagementResult = repository.applyManagement(intent, intent.fingerprint()) { snapshot -> domain.apply(snapshot, intent) }
 }
 
@@ -403,5 +431,10 @@ class SearchConversationAttachmentsUseCase(private val repository: ConversationS
 }
 
 private fun ConversationManagementIntent.fingerprint(): String = MessageDigest.getInstance("SHA-256")
-    .digest("${conversationId.value}|${action.name}|${expectedRevision}|${title ?: ""}|${projectId ?: ""}".toByteArray(Charsets.UTF_8))
+    .digest(buildString {
+        append("${conversationId.value}|${action.name}|${expectedRevision}|${title ?: ""}|${projectId ?: ""}")
+        renameBase?.let { base ->
+            append("|rename|${base.title.length}|${base.title}|${base.titleRevision}|${base.deletedAt}")
+        }
+    }.toByteArray(Charsets.UTF_8))
     .joinToString("") { "%02x".format(it) }

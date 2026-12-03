@@ -58,6 +58,14 @@ class ConversationCostEstimatorTest {
         assertNull(ConversationCostEstimator.estimate("gpt-6.2-sol", usage))
     }
 
+    @Test fun `Neon uses an independent standard rate with cache reads`() {
+        val usage = ProviderUsage(1000, 100, cachedInputTokens = 500)
+        val price = requireNotNull(ConversationCostEstimator.estimate("google/gemini-4-neon", usage))
+        assertEquals(3075L, price.totalMicros)
+        assertEquals("USD", price.currencyCode)
+        assertEquals("openrouter-gemini-4-neon-standard-2026-11-20-v1", price.priceVersion)
+    }
+
     @Test fun `Terra uses its current tariff and exact long context threshold`() {
         val regular=requireNotNull(ConversationCostEstimator.estimate("openai/gpt-6.1-terra",ProviderUsage(1_000,100,cachedInputTokens=500)))
         assertEquals(1025L,regular.totalMicros)

@@ -125,7 +125,7 @@ enum class ReasoningEffort(val wireValue: String) {
  */
 internal fun openRouterDefaultReasoningEffort(modelId: String): ReasoningEffort? = when (modelId) {
     "anthropic/claude-opus-5.5" -> ReasoningEffort.MEDIUM
-    "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol", "openai/gpt-6.2-sol" -> ReasoningEffort.HIGH
+    "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol", "openai/gpt-6.2-sol", "google/gemini-4-neon" -> ReasoningEffort.HIGH
     else -> null
 }
 
@@ -135,6 +135,7 @@ internal object OpenRouterDeepReasoningPolicy {
         ModelPresetId.CLAUDE_SONNET_5_5,
         ModelPresetId.GPT_6_1_SOL,
         ModelPresetId.GPT_6_2_SOL,
+        ModelPresetId.GEMINI_4_NEON,
         ModelPresetId.CLAUDE_OPUS_5,
         ModelPresetId.GPT_6_ASTRA,
         ModelPresetId.GPT_5_6_SOL,
@@ -483,8 +484,8 @@ class QwenChatAdapter : OpenAiCompatibleChatAdapter() {
     override val providerId = ProviderId.QWEN
 
     protected override fun StringBuilder.appendOutputTokenLimit(model: ResolvedModel) {
-        if (model.modelId == QWEN_3_8_MAX_MODEL_ID) {
-            append(",\"max_completion_tokens\":").append(qwen38RequestOutputLimit(model))
+        if (isBoundedQwenMax(model.modelId)) {
+            append(",\"max_completion_tokens\":").append(qwenMaxRequestOutputLimit(model))
         } else {
             model.maxOutputTokens?.let { append(",\"max_tokens\":").append(it) }
         }
@@ -494,10 +495,9 @@ class QwenChatAdapter : OpenAiCompatibleChatAdapter() {
         if (options.shortTitle || options.historyExtraction) {
             append(",\"enable_thinking\":false,\"response_format\":{\"type\":\"json_object\"}")
         }
-        if (model.modelId == QWEN_3_8_MAX_MODEL_ID) {
-            // Qwen3.8-Max otherwise defaults to xhigh (131,072 reasoning tokens). Low preserves
-            // deliberate reasoning with a provider-defined 4,096-token budget. Historical
-            // reasoning is never returned as an input message, so make that boundary explicit.
+        if (isBoundedQwenMax(model.modelId)) {
+            // Cap the default reasoning budget for both Max versions. Historical reasoning
+            // never travels back as an input message.
             append(",\"reasoning_effort\":\"low\",\"preserve_thinking\":false")
         }
     }
@@ -762,7 +762,7 @@ private fun StringBuilder.appendZhipuWebSearch(query: String? = null, count: Int
 private fun StringBuilder.appendOpenRouterSearch(options: ChatRequestOptions, model: ResolvedModel?) {
     if(model?.providerId==ProviderId.OPENROUTER && model.modelId=="anthropic/claude-haiku-5.5") {
         if(!options.groundedAnswer) append(",\"plugins\":[{\"id\":\"web\",\"engine\":\"exa\",\"max_results\":5}]")
-    } else if(model?.providerId==ProviderId.OPENROUTER && model.modelId in setOf("google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon")) {
+    } else if(model?.providerId==ProviderId.OPENROUTER && model.modelId in setOf("google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon", "google/gemini-4-neon")) {
         if(!options.groundedAnswer) append(",\"plugins\":[{\"id\":\"web\",\"engine\":\"native\",\"max_results\":5}]")
     } else if(options.openRouterExaSearchOnly) {
         append(",\"tools\":[{\"type\":\"openrouter:web_search\",\"parameters\":{\"engine\":\"exa\",\"mode\":\"fast\",\"max_uses\":2,\"max_results\":3,\"max_total_results\":6,\"max_characters\":1500}}],\"tool_choice\":\"required\",\"provider\":{\"only\":[\"OpenAI\"],\"allow_fallbacks\":false}")
@@ -930,7 +930,7 @@ private fun relayGptResponsesWebSearchBody(model: ResolvedModel, messages: List<
         append("{\"role\":\"").append((if (role == "system") "developer" else role).escapeJson()).append("\",\"content\":[{\"type\":\"input_text\",\"text\":\"")
         append(content.escapeJson()).append("\"}]}")
     }
-    val nativeGpt = model.modelId in setOf("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-astra")
+    val nativeGpt = model.modelId in setOf("gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.2-astra")
     val complex = nativeGpt && com.nanzhufeng.ai.domain.AutoRoutingTaskClassifier.requiresComplexReasoning(messages.lastOrNull { it.first == "user" }?.second.orEmpty())
     append(']')
     if(search) {
@@ -981,19 +981,20 @@ private fun qwenResponsesWebSearchBody(model: ResolvedModel, messages: List<Pair
     // completion ceiling covers both hidden reasoning and the final answer. Other Qwen presets
     // keep their established contract.
     append(']')
-    if (model.modelId == QWEN_3_8_MAX_MODEL_ID) append(",\"enable_thinking\":true,\"reasoning\":{\"effort\":\"low\"}")
+    if (isBoundedQwenMax(model.modelId)) append(",\"enable_thinking\":true,\"reasoning\":{\"effort\":\"low\"}")
     if(search) append(",\"tools\":[{\"type\":\"web_search\"}]")
     append(",\"store\":false,\"stream\":").append(stream)
-    val outputLimit = if (model.modelId == QWEN_3_8_MAX_MODEL_ID) qwen38RequestOutputLimit(model) else model.maxOutputTokens
+    val outputLimit = if (isBoundedQwenMax(model.modelId)) qwenMaxRequestOutputLimit(model) else model.maxOutputTokens
     outputLimit?.let { append(",\"max_output_tokens\":").append(it) }
     append('}')
 }
 
 internal const val QWEN_3_8_MAX_MODEL_ID = "qwen3.8-max"
-private const val QWEN_3_8_MAX_REQUEST_OUTPUT_TOKENS = 16_384L
-private fun qwen38RequestOutputLimit(model: ResolvedModel): Long =
-    (model.maxOutputTokens ?: QWEN_3_8_MAX_REQUEST_OUTPUT_TOKENS)
-        .coerceAtMost(QWEN_3_8_MAX_REQUEST_OUTPUT_TOKENS)
+internal fun isBoundedQwenMax(modelId: String) = modelId == QWEN_3_8_MAX_MODEL_ID || modelId == "qwen4-max"
+private const val QWEN_MAX_REQUEST_OUTPUT_TOKENS = 16_384L
+private fun qwenMaxRequestOutputLimit(model: ResolvedModel): Long =
+    (model.maxOutputTokens ?: QWEN_MAX_REQUEST_OUTPUT_TOKENS)
+        .coerceAtMost(QWEN_MAX_REQUEST_OUTPUT_TOKENS)
 
 /** DeepSeek Responses ignores web_search. Native server search is Messages-only. */
 private fun deepSeekMessagesWebSearchBody(model: ResolvedModel, messages: List<Pair<String, String>>, stream: Boolean = false, search:Boolean=true): String = buildString {

@@ -170,7 +170,7 @@ data: [DONE]
     }
 
     @Test fun `leading whitespace stream frames do not fail response persistence`() {
-        Fixture(presetId=ModelPresetId.RELAYCORE_GPT_6_ASTRA,currentProfile=true).use {f ->
+        Fixture(presetId=ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,currentProfile=true).use {f ->
             f.streamed=true
             f.streamChunks=listOf(" ","\n", "图片：63.27", "\nPDF：29.14")
             f.replyText=" \n图片：63.27\nPDF：29.14"
@@ -229,8 +229,8 @@ data: [DONE]
         val preset = presetId
         private val spec = RelayCoreModels.spec(preset)
         private val profiles=com.nanzhufeng.ai.data.AndroidModelProfileDirectory(context)
-        val model = if(currentProfile) requireNotNull(profiles.profile(preset)).copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192) else ResolvedModel(spec?.provider ?: ProviderId.OPENROUTER,spec?.apiId ?: if(preset==ModelPresetId.MERCURY_3) "inception/mercury-3" else "anthropic/claude-haiku-5.5",spec?.compactName ?: "Haiku 5.5",
-            ModelCapabilities(true,imageOnlyInput && preset!=ModelPresetId.MERCURY_3,true),modelContextWindow,ModelHealth.AVAILABLE,clock.instant(),null,8192)
+        val model = if(currentProfile) requireNotNull(profiles.profile(preset)).copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192) else ResolvedModel(spec?.provider ?: ProviderId.OPENROUTER,spec?.apiId ?: if(preset==ModelPresetId.GPT_6_1_TERRA) "openai/gpt-6.1-terra" else "anthropic/claude-haiku-5.5",spec?.compactName ?: "Haiku 5.5",
+            ModelCapabilities(true,imageOnlyInput && preset!=ModelPresetId.GPT_6_1_TERRA,true),modelContextWindow,ModelHealth.AVAILABLE,clock.instant(),null,8192)
         var extraAttachmentTexts: List<String> = emptyList()
         var attachmentText = "公开附件测试：系统处理100个请求，出现5次超时。"
         var retrievalFactory:((ProviderChatRequest)->ProviderChatOutcome)?=null
@@ -305,7 +305,7 @@ data: [DONE]
                     durableAudit.append(record)
                 }
             },diagnostics=RoomProviderDiagnosticStore(db),sendAttempts=attempts,responseModelAttributions=attribution,
-            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver { if(currentProfile) profiles.profile(it)?.let {m->ResolvedModelResult.Resolved(m.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))} ?: ResolvedModelResult.Unavailable("fixture") else if(it==preset) ResolvedModelResult.Resolved(model) else if(preset==ModelPresetId.MERCURY_3 && it==ModelPresetId.CLAUDE_HAIKU_5_5) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="anthropic/claude-haiku-5.5",capabilities=model.capabilities.copy(supportsVision=true))) else if(webSearch && it==ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true))) else ResolvedModelResult.Unavailable("fixture") },
+            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver { if(currentProfile) profiles.profile(it)?.let {m->ResolvedModelResult.Resolved(m.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))} ?: ResolvedModelResult.Unavailable("fixture") else if(it==preset) ResolvedModelResult.Resolved(model) else if(preset==ModelPresetId.GPT_6_1_TERRA && it==ModelPresetId.CLAUDE_HAIKU_5_5) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="anthropic/claude-haiku-5.5",capabilities=model.capabilities.copy(supportsVision=true))) else if(webSearch && it==ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true))) else ResolvedModelResult.Unavailable("fixture") },
             modelHealthReporter=object : ModelHealthReporter {
                 override fun recordSuccess(presetId: ModelPresetId) = Unit
                 override fun recordFailure(presetId: ModelPresetId,error: ProviderDiagnosticErrorClass) = Unit
@@ -398,13 +398,13 @@ data: [DONE]
         }
     }
 
-    @Test fun `Mercury reads images with disclosed Haiku then answers as Mercury without raw image`() {
-        for(search in listOf(false,true)) Fixture(presetId=ModelPresetId.MERCURY_3,webSearch=search,imageOnlyInput=true).use { f ->
+    @Test fun `Text-only route reads images with disclosed Haiku then answers as originally selected without raw image`() {
+        for(search in listOf(false,true)) Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,webSearch=search,imageOnlyInput=true).use { f ->
             f.providerFactory={ request ->
                 val wire=java.io.ByteArrayOutputStream().also {request.effectiveBody().writeTo(it)}.toString(Charsets.UTF_8.name())
                 val body=org.json.JSONObject(wire)
                 val reader=f.requestCount==1
-                assertEquals(if(reader) "anthropic/claude-haiku-5.5" else "inception/mercury-3",body.getString("model"))
+                assertEquals(if(reader) "anthropic/claude-haiku-5.5" else "openai/gpt-6.1-terra",body.getString("model"))
                 assertEquals(reader,wire.contains("image_url"))
                 if(!reader) {
                     assertTrue(wire.contains("台积电"))
@@ -420,27 +420,27 @@ data: [DONE]
             val messages=org.json.JSONObject(finalBody).getJSONArray("messages")
             assertTrue((0 until messages.length()).any {i->messages.getJSONObject(i).let {it.optString("role")=="system" && it.optString("content").contains(AttachmentInputPolicy.ANSWER_MATERIAL_INSTRUCTION)}})
             val attempt=f.attempts.findLatestForConversation(id)!!
-            assertEquals("inception/mercury-3",attempt.modelId)
+            assertEquals("openai/gpt-6.1-terra",attempt.modelId)
             assertEquals(NormalChatSendAttemptStatus.COMPLETED,attempt.status)
             val facts=f.durableAudit.listNewestFirst().mapNotNull {it.accounting}.filter {it.rootAttemptId==attempt.attemptId.value}.distinctBy {it.callId}
             assertEquals(if(search) 3 else 2,facts.size)
-            assertEquals(setOf("anthropic/claude-haiku-5.5","inception/mercury-3"),facts.map {it.requestedModelId}.toSet())
+            assertEquals(setOf("anthropic/claude-haiku-5.5","openai/gpt-6.1-terra"),facts.map {it.requestedModelId}.toSet())
         }
     }
 
-    @Test fun `Mercury image cannot egress without exact auxiliary recipient approval`() {
-        Fixture(presetId=ModelPresetId.MERCURY_3,imageOnlyInput=true).use {f ->
+    @Test fun `Text-only answer image cannot egress without exact auxiliary recipient approval`() {
+        Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,imageOnlyInput=true).use {f ->
             val (_,result)=f.send(approveReader=false)
             assertTrue(result is NormalChatOpenRouterExecutor.Result.Blocked)
             assertEquals(0,f.requestCount)
         }
     }
 
-    @Test fun `Mercury reader failure missing identity truncation and cancellation never reaches answer`() {
+    @Test fun `Auxiliary reader failure missing identity truncation and cancellation never reaches answer`() {
         val outcomes=listOf(ProviderChatOutcome.TimedOut,ProviderChatOutcome.Cancelled,
             ProviderChatOutcome.StreamedResponse(200,"观察材料",null,100,20,null,false,finishReason="length",returnedModelId="anthropic/claude-haiku-5.5"),
             ProviderChatOutcome.StreamedResponse(200,"观察材料",null,100,20,null,false,finishReason="stop",returnedModelId=null))
-        for(outcome in outcomes) Fixture(presetId=ModelPresetId.MERCURY_3,imageOnlyInput=true).use { f ->
+        for(outcome in outcomes) Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,imageOnlyInput=true).use { f ->
             f.providerFactory={outcome}
             val (id,result)=f.send()
             if(outcome!=ProviderChatOutcome.Cancelled) assertFalse(result==NormalChatOpenRouterExecutor.Result.Sent)
@@ -804,7 +804,7 @@ data: [DONE]
     }
 
     @Test fun `each companion model receives covered attachment facts and completes original answer`() {
-        for(preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5,ModelPresetId.RELAYCORE_SONNET_5_5,ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH,ModelPresetId.RELAYCORE_GEMINI_3_1_PRO)) Fixture(presetId=preset,webSearch=true).use {f ->
+        for(preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5,ModelPresetId.RELAYCORE_SONNET_5_5,ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN,ModelPresetId.RELAYCORE_GEMINI_4_CARBON)) Fixture(presetId=preset,webSearch=true).use {f ->
             f.attachmentText="(1) Python 3.14.0在2025年10月8日发布。"
             f.extraAttachmentTexts=listOf("(1) Rust 1.90.0在2025年9月18日发布。")
             val evidence="[A1] 与材料矛盾\nPython官方发布日期为2025年10月7日。\n来源：https://www.python.org/releases/\n[A2] 已核实\nRust官方发布日期为2025年9月18日。\n来源：https://blog.rust-lang.org/releases/"
@@ -909,7 +909,7 @@ data: [DONE]
     }
 
     @Test fun `failed web retrieval does not suppress an authorized attachment analysis`() {
-        for (preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5, ModelPresetId.RELAYCORE_SONNET_5_5, ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH, ModelPresetId.RELAYCORE_GEMINI_3_1_PRO)) Fixture(presetId=preset,webSearch=true).use {f ->
+        for (preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5, ModelPresetId.RELAYCORE_SONNET_5_5, ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN, ModelPresetId.RELAYCORE_GEMINI_4_CARBON)) Fixture(presetId=preset,webSearch=true).use {f ->
             f.retrievalOutcome=ProviderChatOutcome.HttpResponse(503,"synthetic explicit rejection")
             val (id,result)=f.send(withAttachment=true)
             assertEquals(2,f.requestCount)

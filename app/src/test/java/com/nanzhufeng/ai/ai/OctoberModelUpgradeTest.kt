@@ -6,18 +6,33 @@ import org.junit.Test
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class OctoberModelUpgradeTest {
-    @Test fun `Argon resolves exact realtime identity and sits immediately above GLM`() {
-        val preset = ModelPresetId.valueOf("GEMINI_4_ARGON")
+    @Test fun `Neon takes the deep slot while Argon stays the exact attachment receiver`() {
+        val preset = ModelPresetId.GEMINI_4_NEON
         val deep = ComposerModelRoutingCatalog.deep.flatMap { it.routes }
         assertEquals(preset, deep[deep.indexOf(ModelPresetId.GLM_5_3) - 1])
+        assertEquals(preset, ComposerModelRoutingCatalog.choice("logical:deep:gemini-4-argon").routes.single())
+        assertEquals(preset, NanfengModelServiceCatalog.currentPreset(ModelPresetId.GEMINI_4_ARGON))
         assertEquals(ProviderId.OPENROUTER, NanfengModelServiceCatalog.providerFor(preset))
-        val old = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(java.io.File("../protocol/fixtures/model-upgrade-20261009.json").readBytes())
-        val argon = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(java.io.File("../protocol/fixtures/gemini-4-argon-20261015.json").readBytes())
-        val snapshot = OpenRouterRegistrySnapshotVerifier().verify(OpenRouterCatalogResponse(old + argon, null), java.time.Instant.parse("2026-10-15T00:00:00Z"))!!
-        assertEquals("google/gemini-4-argon", snapshot.modelFor(preset)?.id)
-        val mapped = snapshot.presetMappings.map { if (it.presetId == preset) it.copy(modelId = "google/gemini-4-argon:batch") else it }
-        assertTrue(InMemoryVersionedModelRegistry(listOf(snapshot.copy(models = snapshot.models.map { if (it.id == "google/gemini-4-argon") it.copy(id = "google/gemini-4-argon:batch") else it }, presetMappings = mapped))).resolve(ProviderId.OPENROUTER, preset) is ModelRegistryResolution.Rejected)
+        assertFalse(NanfengModelServiceCatalog.chatPresets.any { it.id == ModelPresetId.GEMINI_4_ARGON })
+        assertEquals(ModelPresetId.GEMINI_4_ARGON, AttachmentInputPolicy.mediaReader.preset)
+        assertEquals("google/gemini-4-argon", AttachmentInputPolicy.mediaReader.modelId)
         assertTrue(AutoModelRouter.candidates(AutoRoutingFacts()).none { it == preset })
+        val fixture = java.io.File("../protocol/fixtures/gemini-4-argon-20261015.json").readBytes()
+        val argon = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(fixture).single()
+        val neon = argon.copy(id = "google/gemini-4-neon", displayName = "Gemini 4 Neon")
+        val now = java.time.Instant.parse("2026-11-20T00:00:00Z")
+        val verifier = OpenRouterRegistrySnapshotVerifier()
+        val snapshot = verifier.verify(OpenRouterCatalogResponse(listOf(argon, neon), null), now)!!
+        assertEquals(neon.id, snapshot.modelFor(preset)?.id)
+        assertEquals(argon.id, snapshot.modelFor(ModelPresetId.GEMINI_4_ARGON)?.id)
+        val priorityOnly = verifier.verify(OpenRouterCatalogResponse(listOf(argon, neon.copy(id = "${neon.id}:priority")), null), now)!!
+        assertNull(priorityOnly.modelFor(preset))
+        val batch = "${neon.id}:batch"
+        val corrupted = snapshot.copy(
+            models = snapshot.models.map { if (it.id == neon.id) it.copy(id = batch) else it },
+            presetMappings = snapshot.presetMappings.map { if (it.presetId == preset) it.copy(modelId = batch) else it },
+        )
+        assertTrue(InMemoryVersionedModelRegistry(listOf(corrupted)).resolve(ProviderId.OPENROUTER, preset) is ModelRegistryResolution.Rejected)
     }
 
     @Test fun `standard selections reject alternate cached API identities`() {

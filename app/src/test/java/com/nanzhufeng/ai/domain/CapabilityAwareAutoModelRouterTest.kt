@@ -8,7 +8,7 @@ import java.time.Instant
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class CapabilityAwareAutoModelRouterTest {
     @Test fun `Auto plans prioritize Relay and domestic before OpenRouter without changing manual routes`() {
-        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/auto-routing-rc-domestic-20261118.json").readText())
+        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/auto-routing-rc-domestic-20261121.json").readText())
         for ((task, facts) in listOf("DEFAULT_TEXT" to AutoRoutingFacts(), "COMPLEX_REASONING" to AutoRoutingFacts(requiresComplexReasoning=true), "ATTACHMENT" to AutoRoutingFacts(hasAttachment=true))) {
             val expected=fixture.getJSONObject("plans").getJSONArray(task)
             assertEquals((0 until expected.length()).map { ModelPresetId.valueOf(expected.getString(it)) },AutoModelRouter.candidates(facts))
@@ -84,7 +84,7 @@ class CapabilityAwareAutoModelRouterTest {
     }
 
     @Test fun `Auto filters missing search companion but keeps a manually chosen model`() {
-        val flash=ModelPresetId.RELAYCORE_GEMINI_3_8_FLASH
+        val flash=ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN
         val domestic=ModelPresetId.DEEPSEEK_V4_FLASH
         val models=mapOf(flash to profile(flash,ProviderId.RELAYCORE_GEMINI),domestic to profile(domestic,ProviderId.DEEPSEEK))
         val draft=ConversationDraft(updatedAt=Instant.EPOCH)

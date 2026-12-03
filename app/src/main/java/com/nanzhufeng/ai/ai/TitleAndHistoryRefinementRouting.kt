@@ -17,7 +17,7 @@ internal object TitleAndHistoryRefinementRouting {
             ComposerModelRoutingCatalog.dailyDeepSeekFlash.routes.single(),
         ),
         Candidate(ProviderId.ZHIPU, ModelPresetId.GLM_5_3_FLASH),
-        Candidate(ProviderId.QWEN, ModelPresetId.QWEN_3_6_FLASH),
+        Candidate(ProviderId.QWEN, ModelPresetId.QWEN_3_8_FLASH),
     )
 
     data class Candidate(val providerId: ProviderId, val preset: ModelPresetId)
@@ -26,7 +26,7 @@ internal object TitleAndHistoryRefinementRouting {
 /** Automatic titles are short labels, independent of long-form history synthesis. */
 internal object ConversationTitleRouting {
     val candidates = listOf(
-        TitleAndHistoryRefinementRouting.Candidate(ProviderId.QWEN, ModelPresetId.QWEN_3_6_FLASH),
+        TitleAndHistoryRefinementRouting.Candidate(ProviderId.QWEN, ModelPresetId.QWEN_3_8_FLASH),
         TitleAndHistoryRefinementRouting.Candidate(ProviderId.DEEPSEEK, ModelPresetId.DEEPSEEK_V4_FLASH),
     )
     const val MAX_OUTPUT_TOKENS = 256L

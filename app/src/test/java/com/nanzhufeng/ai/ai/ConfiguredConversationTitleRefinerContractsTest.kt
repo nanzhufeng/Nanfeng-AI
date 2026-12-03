@@ -31,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ConfiguredConversationTitleRefinerContractsTest {
-    private val clock = Clock.fixed(Instant.parse("2026-08-27T00:00:00Z"), ZoneOffset.UTC)
+    private val clock = Clock.fixed(Instant.parse("2026-11-21T00:00:00Z"), ZoneOffset.UTC)
     private val source = ConversationTitleSource("请整理 Android 设置页面层级", "可以按入口和使用频率重新组织设置页面。")
 
     @Test fun `overlong model title is corrected once by the same provider before fallback`() {
@@ -57,7 +57,7 @@ class ConfiguredConversationTitleRefinerContractsTest {
         val records = Records()
         val result = refiner(setOf(ProviderId.DEEPSEEK, ProviderId.ZHIPU, ProviderId.QWEN), records, transport).refine(ConversationId("conversation"), source)
         assertEquals(ConversationTitleRefinementResult.Title("标题备用生成正常"), result)
-        assertEquals(listOf("qwen3.6-flash", "deepseek-flash"), transport.modelIds())
+        assertEquals(listOf("qwen3.8-flash", "deepseek-flash"), transport.modelIds())
         assertEquals("TIMEOUT", records.values.first().safeErrorCode)
         assertEquals(null, records.values.first().cost.totalMicros)
     }
@@ -75,13 +75,13 @@ class ConfiguredConversationTitleRefinerContractsTest {
         val result = refiner(setOf(ProviderId.DEEPSEEK, ProviderId.ZHIPU, ProviderId.QWEN), records, transport).refine(ConversationId("conversation"), source)
 
         assertEquals(ConversationTitleRefinementResult.Title("Android设置规划"), result)
-        assertEquals(listOf("qwen3.6-flash"), transport.modelIds())
+        assertEquals(listOf("qwen3.8-flash"), transport.modelIds())
         assertFalse(transport.requestBodies.single().contains("gpt-5.6-sol"))
         assertFalse(transport.requestBodies.single().contains("claude-opus-5"))
         assertTrue(transport.requestBodies.single().contains("汉字、英文字母或阿拉伯数字"))
         assertEquals(ConversationTitleGenerationStatus.SUCCEEDED, records.values.single().status)
         assertEquals(ProviderId.QWEN, records.values.single().providerId)
-        assertEquals("qwen3.6-flash", records.values.single().modelId)
+        assertEquals("qwen3.8-flash", records.values.single().modelId)
         val body = org.json.JSONObject(transport.requestBodies.single())
         assertFalse(body.getBoolean("enable_thinking"))
         assertEquals(256, body.getInt("max_tokens"))
@@ -96,7 +96,7 @@ class ConfiguredConversationTitleRefinerContractsTest {
         val result = refiner(setOf(ProviderId.DEEPSEEK, ProviderId.ZHIPU, ProviderId.QWEN), records, transport).refine(ConversationId("conversation"), source)
 
         assertEquals(ConversationTitleRefinementResult.Title("标题整理模型规则"), result)
-        assertEquals(listOf("qwen3.6-flash", "deepseek-flash"), transport.modelIds())
+        assertEquals(listOf("qwen3.8-flash", "deepseek-flash"), transport.modelIds())
         assertEquals(listOf(ProviderId.QWEN, ProviderId.DEEPSEEK), records.values.map { it.providerId })
     }
 
@@ -105,7 +105,7 @@ class ConfiguredConversationTitleRefinerContractsTest {
         val records = Records()
         val result = refiner(setOf(ProviderId.DEEPSEEK, ProviderId.ZHIPU, ProviderId.QWEN), records, transport).refine(ConversationId("conversation"), source)
         assertEquals(ConversationTitleRefinementResult.Failed("ALL_CONFIGURED_TITLE_MODELS_FAILED"), result)
-        assertEquals(listOf("qwen3.6-flash", "deepseek-flash"), transport.modelIds())
+        assertEquals(listOf("qwen3.8-flash", "deepseek-flash"), transport.modelIds())
         assertEquals(2, records.values.size)
     }
 
@@ -113,7 +113,7 @@ class ConfiguredConversationTitleRefinerContractsTest {
         val transport = RecordingTransport(listOf(ProviderChatOutcome.Cancelled))
         val result = refiner(setOf(ProviderId.DEEPSEEK, ProviderId.QWEN), Records(), transport).refine(ConversationId("conversation"), source)
         assertEquals(ConversationTitleRefinementResult.Failed("CANCELLED"), result)
-        assertEquals(listOf("qwen3.6-flash"), transport.modelIds())
+        assertEquals(listOf("qwen3.8-flash"), transport.modelIds())
     }
 
     @Test fun `no configured service leaves a safe retryable failure record`() {
@@ -141,7 +141,7 @@ class ConfiguredConversationTitleRefinerContractsTest {
         modelId = when (preset) {
             ModelPresetId.DEEPSEEK_V4_FLASH -> "deepseek-flash"
             ModelPresetId.GLM_5_3_FLASH -> "glm-5.3-flash"
-            ModelPresetId.QWEN_3_6_FLASH -> "qwen3.6-flash"
+            ModelPresetId.QWEN_3_8_FLASH -> "qwen3.8-flash"
             else -> error("Unexpected title preset $preset")
         },
         displayName = NanfengModelServiceCatalog.preset(preset).displayName,

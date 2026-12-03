@@ -1637,7 +1637,7 @@ class NormalChatOpenRouterExecutor(
         DirectChatCallAuditRecord(
             provider, endpoint, modelId, (com.nanzhufeng.ai.domain.RelayCoreModels.spec(preset)?.compactName ?: NanfengModelServiceCatalog.preset(preset).displayName),
             reasoningOverride ?: when {
-                modelId == "qwen3.8-max" -> "low"
+                isBoundedQwenMax(modelId) -> "low"
                 modelId == "glm-5.3-flash" -> "max"
                 choice.slot == com.nanzhufeng.ai.domain.ComposerModelSlot.DEEP -> "high"
                 choice.slot == com.nanzhufeng.ai.domain.ComposerModelSlot.COMPARE -> "review"

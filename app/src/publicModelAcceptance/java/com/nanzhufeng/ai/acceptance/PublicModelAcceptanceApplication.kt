@@ -144,7 +144,10 @@ class PublicModelAcceptanceApplication : Application(), Configuration.Provider {
                         val reservedCost=if(roundTrip && !config.optBoolean("dryHandoff",false) && recorded==null) {
                             val wire=JSONObject(outbound.jsonBody)
                             val profiles=com.nanzhufeng.ai.data.AndroidModelProfileDirectory(this@PublicModelAcceptanceApplication)
-                            val model=NanfengModelServiceCatalog.chatPresets.mapNotNull {profiles.profile(it.id)}.singleOrNull {it.modelId==wire.optString("model")}
+                            val model=NanfengModelServiceCatalog.presets
+                                .filter { it.usage == ModelPresetUsage.CHAT || it.usage == ModelPresetUsage.ATTACHMENT_READER }
+                                .mapNotNull { profiles.profile(it.id) }
+                                .singleOrNull { it.modelId == wire.optString("model") }
                             try { PublicAcceptanceBudgetPolicy.requireAllowance(wire,model,spentMicros,budgetLimit,callReserve) }
                             catch(error:IllegalStateException) {
                                 val reason=error.message?.takeIf {it.startsWith("PUBLIC_ACCEPTANCE_") && it.matches(Regex("[A-Z_]+"))} ?: "PUBLIC_ACCEPTANCE_PREFLIGHT_REJECTED"

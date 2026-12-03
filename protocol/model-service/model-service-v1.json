@@ -84,7 +84,7 @@
       "providerId": "RELAYCORE_GEMINI",
       "platform": "RelayCore",
       "endpoint": "https://api.relaycore.cn/v1",
-      "defaultPresetId": "RELAYCORE_GEMINI_3_8_FLASH",
+      "defaultPresetId": "RELAYCORE_GEMINI_4_HYDROGEN",
       "credentialGroup": "RELAYCORE_GEMINI",
       "offlineProtocol": "CHAT_COMPLETIONS",
       "webProtocol": "COMPANION",
@@ -160,16 +160,6 @@
       ]
     },
     {
-      "presetId": "MERCURY_3",
-      "providerId": "OPENROUTER",
-      "modelId": "inception/mercury-3",
-      "displayName": "Mercury 3",
-      "selection": "日常",
-      "exceptionIds": [
-        "CHAT_ATTACHMENT_READING"
-      ]
-    },
-    {
       "presetId": "GEMINI_4_HYDROGEN",
       "providerId": "OPENROUTER",
       "modelId": "google/gemini-4-hydrogen",
@@ -214,10 +204,10 @@
       ]
     },
     {
-      "presetId": "GEMINI_4_ARGON",
+      "presetId": "GEMINI_4_NEON",
       "providerId": "OPENROUTER",
-      "modelId": "google/gemini-4-argon",
-      "displayName": "Gemini 4 Argon",
+      "modelId": "google/gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
       "selection": "深度",
       "exceptionIds": [
         "OR_GEMINI_SEARCH_INTENT",
@@ -260,10 +250,10 @@
       ]
     },
     {
-      "presetId": "QWEN_3_8_MAX",
+      "presetId": "QWEN_4_MAX",
       "providerId": "QWEN",
-      "modelId": "qwen3.8-max",
-      "displayName": "Qwen3.8-Max",
+      "modelId": "qwen4-max",
+      "displayName": "Qwen4 Max",
       "selection": "深度",
       "exceptionIds": [
         "QWEN_MAX",
@@ -313,10 +303,10 @@
       ]
     },
     {
-      "presetId": "RELAYCORE_GPT_6_ASTRA",
+      "presetId": "RELAYCORE_GPT_6_2_ASTRA",
       "providerId": "RELAYCORE_GPT",
-      "modelId": "gpt-6-astra",
-      "displayName": "GPT-6 Astra · Pro3",
+      "modelId": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra · Pro3",
       "selection": "RelayCore/DEEP",
       "exceptionIds": [
         "RC_REQUIRED",
@@ -327,10 +317,10 @@
       ]
     },
     {
-      "presetId": "RELAYCORE_GEMINI_3_8_FLASH",
+      "presetId": "RELAYCORE_GEMINI_4_HYDROGEN",
       "providerId": "RELAYCORE_GEMINI",
-      "modelId": "gemini-3.8-flash",
-      "displayName": "Gemini 3.8 Flash · Gemini",
+      "modelId": "gemini-4-hydrogen",
+      "displayName": "Gemini 4 Hydrogen · Gemini",
       "selection": "RelayCore/DAILY",
       "exceptionIds": [
         "RC_COMPANION",
@@ -340,10 +330,10 @@
       ]
     },
     {
-      "presetId": "RELAYCORE_GEMINI_3_1_PRO",
+      "presetId": "RELAYCORE_GEMINI_4_CARBON",
       "providerId": "RELAYCORE_GEMINI",
-      "modelId": "gemini-3.1-pro",
-      "displayName": "Gemini 3.1 Pro · Gemini",
+      "modelId": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon · Gemini",
       "selection": "RelayCore/DEEP",
       "exceptionIds": [
         "RC_COMPANION",
@@ -353,10 +343,10 @@
       ]
     },
     {
-      "presetId": "QWEN_3_6_FLASH",
+      "presetId": "QWEN_3_8_FLASH",
       "providerId": "QWEN",
-      "modelId": "qwen3.6-flash",
-      "displayName": "Qwen3.6 Flash",
+      "modelId": "qwen3.8-flash",
+      "displayName": "Qwen3.8 Flash",
       "selection": "Auto候选专用",
       "exceptionIds": [
         "QWEN_CNY",
@@ -365,6 +355,13 @@
     }
   ],
   "specialModels": [
+    {
+      "presetId": "GEMINI_4_ARGON",
+      "providerId": "OPENROUTER",
+      "modelId": "google/gemini-4-argon",
+      "usage": "ATTACHMENT_READER",
+      "contract": "docs/P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md"
+    },
     {
       "presetId": "GLM_OCR",
       "providerId": "ZHIPU",
@@ -540,23 +537,22 @@
         "GPT_6_2_SOL",
         "GPT_6_1_TERRA",
         "GPT_6_LUNA",
-        "MERCURY_3",
         "GEMINI_4_HYDROGEN",
         "DEEPSEEK_V4_PRO",
         "DEEPSEEK_V4_FLASH",
         "MUSE_WONDER",
-        "GEMINI_4_ARGON",
+        "GEMINI_4_NEON",
         "GLM_5_3",
         "GLM_5_3_FLASH",
         "QWEN_3_7_PLUS",
-        "QWEN_3_8_MAX",
+        "QWEN_4_MAX",
         "RELAYCORE_OPUS_5_5",
         "RELAYCORE_SONNET_5_5",
         "RELAYCORE_GPT_6_2_SOL",
-        "RELAYCORE_GPT_6_ASTRA",
-        "RELAYCORE_GEMINI_3_8_FLASH",
-        "RELAYCORE_GEMINI_3_1_PRO",
-        "QWEN_3_6_FLASH"
+        "RELAYCORE_GPT_6_2_ASTRA",
+        "RELAYCORE_GEMINI_4_HYDROGEN",
+        "RELAYCORE_GEMINI_4_CARBON",
+        "QWEN_3_8_FLASH"
       ],
       "contract": "docs/P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md",
       "rule": "原生、本机完整提取或准确披露的辅助识读共用准备；图片/PDF由OpenRouter Haiku、音视频由OpenRouter Argon读取，原选模型最终回答；独立材料授权和物理计量，不伪造原生能力，失败停止，UNKNOWN不重发。"
@@ -565,7 +561,7 @@
       "id": "RC_REQUIRED",
       "appliesTo": [
         "RELAYCORE_GPT_6_2_SOL",
-        "RELAYCORE_GPT_6_ASTRA"
+        "RELAYCORE_GPT_6_2_ASTRA"
       ],
       "contract": "docs/RELAYCORE_MODEL_CURRENT_CONTRACT.md",
       "rule": "Sol/Astra普通文字Responses使用required、external_web_access=true及include web_search_call.action.sources；附件路径遵循RC_COMPANION，真实来源和返回身份分别验证。"
@@ -576,9 +572,9 @@
         "RELAYCORE_OPUS_5_5",
         "RELAYCORE_SONNET_5_5",
         "RELAYCORE_GPT_6_2_SOL",
-        "RELAYCORE_GPT_6_ASTRA",
-        "RELAYCORE_GEMINI_3_8_FLASH",
-        "RELAYCORE_GEMINI_3_1_PRO"
+        "RELAYCORE_GPT_6_2_ASTRA",
+        "RELAYCORE_GEMINI_4_HYDROGEN",
+        "RELAYCORE_GEMINI_4_CARBON"
       ],
       "contract": "docs/RELAYCORE_MODEL_CURRENT_CONTRACT.md",
       "rule": "普通文字Sol/Astra自身Responses，其余四款及RC六款联网附件由固定OpenRouter Luna协作Exa Fast限量检索后交回原模型；准确接收方／材料授权，来源、不同币种用量及失败分别保留。"
@@ -603,7 +599,7 @@
     {
       "id": "RC_ASTRA_ADAPTIVE",
       "appliesTo": [
-        "RELAYCORE_GPT_6_ASTRA"
+        "RELAYCORE_GPT_6_2_ASTRA"
       ],
       "contract": "docs/RELAYCORE_MODEL_CURRENT_CONTRACT.md",
       "rule": "简单查询low，复杂查询medium，effort与搜索上下文一致，模型身份保持。"
@@ -628,7 +624,7 @@
     {
       "id": "QWEN_MAX",
       "appliesTo": [
-        "QWEN_3_8_MAX"
+        "QWEN_4_MAX"
       ],
       "contract": "docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md",
       "rule": "Responses enable_thinking=true、reasoning low，上限16384；离线字段由Qwen适配器处理。"
@@ -666,9 +662,9 @@
         "RELAYCORE_OPUS_5_5",
         "RELAYCORE_SONNET_5_5",
         "RELAYCORE_GPT_6_2_SOL",
-        "RELAYCORE_GPT_6_ASTRA",
-        "RELAYCORE_GEMINI_3_8_FLASH",
-        "RELAYCORE_GEMINI_3_1_PRO"
+        "RELAYCORE_GPT_6_2_ASTRA",
+        "RELAYCORE_GEMINI_4_HYDROGEN",
+        "RELAYCORE_GEMINI_4_CARBON"
       ],
       "contract": "docs/AI_USAGE_COST_AND_BALANCE_LEDGER_CONTRACT.md",
       "rule": "当前账户名义金额为CNY；usage.cost没有可信结算语义时不作美元实付，不二次换汇。"
@@ -677,8 +673,8 @@
       "id": "QWEN_CNY",
       "appliesTo": [
         "QWEN_3_7_PLUS",
-        "QWEN_3_8_MAX",
-        "QWEN_3_6_FLASH"
+        "QWEN_4_MAX",
+        "QWEN_3_8_FLASH"
       ],
       "contract": "docs/AI_USAGE_COST_AND_BALANCE_LEDGER_CONTRACT.md",
       "rule": "新本地估算按冻结北京标准价CNY，历史金额不重算，估算不是结算。"
@@ -686,8 +682,8 @@
     {
       "id": "RC_GEMINI_GROUNDED_OUTPUT",
       "appliesTo": [
-        "RELAYCORE_GEMINI_3_8_FLASH",
-        "RELAYCORE_GEMINI_3_1_PRO"
+        "RELAYCORE_GEMINI_4_HYDROGEN",
+        "RELAYCORE_GEMINI_4_CARBON"
       ],
       "contract": "docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md",
       "rule": "检索后grounded普通回答与Android现行profile对齐，不发送legacy max_tokens；同模型／Key／端点，无自动协议恢复。合法完成但无可见正文明确EMPTY_COMPLETION，不伪造回答。"
@@ -704,7 +700,7 @@
       "id": "OR_GEMINI_SEARCH_INTENT",
       "appliesTo": [
         "GEMINI_4_HYDROGEN",
-        "GEMINI_4_ARGON"
+        "GEMINI_4_NEON"
       ],
       "contract": "docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md",
       "rule": "开启自身搜索时在原Chat Completions请求中使用web plugin（engine=native）启动原生grounding，保留搜索指令；不同时发可选server tool或不兼容required。文字／可读文件／媒体共用，禁用或grounded回答不注入；同模型／渠道／Key、来源成功门保持。该plugin兼容例外的后续迁移须同题真实验收。"
@@ -726,6 +722,6 @@
       "rule": "同一服务正式目录发布claude-sonnet-5-5与claude-sonnet-5.5，真实请求前者返回后者。只规范响应身份等价；请求ID、原始返回ID、Provider/渠道/版本/倍率保持，不作自动fallback。"
     }
   ],
-  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261118.json",
+  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261121.json",
   "historicalPolicy": "保留各平台历史身份与授权原值；读取兼容不授予新发送权限。新默认、目录映射、同组API别名、精确冻结重试是不同规则，不做全局静默替换。"
 }

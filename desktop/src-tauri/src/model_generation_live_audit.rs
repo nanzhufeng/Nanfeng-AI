@@ -42,7 +42,7 @@ async fn configured_model_generation_audit(){
  let mut file=options.open(&output).unwrap();
  for preset in catalog::chat_presets().into_iter().filter(|p|p.chat_selectable){
   if !filter.is_empty() && !filter.split(',').any(|id|id==preset.id){continue}
-  let reserve=if web && ["QWEN_3_8_MAX","RELAYCORE_SONNET_5_5"].contains(&preset.id){0.04}else if web && preset.id=="QWEN_3_6_FLASH"{0.01}else if web{0.20}else{0.05};
+  let reserve=if web && ["QWEN_4_MAX","RELAYCORE_SONNET_5_5"].contains(&preset.id){0.04}else if web && preset.id=="QWEN_3_8_FLASH"{0.01}else if web{0.20}else{0.05};
   if spent+reserve>1. {writeln!(file,"{}",json!({"preset":preset.id,"state":"BUDGET_STOP","budgetChargeUsd":0})).unwrap();break}
   let provider=catalog::provider(preset.provider_id).unwrap();
   let route=crate::ordinary_chat_web_search_route(provider.id,preset.model_id,web,false);

@@ -20,9 +20,9 @@ class P6GModelRouterContractsTest {
     }
 
     @Test fun `Qwen Max is the seventh deep picker model and retired selections fail closed`() {
-        assertTrue(ComposerModelRoutingCatalog.deep.any { it.routes == listOf(ModelPresetId.QWEN_3_8_MAX) && it.label == "Qwen3.8-Max" })
+        assertTrue(ComposerModelRoutingCatalog.deep.any { it.routes == listOf(ModelPresetId.QWEN_4_MAX) && it.label == "Qwen4 Max" })
         assertFalse(ComposerModelRoutingCatalog.deep.any { ModelPresetId.KIMI_K3 in it.routes })
-        assertEquals(ModelPresetId.QWEN_3_8_MAX, ComposerModelRoutingCatalog.choice("logical:deep:qwen-max").routes.single())
+        assertEquals(ModelPresetId.QWEN_4_MAX, ComposerModelRoutingCatalog.choice("logical:deep:qwen-max").routes.single())
         assertEquals(ModelPresetId.KIMI_K3, ComposerModelRoutingCatalog.choice("logical:deep:kimi-k3").routes.single())
         assertTrue(ComposerModelRoutingCatalog.isRetired("logical:deep:kimi-k3"))
         assertEquals(ModelPresetId.CLAUDE_FABLE_5, ComposerModelRoutingCatalog.choice("logical:deep:claude-fable").routes.single())
@@ -139,11 +139,11 @@ class P6GModelRouterContractsTest {
 
     @Test fun `composer picker preserves the approved daily and deep ordering`() {
         assertEquals(
-            listOf("Claude Sonnet 5.5", "Claude Haiku 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "Mercury 3", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini 4 Hydrogen"),
+            listOf("Claude Sonnet 5.5", "Claude Haiku 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini 4 Hydrogen"),
             ComposerModelRoutingCatalog.daily.map { it.label },
         )
         assertEquals(
-            listOf("Claude Opus 5.5", "GPT-6.2 Sol", "DeepSeek V4 Pro", "Muse Wonder", "Gemini 4 Argon", "GLM-5.3", "Qwen3.8-Max"),
+            listOf("Claude Opus 5.5", "GPT-6.2 Sol", "DeepSeek V4 Pro", "Muse Wonder", "Gemini 4 Neon", "GLM-5.3", "Qwen4 Max"),
             ComposerModelRoutingCatalog.deep.map { it.label },
         )
     }
@@ -181,7 +181,7 @@ class P6GModelRouterContractsTest {
     @Test fun `automatic routing follows explicit default attachment and complex priorities`() {
         assertEquals(ModelPresetId.RELAYCORE_GPT_6_2_SOL, AutoModelRouter.resolve(AutoRoutingFacts()))
         assertEquals(ModelPresetId.QWEN_3_7_PLUS, AutoModelRouter.resolve(AutoRoutingFacts(hasAttachment = true, requiresComplexReasoning = true)))
-        assertEquals(ModelPresetId.RELAYCORE_GPT_6_ASTRA, AutoModelRouter.resolve(AutoRoutingFacts(requiresComplexReasoning = true)))
+        assertEquals(ModelPresetId.RELAYCORE_GPT_6_2_ASTRA, AutoModelRouter.resolve(AutoRoutingFacts(requiresComplexReasoning = true)))
         assertEquals(19, AutoModelRouter.candidates(AutoRoutingFacts()).toSet().size)
         assertEquals(13, AutoModelRouter.candidates(AutoRoutingFacts(hasAttachment = true)).toSet().size)
         assertFalse(AutoModelRouter.candidates(AutoRoutingFacts(hasAttachment = true)).any { it.name.startsWith("RELAYCORE_") })

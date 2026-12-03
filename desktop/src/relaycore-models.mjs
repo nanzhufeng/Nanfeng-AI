@@ -37,6 +37,56 @@ export const RELAYCORE_MODELS = Object.freeze([
     "cachedInputPerMillion": null
   },
   {
+    "presetId": "RELAYCORE_GPT_6_2_ASTRA",
+    "providerId": "RELAYCORE_GPT",
+    "modelId": "gpt-6.2-astra",
+    "modelName": "GPT-6.2 Astra",
+    "channel": "Pro3",
+    "multiplier": "0.25",
+    "tier": "DEEP",
+    "inputPerMillion": null,
+    "outputPerMillion": null,
+    "cachedInputPerMillion": null
+  },
+  {
+    "presetId": "RELAYCORE_GEMINI_4_HYDROGEN",
+    "providerId": "RELAYCORE_GEMINI",
+    "modelId": "gemini-4-hydrogen",
+    "modelName": "Gemini 4 Hydrogen",
+    "channel": "Gemini",
+    "multiplier": "0.28",
+    "tier": "DAILY",
+    "inputPerMillion": null,
+    "outputPerMillion": null,
+    "cachedInputPerMillion": null
+  },
+  {
+    "presetId": "RELAYCORE_GEMINI_4_CARBON",
+    "providerId": "RELAYCORE_GEMINI",
+    "modelId": "gemini-4-carbon",
+    "modelName": "Gemini 4 Carbon",
+    "channel": "Gemini",
+    "multiplier": "0.28",
+    "tier": "DEEP",
+    "inputPerMillion": null,
+    "outputPerMillion": null,
+    "cachedInputPerMillion": null
+  }
+].map(model => Object.freeze(model)));
+const historicalSol = Object.freeze({
+  "presetId": "RELAYCORE_GPT_6_1_SOL",
+  "providerId": "RELAYCORE_GPT",
+  "modelId": "gpt-6.1-sol",
+  "modelName": "GPT-6.1 Sol",
+  "channel": "Pro3",
+  "multiplier": "0.25",
+  "tier": "DEEP",
+  "inputPerMillion": 0.5,
+  "outputPerMillion": 2.5,
+  "cachedInputPerMillion": 0.025
+});
+const historicalDeployments = [
+  {
     "presetId": "RELAYCORE_GPT_6_ASTRA",
     "providerId": "RELAYCORE_GPT",
     "modelId": "gpt-6-astra",
@@ -72,23 +122,11 @@ export const RELAYCORE_MODELS = Object.freeze([
     "outputPerMillion": 3.36,
     "cachedInputPerMillion": 0.056
   }
-].map(model => Object.freeze(model)));
-const historicalSol = Object.freeze({
-  "presetId": "RELAYCORE_GPT_6_1_SOL",
-  "providerId": "RELAYCORE_GPT",
-  "modelId": "gpt-6.1-sol",
-  "modelName": "GPT-6.1 Sol",
-  "channel": "Pro3",
-  "multiplier": "0.25",
-  "tier": "DEEP",
-  "inputPerMillion": 0.5,
-  "outputPerMillion": 2.5,
-  "cachedInputPerMillion": 0.025
-});
-export const RELAYCORE_KNOWN_MODELS = Object.freeze([...RELAYCORE_MODELS, historicalSol]);
+].map(model => Object.freeze(model));
+export const RELAYCORE_KNOWN_MODELS = Object.freeze([...RELAYCORE_MODELS, historicalSol, ...historicalDeployments]);
 export const relayCoreModel = presetId => RELAYCORE_MODELS.find(model => model.presetId === presetId);
 export const relayCoreCompactName = model => model.channel === "Gemini" && model.modelName.startsWith("Gemini ") ? model.modelName : `${model.modelName} · ${model.channel}`;
-export const relayCoreUiModelName = model => model.modelName === 'GPT-6 Astra' ? '6 Astra' : model.modelName;
+export const relayCoreUiModelName = model => ({'GPT-6 Astra': '6 Astra', 'GPT-6.2 Astra': '6.2 Astra'}[model.modelName] || model.modelName);
 export const relayCorePickerName = model => `${relayCoreUiModelName(model)} · ${model.multiplier}×`;
 
 export function relayCoreNeedsCompanion(presetId, enabled, hasAttachments = false) {
@@ -99,7 +137,7 @@ export function relayCoreEgressVersion(presetId, enabled, hasAttachments = false
   return relayCoreNeedsCompanion(presetId, enabled, hasAttachments) ? 'normal-chat-luna-exa-search-v2' : 'normal-chat-egress-v1';
 }
 
-export const relayCoreShortModelName = model => ({'GPT-6.1 Sol':'6.1 Sol','GPT-6.2 Sol':'6.2 Sol','GPT-6 Astra':'6 Astra','Gemini 3.8 Flash':'Gemini 3.8','Gemini 3.1 Pro':'Gemini 3.1'}[model.modelName] || model.modelName);
+export const relayCoreShortModelName = model => ({'GPT-6.1 Sol':'6.1 Sol','GPT-6.2 Sol':'6.2 Sol','GPT-6 Astra':'6 Astra','GPT-6.2 Astra':'6.2 Astra','Gemini 3.8 Flash':'Gemini 3.8','Gemini 3.1 Pro':'Gemini 3.1'}[model.modelName] || model.modelName);
 export const relayCoreFooterName = model => `${relayCoreShortModelName(model)} · RC`;
 
 export async function createLunaRetrievalGrant(text, attachmentIds) {

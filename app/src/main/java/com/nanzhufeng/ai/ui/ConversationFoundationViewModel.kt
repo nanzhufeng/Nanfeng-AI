@@ -134,6 +134,7 @@ import com.nanzhufeng.ai.data.AndroidDocumentSelectionReader
 import com.nanzhufeng.ai.data.AndroidDocumentOpenResult
 import android.net.Uri
 import com.nanzhufeng.ai.domain.SwitchConversationBranchUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1879,6 +1880,21 @@ class ConversationFoundationViewModel(
                 is ConversationManagementResult.Replayed -> reload("已回读相同本地管理操作。")
                 is ConversationManagementResult.Rejected -> state = state.copy(notice = result.reason)
             }
+        }
+    }
+
+    suspend fun rename(conversation: Conversation, title: String): String? {
+        val result = try {
+            withContext(Dispatchers.IO) { manageConversation.rename(conversation, title) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return "未能保存标题，请重试。"
+        }
+        reload(keepSending = state.isSending)
+        return when (result) {
+            is ConversationManagementResult.Applied, is ConversationManagementResult.Replayed -> null
+            is ConversationManagementResult.Rejected -> result.reason
         }
     }
 

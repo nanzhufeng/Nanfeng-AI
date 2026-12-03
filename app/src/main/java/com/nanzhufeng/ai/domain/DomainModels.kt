@@ -125,8 +125,11 @@ enum class ModelPresetId {
     RELAYCORE_GPT_6_1_SOL,
     RELAYCORE_GPT_6_2_SOL,
     RELAYCORE_GPT_6_ASTRA,
+    RELAYCORE_GPT_6_2_ASTRA,
     RELAYCORE_GEMINI_3_8_FLASH,
+    RELAYCORE_GEMINI_4_HYDROGEN,
     RELAYCORE_GEMINI_3_1_PRO,
+    RELAYCORE_GEMINI_4_CARBON,
 
     CLAUDE_OPUS_5_5,
     CLAUDE_SONNET_5_5,
@@ -138,6 +141,7 @@ enum class ModelPresetId {
     MERCURY_3,
     MUSE_WONDER,
     GEMINI_4_ARGON,
+    GEMINI_4_NEON,
 
     CLAUDE_FABLE_5,
     CLAUDE_FABLE_5_1,
@@ -158,7 +162,9 @@ enum class ModelPresetId {
     KIMI_K3,
     QWEN_3_7_PLUS,
     QWEN_3_8_MAX,
+    QWEN_4_MAX,
     QWEN_3_6_FLASH,
+    QWEN_3_8_FLASH,
     DEEPSEEK_V4_PRO,
     DEEPSEEK_V4_FLASH, // Persisted compatibility key; current descriptor is DeepSeek V4.1 Flash.
     GLM_5_3,
@@ -167,7 +173,7 @@ enum class ModelPresetId {
 }
 
 /** Chat presets may be routed into the composer; utility presets own a dedicated workflow. */
-enum class ModelPresetUsage { CHAT, RETIRED, DOCUMENT_OCR }
+enum class ModelPresetUsage { CHAT, RETIRED, DOCUMENT_OCR, ATTACHMENT_READER }
 
 data class ProviderDescriptor(
     val id: ProviderId,

@@ -296,7 +296,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(inline.contains("Key.Enter"))
         assertTrue(source.contains("renameConversationId = renameConversationId.takeIf { drawerOpen }"))
         assertTrue(source.contains("renameRequested = !drawerOpen && selectedConversation?.id?.value == renameConversationId"))
-        assertTrue(source.contains("onRename = { title -> onManage(conversation, ConversationManagementAction.RENAME, title)"))
+        assertTrue(source.contains("onRename = { title -> onRenameConversation(conversation, title)"))
     }
 
     @Test
@@ -347,7 +347,7 @@ class P6DConversationRowAccessibilityContractsTest {
         val compact = actionSheet.substringAfter("} else {\n                        ConversationMenuAction(Icons.Rounded.PushPin").substringBefore("\n                    }\n                }")
         for (removedFromChat in listOf("DriveFileMove", "已上传文件", "添加到主屏幕")) assertFalse("chat menu retained $removedFromChat", compact.contains(removedFromChat))
         assertTrue(compact.indexOf("\"重命名\"") < compact.indexOf("\"分享\""))
-        for (alwaysAvailable in listOf("ConversationManagementAction.RENAME", "ConversationManagementAction.SOFT_DELETE")) {
+        for (alwaysAvailable in listOf("onRenameConversation", "ConversationManagementAction.SOFT_DELETE")) {
             assertTrue("missing $alwaysAvailable", source.contains(alwaysAvailable))
         }
     }

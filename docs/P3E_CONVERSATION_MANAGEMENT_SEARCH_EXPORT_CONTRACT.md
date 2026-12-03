@@ -34,6 +34,7 @@ UI（稳定 intent / 瞬时筛选）
 ## 管理语义、幂等与稳定排序
 
 - `ConversationId` 永不因重命名、置顶或归档而改变。标题按 Unicode code point 计数，`trim()` 后必须为 1–120 code points；全空白、控制字符和超界均确定拒绝。标题原样保留（不做 Unicode NFC/NFKC 改写）。
+- Android 手动改标题以打开编辑器时的标题、标题版本和删除状态作为保存条件。在原事务读取最新会话并只修改标题字段，保留期间的置顶、收藏、消息及活动时间。同一标题已被改动，或删除状态已变化时，拒绝保存并保留编辑输入。
 - 每个管理操作含稳定 `ConversationManagementIntentId` 与请求指纹。相同 ID/相同指纹回读原结果；同 ID/不同指纹确定拒绝；失败事务不留下标题、置顶或归档的半更新。
 - 置顶和归档都只由明确用户动作触发；取消、返回和搜索/重建不会自动写入。归档不是删除，不改变 Message Tree、Invocation、附件或导出事实；既有 `deletedAt` 只保留软删除语义，不提供入口。
 - 默认列表仅含未归档会话，排序为 `pinnedAt != null` 优先、随后 `updatedAt DESC`、最后 `ConversationId ASC`。归档列表独立展示，按 `updatedAt DESC, ConversationId ASC`；筛选状态只改变读取集合，不改变事实。

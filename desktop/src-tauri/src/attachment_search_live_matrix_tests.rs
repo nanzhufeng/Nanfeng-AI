@@ -103,8 +103,8 @@ fn public_matrix_selection_matches_current_chat_catalog_and_rejects_missing_case
     let selected=public_matrix_presets(None).unwrap();
     let actual=selected.iter().map(|p|p.id).collect::<std::collections::BTreeSet<_>>();
     assert_eq!(actual,expected);
-    assert_eq!(public_matrix_presets(Some("MERCURY_3")).unwrap().len(),1);
-    for filter in ["", "MISSING", "MERCURY_3,MISSING", "GLM_OCR", "CLAUDE_FABLE_5"] {
+    assert_eq!(public_matrix_presets(Some("QWEN_4_MAX")).unwrap().len(),1);
+    for filter in ["", "MISSING", "MERCURY_3", "MERCURY_3,MISSING", "GLM_OCR", "CLAUDE_FABLE_5"] {
         assert!(public_matrix_presets(Some(filter)).is_err(), "invalid paid matrix selection: {filter}");
     }
 }

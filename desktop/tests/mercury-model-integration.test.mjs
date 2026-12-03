@@ -4,13 +4,11 @@ import { MODEL_SERVICE_PREVIEW_SETTINGS } from '../src/android-settings-shell.mj
 import { desktopComposerModelCandidates, transcriptMetadata, compactModelName } from '../src/chat-shell.mjs';
 import { projectedCost } from '../src/desktop-cost-estimator.mjs';
 
-test('Mercury is a daily OpenRouter choice immediately after Luna', () => {
-  const models = desktopComposerModelCandidates(MODEL_SERVICE_PREVIEW_SETTINGS, [], true);
-  const daily = models.filter(m => m.tiers.includes('BALANCED'));
-  const mercury = daily[daily.findIndex(m => m.modelId === 'GPT_6_LUNA') + 1];
-  assert.equal(mercury.modelId, 'MERCURY_3');
-  assert.equal(mercury.providerId, 'OPENROUTER');
-  assert.equal(mercury.displayName, 'Mercury 3');
+test('Mercury is unavailable for new selection, including stale catalog candidates', () => {
+  const stale = { modelId: 'MERCURY_3', providerId: 'OPENROUTER', tiers: ['BALANCED'] };
+  const models = desktopComposerModelCandidates(MODEL_SERVICE_PREVIEW_SETTINGS, [stale], true);
+  assert.ok(models.some(model => model.modelId === 'GPT_6_LUNA'));
+  assert.ok(!models.some(model => model.modelId === stale.modelId));
 });
 
 test('Mercury token projection includes cache rates and preserves settlement', () => {

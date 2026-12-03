@@ -23,9 +23,19 @@ test('all RC prices and Claude aliases match native CNY including cache rounding
   assert.equal(messageFooterCostLabel({accountingCalls:[answer,search,{callId:'unknown'}]}),'¥1.6720 + 未知',modelId);
  }
 });
-test('all six Relay models estimate from frozen channel and preserve native currency',()=>{
+test('new Beijing Qwen rates take effect at the observed date without repricing older calls', () => {
+  for (const [modelId, expected] of [['qwen4-max', 8250], ['qwen3.8-flash', 720]]) {
+    const occurredAtMs = Date.UTC(2026, 10, 21);
+    const use = { modelId, occurredAtMs, inputTokens: 1000, outputTokens: 100, cachedInputTokens: 500 };
+    const cost = projectedCost(use);
+    assert.equal(cost.chargeMicros, expected);
+    assert.equal(cost.currencyCode, 'CNY');
+    assert.equal(projectedCost({ ...use, occurredAtMs: occurredAtMs - 1 }), null);
+  }
+});
+test('Relay estimates require a verified tariff and preserve native currency',()=>{
  for(const model of RELAYCORE_MODELS){
-  if (model.modelId === "gpt-6.2-sol") {
+  if (model.inputPerMillion == null) {
     assert.equal(projectedCost({modelId:model.modelId,inputTokens:1000,outputTokens:100,occurredAtMs:at}),null);
     continue;
   }

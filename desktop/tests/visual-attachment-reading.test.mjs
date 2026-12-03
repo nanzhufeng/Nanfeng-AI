@@ -26,8 +26,8 @@ test('composer has no attachment reading or billing helper copy for any model or
 });
 test('text-only model with image and audio names both recipients without replacing final model',async()=>{
  const attachments=[{mimeType:'image/png'},{mimeType:'audio/wav'}];
- const recipients=attachmentReadingRecipients(enabledModelCatalog,'MERCURY_3',attachments,false);
+ const recipients=attachmentReadingRecipients(enabledModelCatalog,'GLM_5_3',attachments,false);
  assert.deepEqual(recipients.map(r=>r.presetId),['CLAUDE_HAIKU_5_5','GEMINI_4_ARGON']);
- const grant=await createAttachmentReadingGrant('read',['a','b'],enabledModelCatalog,'MERCURY_3',attachments);
- assert.equal(grant.answerModelId,'inception/mercury-3');
+ const grant=await createAttachmentReadingGrant('read',['a','b'],enabledModelCatalog,'GLM_5_3',attachments);
+ assert.equal(grant.answerModelId,'glm-5.3');
 });

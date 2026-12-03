@@ -362,7 +362,7 @@ pub const PROVIDERS: [ProviderDescriptor; 7] = [
     },
     ProviderDescriptor { id: "RELAYCORE_CLAUDE", display_name: "RelayCore Claude · Kiro正价", endpoint: "https://api.relaycore.cn/v1", default_preset_id: "RELAYCORE_SONNET_5_5" },
     ProviderDescriptor { id: "RELAYCORE_GPT", display_name: "RelayCore GPT · Pro3", endpoint: "https://api.relaycore.cn/v1", default_preset_id: "RELAYCORE_GPT_6_2_SOL" },
-    ProviderDescriptor { id: "RELAYCORE_GEMINI", display_name: "RelayCore Gemini", endpoint: "https://api.relaycore.cn/v1", default_preset_id: "RELAYCORE_GEMINI_3_8_FLASH" },
+    ProviderDescriptor { id: "RELAYCORE_GEMINI", display_name: "RelayCore Gemini", endpoint: "https://api.relaycore.cn/v1", default_preset_id: "RELAYCORE_GEMINI_4_HYDROGEN" },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,7 +389,7 @@ impl Serialize for PresetDescriptor {
     }
 }
 
-pub const PRESETS: [PresetDescriptor; 35] = [
+pub const PRESETS: [PresetDescriptor; 40] = [
     PresetDescriptor {
         id: "CLAUDE_OPUS_5_5",
         provider_id: "OPENROUTER",
@@ -457,12 +457,17 @@ pub const PRESETS: [PresetDescriptor; 35] = [
     PresetDescriptor {
         id: "MERCURY_3", provider_id: "OPENROUTER", model_id: "inception/mercury-3",
         display_name: "Mercury 3", description: "适合快速文字问答、代码与联网检索。",
-        family: "Inception · OpenRouter", chat_selectable: true,
+        family: "Inception · OpenRouter", chat_selectable: false,
+    },
+    PresetDescriptor {
+        id: "GEMINI_4_NEON", provider_id: "OPENROUTER", model_id: "google/gemini-4-neon",
+        display_name: "Gemini 4 Neon", description: "高阶通用推理、复杂分析与深度对话。",
+        family: "Google", chat_selectable: true,
     },
     PresetDescriptor {
         id: "GEMINI_4_ARGON", provider_id: "OPENROUTER", model_id: "google/gemini-4-argon",
-        display_name: "Gemini 4 Argon", description: "适合深度推理、复杂分析与代码任务。",
-        family: "Google", chat_selectable: true,
+        display_name: "Gemini 4 Argon", description: "用于独立音视频识读。",
+        family: "Google", chat_selectable: false,
     },
     PresetDescriptor {
         id: "MUSE_WONDER", provider_id: "OPENROUTER", model_id: "meta/muse-wonder",
@@ -624,31 +629,52 @@ pub const PRESETS: [PresetDescriptor; 35] = [
         chat_selectable: true,
     },
     PresetDescriptor {
+        id: "QWEN_4_MAX",
+        provider_id: "QWEN",
+        model_id: "qwen4-max",
+        display_name: "Qwen4 Max",
+        description: "适合深度分析与复杂任务。",
+        family: "Qwen · 官方直连",
+        chat_selectable: true,
+    },
+    PresetDescriptor {
         id: "QWEN_3_8_MAX",
         provider_id: "QWEN",
         model_id: "qwen3.8-max",
         display_name: "Qwen3.8-Max",
         description: "适合深度分析与复杂任务。",
         family: "Qwen · 官方直连",
-        chat_selectable: true,
+        chat_selectable: false,
     },
     PresetDescriptor { id: "RELAYCORE_OPUS_5_5", provider_id: "RELAYCORE_CLAUDE", model_id: "claude-opus-5.5", display_name: "Opus 5.5 · Kiro正价", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
     PresetDescriptor { id: "RELAYCORE_SONNET_5_5", provider_id: "RELAYCORE_CLAUDE", model_id: "claude-sonnet-5-5", display_name: "Sonnet 5.5 · Kiro正价", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
     PresetDescriptor { id: "RELAYCORE_GPT_6_2_SOL", provider_id: "RELAYCORE_GPT", model_id: "gpt-6.2-sol", display_name: "GPT-6.2 Sol · Pro3", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
     PresetDescriptor { id: "RELAYCORE_GPT_6_1_SOL", provider_id: "RELAYCORE_GPT", model_id: "gpt-6.1-sol", display_name: "GPT-6.1 Sol · Pro3", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: false },
-    PresetDescriptor { id: "RELAYCORE_GPT_6_ASTRA", provider_id: "RELAYCORE_GPT", model_id: "gpt-6-astra", display_name: "GPT-6 Astra · Pro3", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
-    PresetDescriptor { id: "RELAYCORE_GEMINI_3_8_FLASH", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-3.8-flash", display_name: "Gemini 3.8 Flash · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
-    PresetDescriptor { id: "RELAYCORE_GEMINI_3_1_PRO", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-3.1-pro", display_name: "Gemini 3.1 Pro · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
+    PresetDescriptor { id: "RELAYCORE_GPT_6_2_ASTRA", provider_id: "RELAYCORE_GPT", model_id: "gpt-6.2-astra", display_name: "GPT-6.2 Astra · Pro3", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
+    PresetDescriptor { id: "RELAYCORE_GPT_6_ASTRA", provider_id: "RELAYCORE_GPT", model_id: "gpt-6-astra", display_name: "GPT-6 Astra · Pro3", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: false },
+    PresetDescriptor { id: "RELAYCORE_GEMINI_4_HYDROGEN", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-4-hydrogen", display_name: "Gemini 4 Hydrogen · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
+    PresetDescriptor { id: "RELAYCORE_GEMINI_3_8_FLASH", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-3.8-flash", display_name: "Gemini 3.8 Flash · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: false },
+    PresetDescriptor { id: "RELAYCORE_GEMINI_4_CARBON", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-4-carbon", display_name: "Gemini 4 Carbon · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: true },
+    PresetDescriptor { id: "RELAYCORE_GEMINI_3_1_PRO", provider_id: "RELAYCORE_GEMINI", model_id: "gemini-3.1-pro", display_name: "Gemini 3.1 Pro · Gemini", description: "平台列出，返回身份以响应为准。", family: "RelayCore", chat_selectable: false },
 ];
 
 pub const QWEN_FLASH: PresetDescriptor = PresetDescriptor {
+    id: "QWEN_3_8_FLASH",
+    provider_id: "QWEN",
+    model_id: "qwen3.8-flash",
+    display_name: "Qwen3.8 Flash",
+    description: "适合大批量知识整理与快速检索。",
+    family: "Qwen · 官方直连",
+    chat_selectable: true,
+};
+const LEGACY_QWEN_FLASH: PresetDescriptor = PresetDescriptor {
     id: "QWEN_3_6_FLASH",
     provider_id: "QWEN",
     model_id: "qwen3.6-flash",
     display_name: "Qwen3.6 Flash",
     description: "适合大批量知识整理与快速检索。",
     family: "Qwen · 官方直连",
-    chat_selectable: true,
+    chat_selectable: false,
 };
 pub const GLM_OCR: PresetDescriptor = PresetDescriptor {
     id: "GLM_OCR",
@@ -684,7 +710,7 @@ pub const DAILY_DEEPSEEK_PRESET_ID: &str = "DEEPSEEK_V4_FLASH";
 /// item is deliberately the 日常 DeepSeek preset above, so changing that descriptor updates
 /// ordinary chat, titles and history together.
 pub const BACKGROUND_TEXT_REFINEMENT_PRESET_IDS: [&str; 3] =
-    [DAILY_DEEPSEEK_PRESET_ID, "GLM_5_3_FLASH", "QWEN_3_6_FLASH"];
+    [DAILY_DEEPSEEK_PRESET_ID, "GLM_5_3_FLASH", "QWEN_3_8_FLASH"];
 
 pub fn presets_for(provider_id: &str) -> Result<Vec<PresetDescriptor>, String> {
     validate_provider(provider_id)?;
@@ -702,14 +728,14 @@ pub fn presets_for(provider_id: &str) -> Result<Vec<PresetDescriptor>, String> {
 pub fn chat_presets() -> Vec<PresetDescriptor> {
     PRESETS
         .into_iter()
-        .chain(std::iter::once(QWEN_FLASH))
+        .chain([QWEN_FLASH, LEGACY_QWEN_FLASH])
         .collect()
 }
 
 pub fn default_reasoning_effort(model_id: &str) -> Option<&'static str> {
     match model_id {
         "anthropic/claude-opus-5.5" => Some("medium"),
-        "anthropic/claude-sonnet-5.5" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" => Some("high"),
+        "anthropic/claude-sonnet-5.5" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" | "google/gemini-4-neon" => Some("high"),
         _ => None,
     }
 }
@@ -719,7 +745,13 @@ pub fn current_preset_id(value: &str) -> &str {
         "CLAUDE_OPUS_5" => "CLAUDE_OPUS_5_5",
         "CLAUDE_SONNET_5" => "CLAUDE_SONNET_5_5",
         "CLAUDE_HAIKU_4_5" => "CLAUDE_HAIKU_5_5",
+        "inception/mercury-3" => "MERCURY_3",
         "RELAYCORE_GPT_6_1_SOL" | "gpt-6.1-sol" => "RELAYCORE_GPT_6_2_SOL",
+        "RELAYCORE_GPT_6_ASTRA" | "gpt-6-astra" | "gpt-6.2-astra" => "RELAYCORE_GPT_6_2_ASTRA",
+        "RELAYCORE_GEMINI_3_8_FLASH" | "gemini-3.8-flash" | "gemini-4-hydrogen" => "RELAYCORE_GEMINI_4_HYDROGEN",
+        "RELAYCORE_GEMINI_3_1_PRO" | "gemini-3.1-pro" | "gemini-4-carbon" => "RELAYCORE_GEMINI_4_CARBON",
+        "QWEN_3_8_MAX" | "qwen3.8-max" | "qwen4-max" => "QWEN_4_MAX",
+        "QWEN_3_6_FLASH" | "qwen3.6-flash" | "qwen3.8-flash" => "QWEN_3_8_FLASH",
         "GPT_5_6_SOL" | "GPT_6_1_SOL" | "openai/gpt-6.1-sol" => "GPT_6_2_SOL",
         "GPT_5_6_TERRA" => "GPT_6_LUNA",
         "GPT_5_6_LUNA" => "GPT_6_LUNA",
@@ -729,6 +761,7 @@ pub fn current_preset_id(value: &str) -> &str {
         "openai/gpt-5.6-sol" | "gpt-5.6-sol" => "GPT_6_2_SOL",
         "openai/gpt-5.6-terra" | "gpt-5.6-terra" => "GPT_6_LUNA",
         "openai/gpt-5.6-luna" | "gpt-5.6-luna" => "GPT_6_LUNA",
+        "GEMINI_4_ARGON" | "google/gemini-4-argon" => "GEMINI_4_NEON",
         "GEMINI_3_7_FLASH" | "GEMINI_3_8_FLASH" | "google/gemini-3.7-flash" | "google/gemini-3.8-flash" => "GEMINI_4_HYDROGEN",
         _ => value,
     }
@@ -770,6 +803,7 @@ fn october_catalog_migrates_old_selections_and_excludes_them_from_new_choices() 
         ("CLAUDE_SONNET_5", "CLAUDE_SONNET_5_5", "anthropic/claude-sonnet-5.5"),
         ("CLAUDE_HAIKU_4_5", "CLAUDE_HAIKU_5_5", "anthropic/claude-haiku-5.5"),
         ("GPT_5_6_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
+        ("GEMINI_4_ARGON", "GEMINI_4_NEON", "google/gemini-4-neon"),
         ("GPT_6_1_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
         ("GPT_5_6_TERRA", "GPT_6_LUNA", "openai/gpt-6-luna"),
         ("GPT_5_6_LUNA", "GPT_6_LUNA", "openai/gpt-6-luna"),
@@ -787,6 +821,15 @@ fn october_catalog_migrates_old_selections_and_excludes_them_from_new_choices() 
 
 pub fn validate_configuration(provider_id: &str, preset_id: &str) -> Result<(), String> {
     preset(provider_id, preset_id).map(|_| ())
+}
+
+// A previously selected, withdrawn model remains readable in settings. Only the active
+// preset path can save a new choice, test a connection, or authorize an ordinary send.
+pub fn validate_stored_configuration(provider_id: &str, preset_id: &str) -> Result<(), String> {
+    if provider_id == "OPENROUTER" && matches!(preset_id, "MERCURY_3" | "inception/mercury-3") {
+        return Ok(());
+    }
+    validate_configuration(provider_id, preset_id)
 }
 
 pub fn validate_secret(secret: &[u8]) -> Result<(), String> {
@@ -872,7 +915,7 @@ mod tests {
 
     #[test]
     fn relay_catalogue_matches_observed_exact_models_and_keeps_separate_credentials() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../protocol/fixtures/relaycore-models-20261118.json")).unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../protocol/fixtures/relaycore-models-20261121.json")).unwrap();
         let models = fixture["models"].as_array().unwrap();
         assert_eq!(models.len(), 6);
         for model in models {
@@ -886,6 +929,24 @@ mod tests {
         }
         assert!(!chat_presets().iter().any(|item| item.chat_selectable && matches!(item.id, "CLAUDE_FABLE_5" | "KIMI_K3" | "CLAUDE_FABLE_5_1" | "GPT_6_ASTRA")));
         assert!(chat_presets().iter().any(|item| item.id == "RELAYCORE_GPT_6_ASTRA"));
+    }
+
+    #[test]
+    fn refreshed_choices_keep_legacy_deployments_and_reject_mercury_for_new_calls() {
+        for (provider, old, legacy, new) in [
+            ("RELAYCORE_GPT", "RELAYCORE_GPT_6_ASTRA", "gpt-6-astra", "gpt-6.2-astra"),
+            ("RELAYCORE_GEMINI", "RELAYCORE_GEMINI_3_8_FLASH", "gemini-3.8-flash", "gemini-4-hydrogen"),
+            ("RELAYCORE_GEMINI", "RELAYCORE_GEMINI_3_1_PRO", "gemini-3.1-pro", "gemini-4-carbon"),
+            ("QWEN", "QWEN_3_8_MAX", "qwen3.8-max", "qwen4-max"),
+            ("QWEN", "QWEN_3_6_FLASH", "qwen3.6-flash", "qwen3.8-flash"),
+        ] {
+            assert_eq!(preset(provider, old).unwrap().model_id, new);
+            assert_eq!(preset(provider, legacy).unwrap().model_id, new);
+            assert!(chat_presets().iter().any(|p| p.id == old && p.model_id == legacy && !p.chat_selectable));
+        }
+        assert!(validate_stored_configuration("OPENROUTER", "MERCURY_3").is_ok());
+        assert!(validate_configuration("OPENROUTER", "MERCURY_3").is_err());
+        assert!(connection_test_preset("OPENROUTER", "MERCURY_3").is_err());
     }
 
     #[test]

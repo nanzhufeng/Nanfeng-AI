@@ -2,6 +2,7 @@ package com.nanzhufeng.ai.ai
 
 import com.nanzhufeng.ai.domain.LoadModelServiceConfigurationUseCase
 import com.nanzhufeng.ai.domain.ModelPresetId
+import com.nanzhufeng.ai.domain.ModelPresetUsage
 import com.nanzhufeng.ai.domain.ModelResolver
 import com.nanzhufeng.ai.domain.NanfengModelServiceCatalog
 import com.nanzhufeng.ai.domain.ProviderCredentialStore
@@ -49,6 +50,10 @@ class ScheduledMonitorExecutor(
             )
             tasks.finishRun(updated, running.copy(completedAt = completedAt, status = ScheduledMonitorRunStatus.FAILED, safeErrorCode = code))
             return Result.Failed(updated, code)
+        }
+
+        if (NanfengModelServiceCatalog.preset(task.modelPresetId).usage != ModelPresetUsage.CHAT) {
+            return fail("MODEL_UNAVAILABLE")
         }
 
         val resolved = modelResolver.resolve(task.modelPresetId) as? ResolvedModelResult.Resolved ?: return fail("MODEL_UNAVAILABLE")

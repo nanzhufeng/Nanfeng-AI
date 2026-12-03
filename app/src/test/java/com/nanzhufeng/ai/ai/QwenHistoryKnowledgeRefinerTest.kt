@@ -65,7 +65,7 @@ class QwenHistoryKnowledgeRefinerTest {
             listOf(
                 ProviderId.DEEPSEEK to ModelPresetId.DEEPSEEK_V4_FLASH,
                 ProviderId.ZHIPU to ModelPresetId.GLM_5_3_FLASH,
-                ProviderId.QWEN to ModelPresetId.QWEN_3_6_FLASH,
+                ProviderId.QWEN to ModelPresetId.QWEN_3_8_FLASH,
             ),
             TitleAndHistoryRefinementRouting.candidates.map { it.providerId to it.preset },
         )
@@ -98,7 +98,7 @@ class QwenHistoryKnowledgeRefinerTest {
 
         val draft = (result as HistoryKnowledgeCurationResult.Draft).value
         assertEquals(ProviderId.QWEN, draft.providerId)
-        assertEquals(listOf("deepseek-flash", "glm-5.3-flash", "qwen3.6-flash"), transport.modelIds())
+        assertEquals(listOf("deepseek-flash", "glm-5.3-flash", "qwen3.8-flash"), transport.modelIds())
         assertEquals(listOf(ProviderId.DEEPSEEK, ProviderId.ZHIPU, ProviderId.QWEN), audit.values.map { it.providerId })
         assertEquals(listOf("low", "low", "low"), audit.values.map { it.reasoningLevel })
     }
@@ -157,7 +157,7 @@ class QwenHistoryKnowledgeRefinerTest {
         val result = parseHistoryKnowledgeCuration(
             """{"eligible":false,"title":"","body":"","tags":[],"confidence":0}""",
             ProviderId.QWEN,
-            "qwen3.6-flash",
+            "qwen3.8-flash",
         )
         assertTrue(result.toString(), result is HistoryKnowledgeCurationResult.NotEligible)
     }
@@ -191,7 +191,7 @@ class QwenHistoryKnowledgeRefinerTest {
         modelId = when (preset) {
             ModelPresetId.DEEPSEEK_V4_FLASH -> "deepseek-flash"
             ModelPresetId.GLM_5_3_FLASH -> "glm-5.3-flash"
-            ModelPresetId.QWEN_3_6_FLASH -> "qwen3.6-flash"
+            ModelPresetId.QWEN_3_8_FLASH -> "qwen3.8-flash"
             else -> error("Unexpected history preset $preset")
         },
         displayName = NanfengModelServiceCatalog.preset(preset).displayName,

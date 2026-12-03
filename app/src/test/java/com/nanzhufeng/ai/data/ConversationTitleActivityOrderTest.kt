@@ -23,6 +23,32 @@ class ConversationTitleActivityOrderTest {
         val tree=ConversationTreeService(clock(day))
         return tree.append(tree.append(tree.create(title),AppendMessageRequest(MessageRole.USER,listOf(ContentBlock.Text("公开问题")))),AppendMessageRequest(MessageRole.ASSISTANT,listOf(ContentBlock.Text("公开回答"))))
     }
+    @Test fun `confirming a title after another local action keeps both changes`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, NanfengAiDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+                val repository = RoomConversationRepository(db)
+            val shown = repository.save(opening(10, "原标题"))
+            val manage = ManageConversationUseCase(ConversationManagementDomain(clock(12)), repository)
+            val favorited = manage.execute(ConversationManagementIntent(ConversationManagementIntentId.new(),
+                shown.conversation.id, ConversationManagementAction.FAVORITE, shown.conversation.revision))
+                as ConversationManagementResult.Applied
+            assertTrue(favorited.snapshot.conversation.revision > shown.conversation.revision)
+            val result = manage.rename(shown.conversation, "原标题 Opus 5.5")
+            assertTrue(result is ConversationManagementResult.Applied)
+            val saved = repository.findById(shown.conversation.id)!!
+            assertEquals("确认后应回读新标题：$result", "原标题 Opus 5.5", saved.conversation.title)
+            assertEquals(favorited.snapshot.conversation.favoritedAt, saved.conversation.favoritedAt)
+            assertEquals(shown.nodes, saved.nodes)
+            assertEquals(favorited.snapshot.conversation.updatedAt, saved.conversation.updatedAt)
+            assertTrue(manage.rename(shown.conversation, "并发旧表单") is ConversationManagementResult.Rejected)
+            assertEquals("原标题 Opus 5.5", repository.findById(shown.conversation.id)!!.conversation.title)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun `manual and automatic title changes keep order on reopen and sync while messages still promote`() {
         for (automatic in listOf(false,true)) {
             val context=ApplicationProvider.getApplicationContext<Context>()
