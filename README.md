@@ -5,15 +5,15 @@
 
 ## Windows
 
-[下载 Windows x64 1.0.44 安装包](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.1/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。已完成本机安装和既有数据文件校验。模型服务在软件内配置。
+[下载 Windows x64 1.0.44 更新 2](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.2/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。此版改进大历史会话响应、聊天排版及 ChatGPT ZIP 导入。
 
-[Windows 1.0.44 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.1)
+[Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44-windows.2) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.2)
 
-以下是在 Windows 隔离构建中截取的实际界面（1440 × 900），使用合成数据。
+以下两张图来自当前源码的隔离 Windows 实窗，使用合成会话，视口为 1440 × 900。
 
-| 聊天主页 | RelayCore 模型选择 |
+| 浅色聊天正文 | 深色图表与数据表 |
 | --- | --- |
-| ![Windows 聊天主页](docs/release-previews/v1.0.44-windows.1/windows-home.jpg) | ![Windows RelayCore 模型](docs/release-previews/v1.0.44-windows.1/windows-models.jpg) |
+| ![Windows 浅色聊天正文](docs/release-previews/v1.0.44-windows.2/windows-reading-light.jpg) | ![Windows 深色图表与数据表](docs/release-previews/v1.0.44-windows.2/windows-reading-dark.jpg) |
 
 ## 下载
 
