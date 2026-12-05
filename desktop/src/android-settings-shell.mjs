@@ -109,7 +109,7 @@ function header(page, personalizationDirty, capabilities, context) {
   }
   const nested = ['model-configuration', 'conversation-cost', 'context-selections', 'diagnostics', 'favorites', 'archived', 'recycle', 'memory-overview', 'json-import-results', 'zip-import-results'].includes(page);
   const personalizationAvailable = Boolean(capabilities?.ordinaryChatPersonalization);
-  return `<header class="android-settings-header">${nested ? `<button data-action="settings-back" aria-label="返回上一级">${icon(icons.chevronLeft, '返回')}</button>` : '<span></span>'}<h1>${escapeHtml(pageTitles[page] || '设置')}</h1>${page === 'personalization' ? `<button class="android-settings-save" data-action="save-personalization" ${personalizationDirty && personalizationAvailable ? '' : 'disabled'} aria-label="保存个性化设置">${icon(icons.check, '保存')}</button>` : '<span></span>'}</header>`;
+  return `<header class="android-settings-header">${nested ? `<button data-action="settings-back" aria-label="返回上一级">${icon(icons.chevronLeft, '返回')}</button>` : '<span></span>'}<h1>${escapeHtml(pageTitles[page] || '设置')}</h1>${page === 'personalization' ? `<button class="android-settings-save settings-save-action" data-action="save-personalization" ${personalizationDirty && personalizationAvailable ? '' : 'disabled'} aria-label="保存个性化设置">${icon(icons.check, '保存')}</button>` : '<span></span>'}</header>`;
 }
 
 function home({ appearance, page, capabilities, runtimeInfo }) {
@@ -174,7 +174,11 @@ function remindersPage(context) {
     : backgroundRuntime.desiredEnabled
       ? backgroundRuntime.installed
         ? '系统后台任务已注册。'
-        : '系统后台任务未注册；关闭应用后提醒不会按计划执行。请检查系统任务权限。'
+        : backgroundRuntime.safeCode === 'INSTALL_ACCESS_DENIED'
+          ? 'Windows 拒绝注册后台任务。应用完全退出后，提醒无法唤醒。'
+          : backgroundRuntime.safeCode === 'INSTALL_UNSUPPORTED_ACCOUNT'
+            ? 'Windows 内置账户无法以普通权限运行后台提醒。应用完全退出后，提醒无法唤醒。'
+            : '系统后台任务未注册；关闭应用后提醒不会按计划执行。请检查系统任务权限。'
       : '';
   return `<div class="android-settings-page"><section class="android-settings-card android-settings-reminders">
     ${backgroundStatus ? `<p class="android-settings-helper android-settings-background-status${backgroundRemovalFailed || !backgroundRuntime.installed ? ' error' : ''}" role="status">${backgroundStatus}</p>` : ''}
@@ -256,17 +260,17 @@ function modelConfiguration(context) {
     </section>
     <h3 class="model-settings-section-title">线路配置</h3>
     <section class="android-settings-card android-settings-model-provider-row">${brand(selected.providerId)}<div class="model-settings-enabled-copy"><strong>${escapeHtml(groupName)}</strong></div><button type="button" class="android-settings-switch" data-action="toggle-model-service-enabled" role="switch" aria-label="${escapeHtml(groupName)}启用" aria-checked="${Boolean(draft.enabled)}"><span></span></button></section>
-    ${selected.providerId === 'OPENROUTER' ? `<section class="model-catalog-summary" aria-label="模型资料" aria-busy="${Boolean(context.openrouterRegistryRefreshing)}"><div class="model-catalog-summary-row"><div class="model-catalog-summary-copy"><strong>模型资料</strong><span>${registrySummary}</span>${registryDetails ? `<small>${escapeHtml(registryDetails)}</small>` : ''}</div><button type="button" class="model-catalog-refresh" data-action="refresh-openrouter-registry" ${busy || context.openrouterRegistryRefreshing ? 'disabled' : ''}>${context.openrouterRegistryRefreshing ? '更新中…' : '更新资料'}</button></div>${context.openrouterRegistryNotice ? `<p class="model-catalog-feedback" role="status">${escapeHtml(context.openrouterRegistryNotice)}</p>` : ''}${context.openrouterRegistryError ? `<p class="model-catalog-feedback error" role="alert">${escapeHtml(context.openrouterRegistryError)}</p>` : ''}</section>` : ''}
+    ${workspaceUiEnabled(context.runtimeInfo) && selected.providerId === 'OPENROUTER' ? `<section class="model-catalog-summary" aria-label="模型资料" aria-busy="${Boolean(context.openrouterRegistryRefreshing)}"><div class="model-catalog-summary-row"><div class="model-catalog-summary-copy"><strong>模型资料</strong><span>${registrySummary}</span>${registryDetails ? `<small>${escapeHtml(registryDetails)}</small>` : ''}</div><button type="button" class="model-catalog-refresh" data-action="refresh-openrouter-registry" ${busy || context.openrouterRegistryRefreshing ? 'disabled' : ''}>${context.openrouterRegistryRefreshing ? '更新中…' : '更新资料'}</button></div>${context.openrouterRegistryNotice ? `<p class="model-catalog-feedback" role="status">${escapeHtml(context.openrouterRegistryNotice)}</p>` : ''}${context.openrouterRegistryError ? `<p class="model-catalog-feedback error" role="alert">${escapeHtml(context.openrouterRegistryError)}</p>` : ''}</section>` : ''}
     <label class="android-settings-field android-settings-model-key"><span>API Key</span><div><span aria-hidden="true">${icon(icons.key, '')}</span><input id="model-service-api-key" type="${context.modelCredentialVisible ? 'text' : 'password'}" autocomplete="off" spellcheck="false" value="${escapeHtml(keyValue)}" ${busy ? 'disabled' : ''}><button data-action="reveal-model-service-credential" aria-label="${context.modelCredentialVisible ? '隐藏 API Key' : '显示 API Key'}" ${busy || (!selected.credentialStored && !context.modelCredentialDraft) ? 'disabled' : ''}>${icon(context.modelCredentialVisible ? icons.visibilityOff : icons.visibility, context.modelCredentialVisible ? '隐藏 API Key' : '显示 API Key')}</button></div></label>
     <div class="model-settings-actions">
       <button class="android-settings-model-test" data-action="test-model-service-connection" ${busy || unsaved || !selected.credentialStored ? 'disabled' : ''}>${context.modelSettingsTesting ? '<span class="android-settings-spinner" aria-hidden="true"></span>正在测试…' : '测试连接'}</button>
-      <div class="android-settings-model-save"><button data-action="save-model-service-settings" ${busy || !context.modelCredentialEdited || !context.modelCredentialDraft.trim() ? 'disabled' : ''}>${context.modelSettingsSaving ? '<span class="android-settings-spinner" aria-hidden="true"></span>正在保存…' : '保存'}</button></div>
+      <div class="android-settings-model-save"><button class="settings-save-action" data-action="save-model-service-settings" ${busy || !context.modelCredentialEdited || !context.modelCredentialDraft.trim() ? 'disabled' : ''}>${context.modelSettingsSaving ? '<span class="android-settings-spinner" aria-hidden="true"></span>正在保存…' : '保存'}</button></div>
     </div>
     ${unsaved ? '<p class="model-settings-unsaved">API Key 尚未保存，请先保存再测试连接。</p>' : ''}
     ${context.modelSettingsTesting ? '<p class="android-settings-model-feedback">正在检查连接，请稍候。</p>' : ''}
     <p data-model-provider-feedback data-provider-id="${escapeHtml(selected.providerId)}" class="android-settings-model-feedback${context.modelSettingsError ? ' error' : ''}" ${context.modelSettingsError || context.modelSettingsNotice ? '' : 'hidden '}role="${context.modelSettingsError ? 'alert' : 'status'}">${escapeHtml(context.modelSettingsError || context.modelSettingsNotice || '')}</p>${context.modelSettingsNotice === 'API Key 已安全保存在本机。' && !context.modelSettingsError ? '<small>尚未测试连接；请点击“测试连接”确认 API Key 是否可用。</small>' : ''}
     ${selected.credentialStatus === 'Unavailable' ? '<p class="android-settings-model-feedback error">应用私有凭据记录无法读取；请重新保存该服务商 API Key。</p>' : ''}
-    ${selected.credentialStored ? `<div class="android-settings-model-save"><button class="danger" data-action="ask-delete-model-service-credential" ${busy ? 'disabled' : ''}>删除 API Key</button></div>` : ''}
+    ${workspaceUiEnabled(context.runtimeInfo) && selected.credentialStored ? `<div class="android-settings-model-save"><button class="danger" data-action="ask-delete-model-service-credential" ${busy ? 'disabled' : ''}>删除 API Key</button></div>` : ''}
     ${!selected.presets?.some(item => item.id === selected.presetId) ? '<p class="android-settings-model-feedback">已保留旧型号设置；请明确选择当前型号后再发送。</p>' : ''}
   </div>`;
 
@@ -362,6 +366,17 @@ function groupedUsageOutcome(physical) {
   return [...labels, ...codes].join(' · ');
 }
 
+function usageRecordPage(records, list, requested, render) {
+  const pageSize = 60;
+  const pageCount = Math.ceil(records.length / pageSize);
+  const page = Math.min(Math.max(0, pageCount - 1), Number.isSafeInteger(requested) && requested > 0 ? requested : 0);
+  const first = page * pageSize;
+  const last = Math.min(first + pageSize, records.length);
+  const button = (label, index, disabled) => `<button type="button" data-action="select-usage-page" data-list="${list}" data-index="${index}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+  const navigation = pageCount > 1 ? `<nav class="android-settings-ledger-pagination" aria-label="${list === 'automatic' ? '自动任务明细分页' : '当前分类明细分页'}">${button('上一页', page - 1, page === 0)}<span>${first + 1}–${last} / ${records.length}</span>${button('下一页', page + 1, page + 1 === pageCount)}</nav>` : '';
+  return `${navigation}${records.slice(first, last).map(render).join('')}`;
+}
+
 function usageLedgerPage(context) {
   const records = groupRetrievalUsageRecords(context.usageLedger?.records || []);
   if (!records.length) return `<div class="android-settings-page android-settings-ledger-empty">${icon(icons.data, '')}<strong>尚无可用费用记录</strong><p>已返回输入和输出 Token 的调用会显示费用与用量。</p></div>`;
@@ -415,8 +430,8 @@ function usageLedgerPage(context) {
     <section class="android-settings-card android-settings-ledger-grid">${sections.map(([id, label]) => { const items = records.filter(record => category(record) === id); return `<div><strong>${label}</strong><span>次数 <b>${items.flatMap(usageRecordPhysicalFacts).length} 次</b></span><span>费用 <b>${items.length ? escapeHtml(usageAmount(items)) : '金额未知'}</b></span></div>`; }).join('')}</section>
     <p class="android-settings-helper">美元按 ${CNY_REFERENCE_DATE} 参考汇率换算，原币账本保持不变。</p>
     <div class="android-settings-ledger-segments">${sections.map(([id, label]) => `<button data-action="select-usage-section" data-section="${id}" class="${selected === id ? 'selected' : ''}">${label}</button>`).join('')}</div>
-    ${rows.length ? rows.map(record => ledgerRow(record, selected === 'ocr' ? '南枫转写任务' : '已删除的对话')).join('') : `<p class="android-settings-empty">还没有${escapeHtml(sections.find(([id]) => id === selected)?.[1] || '')}费用记录。</p>`}
-    ${automaticRows.length ? `<section class="android-settings-automatic-usage"><h2>其他自动任务</h2><p>提醒草案与定时监控保留为独立调用事实，不混入上方四类明细。</p>${automaticRows.map(record => ledgerRow(record, '计划与提醒', true)).join('')}</section>` : ''}
+    ${rows.length ? usageRecordPage(rows, 'selected', context.usagePages.selected, record => ledgerRow(record, selected === 'ocr' ? '南枫转写任务' : '已删除的对话')) : `<p class="android-settings-empty">还没有${escapeHtml(sections.find(([id]) => id === selected)?.[1] || '')}费用记录。</p>`}
+    ${automaticRows.length ? `<section class="android-settings-automatic-usage"><h2>其他自动任务</h2><p>提醒草案与定时监控保留为独立调用事实，不混入上方四类明细。</p>${usageRecordPage(automaticRows, 'automatic', context.usagePages.automatic, record => ledgerRow(record, '计划与提醒', true))}</section>` : ''}
   </div>`;
 }
 
@@ -435,8 +450,9 @@ function diagnosticsPage(context) {
 
 function simplePage(page, context) {
   const { data, favorites, runtimeInfo, settings, native, p6eAcceptance, p6kTask, chatgptTask, claudeTask, nanfengKnowledgeTask, modelServiceSettings } = context;
-  const active = data?.exchange?.conversations || [];
-  if (['conversations', 'favorites', 'archived', 'recycle'].includes(page)) return renderConversationLifecyclePage({ page, conversations: active, favoriteConversationIds: favorites, domainExchange: data?.exchange });
+  if (['conversations', 'favorites', 'archived', 'recycle'].includes(page)) {
+    return renderConversationLifecyclePage({ page, conversations: data?.exchange?.conversations || [], favoriteConversationIds: favorites, domainExchange: data?.exchange });
+  }
   if (page === 'model') {
     const services = modelServiceSettings?.length ? modelServiceSettings : MODEL_SERVICE_PREVIEW_SETTINGS;
     const readiness = (providerId, label) => {
@@ -506,7 +522,7 @@ function picker(kind, context) {
   return `<div class="android-settings-picker-scrim" data-action="dismiss-settings-picker"><section class="${pickerClass}" role="dialog" aria-modal="true" aria-label="${title}" data-overlay-surface>${options.map(item => `<button data-action="select-settings-picker-option" data-picker="${kind}" data-value="${item.id}" aria-pressed="${item.id === current}">${item.accent ? `<i class="android-settings-color-preview android-settings-color-preview-${escapeHtml(item.id)}" aria-hidden="true"></i>` : ''}<span><strong>${escapeHtml(item.label)}</strong>${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ''}</span>${item.id === current ? icon(icons.check, '已选中') : ''}</button>`).join('')}</section></div>`;
 }
 
-export function renderAndroidSettingsShell({ page = 'personalization', status = '', appearance = {}, settings = {}, personalizationDraft = settings, personalizationDirty = false, picker: pickerKind = null, data, favoriteConversationIds = new Set(), runtimeInfo = {}, connection = {}, native = false, p6eAcceptance = { enabled: false, receipt: null }, p6gCatalog = null, openrouterRegistryStatus = null, openrouterRegistryRefreshing = false, openrouterRegistryNotice = '', openrouterRegistryError = '', p6kTask = null, p6kLink = {}, chatgptTask = null, claudeTask = null, nanfengKnowledgeTask = null, modelServiceSettings = MODEL_SERVICE_PREVIEW_SETTINGS, modelProviderId = 'OPENROUTER', modelServiceDraft = null, modelCredentialDraft = '', modelCredentialVisible = false, modelCredentialEdited = false, modelSettingsSaving = false, modelSettingsTesting = false, modelSettingsNotice = '', modelSettingsError = '', usageLedger = { records: [], inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }, usageSection = 'conversation', contextSelectionRecords = [], diagnosticRecords = [], invocationRecords = [], privacyInventory = { totalBytes: 0, aggregates: [] }, localBackup = {}, localBackupArea = 'CHAT', backupAreaBusy = false, accountSync = {}, accountRecovery = null, capabilities = DESKTOP_SETTINGS_CAPABILITIES, reminders = { drafts: [], plans: [], diagnostics: [] }, reminderNotificationPermission = 'default', reminderNotificationBridge = {}, backgroundRuntime = {}, memorySummaryQuery = '', memorySummaryComposer = '', memorySummaryNotice = '' } = {}) {
+export function renderAndroidSettingsShell({ page = 'personalization', status = '', appearance = {}, settings = {}, personalizationDraft = settings, personalizationDirty = false, picker: pickerKind = null, data, chatSources = [], favoriteConversationIds = new Set(), runtimeInfo = {}, connection = {}, native = false, p6eAcceptance = { enabled: false, receipt: null }, p6gCatalog = null, openrouterRegistryStatus = null, openrouterRegistryRefreshing = false, openrouterRegistryNotice = '', openrouterRegistryError = '', p6kTask = null, p6kLink = {}, chatgptTask = null, claudeTask = null, nanfengKnowledgeTask = null, modelServiceSettings = MODEL_SERVICE_PREVIEW_SETTINGS, modelProviderId = 'OPENROUTER', modelServiceDraft = null, modelCredentialDraft = '', modelCredentialVisible = false, modelCredentialEdited = false, modelSettingsSaving = false, modelSettingsTesting = false, modelSettingsNotice = '', modelSettingsError = '', usageLedger = { records: [], inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }, usageSection = 'conversation', usagePages = {}, contextSelectionRecords = [], diagnosticRecords = [], invocationRecords = [], privacyInventory = { totalBytes: 0, aggregates: [] }, localBackup = {}, localBackupArea = 'CHAT', backupAreaBusy = false, accountSync = {}, accountRecovery = null, capabilities = DESKTOP_SETTINGS_CAPABILITIES, reminders = { drafts: [], plans: [], diagnostics: [] }, reminderNotificationPermission = 'default', reminderNotificationBridge = {}, backgroundRuntime = {}, memorySummaryQuery = '', memorySummaryComposer = '', memorySummaryNotice = '' } = {}) {
   page = chatUiRoute('settings', page, runtimeInfo).settingsPage;
   const normalizedSettings = normalizeProductSettings(settings);
   const editableDraft = { ...normalizedSettings, ...personalizationDraft };
@@ -514,7 +530,7 @@ export function renderAndroidSettingsShell({ page = 'personalization', status = 
   // Invalid edits stay visible until the user corrects or cancels them. Only
   // committed settings use the bounded normalization projection.
   for (const field of ['nickname', 'occupation', 'interests', 'customInstructions']) draft[field] = String(editableDraft[field] ?? '');
-  const context = { appearance: normalizeAppearance(appearance), settings: normalizedSettings, draft, data, favorites: favoriteConversationIds, runtimeInfo, connection, native, p6eAcceptance, p6gCatalog, openrouterRegistryStatus, openrouterRegistryRefreshing, openrouterRegistryNotice, openrouterRegistryError, p6kTask, p6kLink, chatgptTask, claudeTask, nanfengKnowledgeTask, modelServiceSettings, modelProviderId, modelServiceDraft, modelCredentialDraft, modelCredentialVisible, modelCredentialEdited, modelSettingsSaving, modelSettingsTesting, modelSettingsNotice, modelSettingsError, usageLedger, usageSection, contextSelectionRecords, diagnosticRecords, invocationRecords, privacyInventory, localBackup, localBackupArea, backupAreaBusy, accountSync, accountRecovery, capabilities, reminders, reminderNotificationPermission, reminderNotificationBridge, backgroundRuntime, memorySummaryQuery, memorySummaryComposer, memorySummaryNotice };
+  const context = { appearance: normalizeAppearance(appearance), settings: normalizedSettings, draft, data, chatSources, favorites: favoriteConversationIds, runtimeInfo, connection, native, p6eAcceptance, p6gCatalog, openrouterRegistryStatus, openrouterRegistryRefreshing, openrouterRegistryNotice, openrouterRegistryError, p6kTask, p6kLink, chatgptTask, claudeTask, nanfengKnowledgeTask, modelServiceSettings, modelProviderId, modelServiceDraft, modelCredentialDraft, modelCredentialVisible, modelCredentialEdited, modelSettingsSaving, modelSettingsTesting, modelSettingsNotice, modelSettingsError, usageLedger, usageSection, usagePages, contextSelectionRecords, diagnosticRecords, invocationRecords, privacyInventory, localBackup, localBackupArea, backupAreaBusy, accountSync, accountRecovery, capabilities, reminders, reminderNotificationPermission, reminderNotificationBridge, backgroundRuntime, memorySummaryQuery, memorySummaryComposer, memorySummaryNotice };
   context.page = page;
   const content = page === 'personalization' ? personalization(context) : page === 'reminders' ? remindersPage(context) : simplePage(page, context);
   return `<main class="chat-main android-settings-main"><div class="android-settings-layout"><aside class="android-settings-primary" aria-label="设置一级菜单"><div class="android-settings-primary-header"><button data-action="show-chat" aria-label="返回应用">${icon(icons.chevronLeft, '返回应用')}</button><h1>设置</h1><span></span></div><div class="android-settings-primary-scroll" data-settings-scroll-key="settings-primary">${home(context)}</div></aside><section class="android-settings-secondary" aria-label="设置二级页面">${header(page, personalizationDirty, capabilities, context)}<div class="android-settings-scroll" data-settings-scroll-key="settings-page-${escapeHtml(page)}">${content}${status ? `<p class="android-settings-status" role="status">${escapeHtml(status)}</p>` : ''}</div></section></div>${picker(pickerKind, context)}</main>`;

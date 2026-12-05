@@ -6,7 +6,7 @@ import * as recovery from '../src/composer-draft-recovery.mjs';
 
 const source = await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8');
 const begin = source.indexOf('  state.p6gCatalog = p6gCatalog;', source.indexOf('async function refresh('));
-const end = source.indexOf('  state.history = history;', begin);
+const end = source.indexOf('  state.p6eAcceptance = p6eAcceptance;', begin);
 assert.ok(begin > 0 && end > begin);
 const projection = source.slice(begin, end);
 function refresh(current, incoming, selected = 'chat-a') {

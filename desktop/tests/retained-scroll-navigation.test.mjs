@@ -83,7 +83,7 @@ test('an in-place gallery selection keeps the next shell interaction on the conn
   const conversation = { id: 'conversation', revision: 1, updatedAt: 'fixed' };
   let click;
   const target = { dataset: { messageId: 'answer', attachmentId: 'second' } };
-  const context = vm.createContext({ Map, state: { pane: 'chat', p6eAcceptance: { enabled: false }, assistantImageSelections: new Map() },
+  const context = vm.createContext({ Map, state: { pane: 'chat', p6eAcceptance: { enabled: false }, assistantImageSelections: new Map(), usageLedger: { records: [] } },
     renderedTranscriptRetention: null,
     app: { addEventListener(type, callback) { click = callback; } },
     resolveConversation: () => conversation,

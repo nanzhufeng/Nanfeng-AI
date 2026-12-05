@@ -1,6 +1,7 @@
+import { readAssistantRichBlock, renderAssistantRichNode, replaceAssistantRichInline, startsAssistantRichBlock } from './assistant-rich-text.mjs';
 import { isCautionHeading } from './reply-text-emphasis.mjs';
 import { renderCodeSyntax } from './code-syntax.mjs';
-import { markdownLinkAt, replaceMarkdownLinks } from './markdown-link.mjs';
+import { markdownLinkAt, replaceMarkdownLinks, replacePlainWebLinks } from './markdown-link.mjs';
 import { icon, icons } from './icon-source.mjs';
 import { sourceDisplayTitle, sourceWebsiteColor, sourceWebsiteName } from './source-link-presentation.mjs';
 
@@ -14,10 +15,55 @@ const markerLabels = {
   finance: '行情信息', weather: '天气信息', sports: '体育信息',
 };
 
-function importedMarkerHtml(kind, payload) {
+function citationControl(ids, label, className, rich) {
+  if (!ids.length) return null;
+  if (rich.replySources) {
+    if (rich.recoverable) for (const id of ids) rich.replySources.references.add(id);
+    return '';
+  }
+  if (!rich.recoverable) return null;
+  const references = [...new Set(ids)].slice(0, 16);
+  return '<button type="button" class="' + className + ' chat-imported-source-button" data-action="resolve-imported-citation" data-references="'
+    + escapeHtml(JSON.stringify(references)) + '" title="查看引用来源">' + escapeHtml(label) + '</button>';
+}
+
+function importedMarkerHtml(kind, payload, rich) {
   const normalized = String(kind || '').toLowerCase();
+  if (rich.replySources && (normalized === 'url' || normalized === 'navlist')) {
+    // Historical exports encode a label, then an address or a reference list.
+    // Keep the explicitly saved address intact, including query and fragment.
+    const fields = String(payload).split('\uE202');
+    const target = fields.at(-1).trim();
+    if (normalized === 'url' && /^https?:\/\/[^\s]+$/i.test(target)) {
+      const href = safeHref(target);
+      const url = href && new URL(href);
+      if (url?.hostname && !url.username && !url.password) {
+        rich.replySources.links.push({ href, label: fields.length > 1 ? fields[0].trim() : '' });
+      }
+    } else if (rich.recoverable) {
+      // Some exports append a title after a provider-specific separator.
+      for (const reference of target.match(/(?<![\w-])turn\d[\w-]*\d(?![\w-])/g) || []) {
+        if (reference.length <= 127) {
+          rich.replySources.references.add(reference);
+        }
+      }
+    }
+    return '';
+  }
   const label = markerLabels[normalized] || '相关内容';
-  const references = String(payload || '').match(/turn\d+[A-Za-z_-]*\d+/g) || [];
+  let references = String(payload || '').match(/turn\d+[A-Za-z_-]*\d+/g) || [];
+  if (normalized === 'genui') {
+    try {
+      const citation = JSON.parse(payload)?.citation;
+      const links = citation ? [citation.ref, ...(Array.isArray(citation.refs) ? citation.refs : [])] : [];
+      references = links.filter(ref => typeof ref === 'string' && /^turn\d[\w-]*\d$/.test(ref));
+      const control = citationControl(references, '来源', 'chat-imported-marker', rich);
+      if (control !== null) return control;
+    } catch { /* Non-citation widgets remain inert. */ }
+  } else if (normalized === 'cite') {
+    const control = citationControl(references, '来源', 'chat-imported-marker', rich);
+    if (control !== null) return control;
+  }
   const suffix = normalized === 'cite' || normalized === 'filecite'
     ? (references.length > 1 ? ` +${Math.min(references.length - 1, 8)}` : '')
     : '';
@@ -57,15 +103,15 @@ function safeHref(value) {
   }
 }
 
-function sourceWebsiteGlyphHtml(source) {
-  return `<span class="chat-source-site-glyph" style="--chat-source-site-color:${sourceWebsiteColor(source.href)}" aria-hidden="true">${icon(icons.globe, '')}</span>`;
+function sourceWebsiteGlyphHtml(source, neutral = false) {
+  return `<span class="chat-source-site-glyph" style="--chat-source-site-color:${(neutral ? '#64748B' : sourceWebsiteColor(source.href))}" aria-hidden="true">${icon(icons.globe, '')}</span>`;
 }
 
 // Android does not put source titles into the assistant prose.  It keeps one
 // compact entry surface per rich-text run, then shows the full source list only
 // after the user asks for it.  Preserve that interaction here instead of
 // treating imported citations as orange inline links.
-function sourceShortcutHtml(sources) {
+function sourceShortcutHtml(sources, footerRefs = null) {
   const unique = [];
   const seen = new Set();
   for (const source of sources) {
@@ -73,14 +119,28 @@ function sourceShortcutHtml(sources) {
     seen.add(source.href);
     unique.push({ href: source.href, label: String(source.label || '').trim().slice(0, 300) });
   }
-  if (!unique.length) return '';
-  const label = unique.length === 1 ? sourceDisplayTitle(unique[0]) : '来源';
+  if (!unique.length && !footerRefs?.length) return '';
+  const label = !footerRefs && unique.length === 1 ? sourceDisplayTitle(unique[0]) : '来源';
   const payload = escapeHtml(JSON.stringify(unique));
-  const glyphs = unique.slice(0, 3).map(sourceWebsiteGlyphHtml).join('');
+  const icons = unique.slice(0, 3);
+  if (footerRefs) while (icons.length < 3 && icons.length < unique.length + footerRefs.length) icons.push({ href: '' });
+  const glyphs = icons.map(source => sourceWebsiteGlyphHtml(source, Boolean(footerRefs))).join('');
+  if (footerRefs) {
+    const action = footerRefs.length ? 'resolve-imported-citation' : 'open-source-links';
+    const refsAttribute = footerRefs.length ? ' data-references="' + escapeHtml(JSON.stringify(footerRefs)) + '"' : '';
+    return '<button type="button" class="chat-source-shortcut chat-reply-source-trigger" data-action="' + action
+      + '" data-sources="' + payload + '"' + refsAttribute + ' aria-label="查看来源网站"><span class="chat-source-site-glyphs" aria-hidden="true">'
+      + glyphs + '</span><span>来源</span></button>';
+  }
   return `<button type="button" class="chat-source-shortcut" data-action="open-source-links" data-sources="${payload}" aria-label="查看${unique.length}个来源网站"><span class="chat-source-site-glyphs" aria-hidden="true">${glyphs}</span><span>${escapeHtml(label)}</span></button>`;
 }
 
-const sourceHeadingLine = value => /^\s*(?:来源(?:网站)?|sources?)\s*[:：]?\s*$/iu.test(String(value || ''));
+export function renderReplySourcesFooter(sources) {
+  const button = sourceShortcutHtml(sources.links, [...sources.references].slice(0, 64));
+  return button ? '<div class="chat-reply-sources">' + button + '</div>' : '';
+}
+
+const sourceHeadingLine = value => /^\s*(?:来源(?:网站)?|参考(?:资料|链接)?|sources?)\s*[:：]?\s*$/iu.test(String(value || ''));
 
 function sourceListLink(value) {
   const item = String(value || '').trim().replace(/^(?:[-+*]|\d+[.)])\s+/, '');
@@ -90,8 +150,11 @@ function sourceListLink(value) {
     const label = markdown.label.replace(/\\([\\\[\]<>`*_~])/g, '$1');
     return href ? { href, label } : null;
   }
-  const href = safeHref(item);
-  return href ? { href, label: sourceWebsiteName(href) } : null;
+  let href = null;
+  let count = 0;
+  const remainder = replacePlainWebLinks(item, value => { href = value; count += 1; return ''; });
+  if (count === 1 && /^[。.!！？?，,；;]*$/.test(remainder.trim())) return { href, label: sourceWebsiteName(href) };
+  return null;
 }
 
 function highlightHtml(html, query) {
@@ -238,30 +301,63 @@ function protectInlineCode(value) {
   return { source, tokenPrefix, tokens, codeText, codeRaw };
 }
 
-function renderInlineMarkdown(value, query = '', inert = false, emphasis = null, protection = null) {
+function renderMarkdownCode(codeText, language, query, inert) {
+  const dataLanguage = language ? ` data-language="${escapeHtml(language)}"` : '';
+  const codeHtml = query ? highlightHtml(escapeHtml(codeText), query) : renderCodeSyntax(codeText, language, escapeHtml);
+  return `<div class="chat-markdown-copyable chat-markdown-code-copyable"><div class="chat-code-header"><span class="chat-code-language">${escapeHtml(language || 'text')}</span>${inert ? '' : markdownBlockCopyButton('代码块', codeText, true)}</div><pre class="chat-markdown-code"${dataLanguage}><code>${codeHtml}</code></pre></div>`;
+}
+
+function richNodeHtml(node, raw, query, inert, rich, inlineContext = false, rawCode = value => value) {
+  return renderAssistantRichNode(node, {
+    escape: escapeHtml,
+    plain: value => highlightHtml(escapeHtml(value), query),
+    inline: value => renderInlineMarkdown(rawCode(value), query, inert, null, null, rich),
+    markdown: value => renderMarkdownBlocks(value, { query, inert, assistantRichText: rich.references, recoverImportedCitations: rich.recoverable, replySources: rich.replySources }, 0),
+    code: (value, language) => renderMarkdownCode(value, language, query, inert),
+    citeControl: (ids, label) => citationControl(ids, label, 'chat-rich-cite', rich),
+    collectSource: rich.replySources ? (href, label) => rich.replySources.links.push({ href, label }) : null,
+    safeHref, references: rich.references, inert,
+  }, raw, inlineContext);
+}
+
+function renderInlineMarkdown(value, query = '', inert = false, emphasis = null, protection = null, rich = {}) {
   const prepared = protection || protectInlineCode(value);
   let source = protection ? String(value ?? '') : prepared.source;
   const { tokenPrefix, codeText, codeRaw } = prepared;
   const tokenPattern = () => new RegExp(`${tokenPrefix}(\\d+)X`, 'g');
   const tokens = [], sources = [], base = prepared.tokens.length;
+  const sourceTokens = new Map();
+  const plainSourceTokens = new Set();
   const lookupToken = index => index < base ? prepared.tokens[index] : tokens[index - base];
   const token = html => {
     const key = `${tokenPrefix}${base + tokens.length}X`;
     tokens.push(html);
     return key;
   };
+  const sourceToken = (href, label, plain = false) => {
+    const key = token('');
+    sourceTokens.set(key, { href, label });
+    if (plain) plainSourceTokens.add(key);
+    return key;
+  };
   const plainLabel = label => String(label).replace(tokenPattern(), key => codeText.get(key) ?? key);
   const rawCode = value => String(value).replace(tokenPattern(), key => codeRaw.get(key) ?? key);
-  source = source.replace(CHATGPT_PRIVATE_MARKER, (whole, kind, payload) => payload.includes(tokenPrefix) ? whole : token(importedMarkerHtml(kind, payload)));
-  source = source.replace(CHATGPT_LEGACY_MARKER, (whole, kind, payload) => payload.includes(tokenPrefix) ? whole : token(importedMarkerHtml(kind, payload)));
+  source = source.replace(CHATGPT_PRIVATE_MARKER, (whole, kind, payload) => payload.includes(tokenPrefix) ? whole : token(importedMarkerHtml(kind, payload, rich)));
+  source = source.replace(CHATGPT_LEGACY_MARKER, (whole, kind, payload) => payload.includes(tokenPrefix) ? whole : token(importedMarkerHtml(kind, payload, rich)));
   source = source.replace(/\\\(([^\n]*?)\\\)/g, (whole, math) => math.includes(tokenPrefix) ? whole : token(renderMathExpression(math)));
   source = source.replace(/(^|[^\\])\$([^$\n]+?)\$/g, (whole, prefix, math) => math.includes(tokenPrefix) ? whole : `${prefix}${token(renderMathExpression(math))}`);
+  if (rich.references) source = replaceAssistantRichInline(source, (node, raw, inlineContext) => richNodeHtml(node, raw, '', inert, rich, inlineContext, rawCode), token);
   // Literal HTML remains text, including authored underscores inside tags.
-  source = source.replace(/<([A-Za-z][\w-]*)\b[^>\n]*>[^\n]*?<\/\1\s*>|<\/?[A-Za-z][^>\n]*>/g, value => token(escapeHtml(rawCode(value)).replace(/\n/g, '<br>')));
+  source = source.replace(/<https?:\/\/[^\s<>]+>|<([A-Za-z][\w-]*)\b[^>\n]*>[^\n]*?<\/\1\s*>|<\/?[A-Za-z][^>\n]*>/gi, value =>
+    !inert && /^<https?:\/\/[^\s<>]+>$/i.test(value) ? value : token(escapeHtml(rawCode(value)).replace(/\n/g, '<br>')));
   source = source.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, rawUrl) => {
     const href = safeHref(rawCode(rawUrl));
     const text = escapeHtml(plainLabel(label || '图片'));
     if (inert) return token(`<span>${text}</span>`);
+    if (href && rich.replySources) {
+      rich.replySources.links.push({ href, label: plainLabel(label || '图片') });
+      return token(`<span>${text}</span>`);
+    }
     return token(href ? `<a class="chat-markdown-link" href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${icon(icons.globe, '链接')}<span>${text}</span></a>` : `<span>${text}</span>`);
   });
   source = replaceMarkdownLinks(source, ({ label, href: rawUrl }) => {
@@ -269,12 +365,24 @@ function renderInlineMarkdown(value, query = '', inert = false, emphasis = null,
     const readableLabel = plainLabel(label);
     const text = escapeHtml(readableLabel);
     if (inert) return token(`<span>${text}</span>`);
-    if (href) {
-      sources.push({ href, label: readableLabel });
-      return token('');
-    }
+    if (href) return sourceToken(href, readableLabel);
     return token(`<span>${text}</span>`);
   });
+  if (!inert) source = replacePlainWebLinks(source, (href, address) =>
+    address.includes(tokenPrefix) ? null : sourceToken(href, sourceWebsiteName(href), true));
+  let terminalPunctuation = '';
+  if (plainSourceTokens.size) {
+    const key = tokenPrefix + '\\d+X';
+    // Once consecutive sources share one button, their internal list separators
+    // no longer have visible items to separate.
+    source = source.replace(new RegExp('(' + key + ')\\s*[、，；,;]\\s*(?=(' + key + '))', 'g'),
+      (whole, left, right) => sourceTokens.has(left) && sourceTokens.has(right) ? left : whole);
+    const ending = new RegExp('(' + key + ')\\s*([。.!！？?，,；;]+)\\s*$').exec(source);
+    if (ending && sourceTokens.has(ending[1])) {
+      terminalPunctuation = ending[2];
+      source = source.slice(0, ending.index) + ending[1];
+    }
+  }
   // Only unwrap a token whose link was moved to the source control. Literal
   // empty parentheses and parenthesized code/math remain authored content.
   source = source.replace(new RegExp(`\\(\\s*(${tokenPrefix}(\\d+)X)\\s*\\)`, 'g'),
@@ -291,8 +399,16 @@ function renderInlineMarkdown(value, query = '', inert = false, emphasis = null,
     .replace(/(^|[\s（(，。！？、；：])\*([^*\n]+)\*(?=$|[\s，。！？、；：,.!?;)）])/g, '$1<em>$2</em>')
     .replace(/(^|[\s（(，。！？、；：])_([^_\n]+)_(?=$|[\s，。！？、；：,.!?;)）])/g, '$1<em>$2</em>');
   html = stripMarkdownControlDebris(html);
-  html = html.replace(tokenPattern(), (whole, index) => lookupToken(Number(index)) ?? whole);
-  return highlightHtml(`${html}${sourceShortcutHtml(sources)}`, query);
+  html = html.replace(tokenPattern(), (whole, index) => {
+    if (sourceTokens.has(whole)) sources.push(sourceTokens.get(whole));
+    return lookupToken(Number(index)) ?? whole;
+  });
+  if (rich.replySources) {
+    rich.replySources.links.push(...sources);
+    if (sources.length && /^\s*(?:(?:来源(?:网站)?|参考(?:资料|链接)?)\s*[:：]?)?[。.!！？?，,；;、\s]*$/u.test(html)) return '';
+    return highlightHtml(html + terminalPunctuation, query);
+  }
+  return highlightHtml(html + sourceShortcutHtml(sources) + terminalPunctuation, query);
 }
 
 function markdownBlockCopyButton(label, value, showLabel = false) {
@@ -316,7 +432,7 @@ function joinSplitSource(lines, index) {
   return { line, consumed: 1 };
 }
 
-function renderInlineLines(lines, query, inert, emphasis, trimProse = true) {
+function renderInlineLines(lines, query, inert, emphasis, trimProse = true, rich = {}) {
   const output = [];
   for (let start = 0; start < lines.length;) {
     let end = start;
@@ -326,7 +442,8 @@ function renderInlineLines(lines, query, inert, emphasis, trimProse = true) {
     const protectedLines = prepared.source.split('\n');
     for (let index = 0; index < protectedLines.length;) {
       const joined = joinSplitSource(protectedLines, index);
-      output.push(renderInlineMarkdown(trimProse ? joined.line.trim() : joined.line, query, inert, emphasis, prepared));
+      const rendered = renderInlineMarkdown(trimProse ? joined.line.trim() : joined.line, query, inert, emphasis, prepared, rich);
+      if (!rich.replySources || rendered.trim()) output.push(rendered);
       index += joined.consumed;
     }
     start = end;
@@ -348,6 +465,7 @@ function listContinuationText(line, width) {
 // with an unambiguous Chinese/numbered heading character; `#hash` remains
 // ordinary text instead of becoming a heading.
 const headingLine = line => String(line || '').match(/^\s{0,3}(#{1,6})(?:\s+|(?=[\p{Script=Han}0-9０-９（一二三四五六七八九十]))(.+?)\s*#*\s*$/u);
+const numberedSectionLabel = /^(?:\*\*|__)?[一二三四五六七八九十]{1,3}、[^。！？；]{1,48}$/u;
 
 // Share fence identity between block boundaries and code rendering.
 // Keep the existing indentation policy; this is not a full CommonMark parser.
@@ -376,10 +494,11 @@ export function renderSafeMarkdown(value, options = {}) {
   return renderMarkdownBlocks(value, options, 0);
 }
 
-function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = null } = {}, listDepth) {
+function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = null, sectionLabels = false, assistantRichText: references = null, recoverImportedCitations = false, replySources = null } = {}, listDepth) {
+  const rich = { references, recoverable: !inert && recoverImportedCitations, replySources: inert ? null : replySources };
   const replyEmphasis = inert ? null : emphasis;
-  const inlineMarkdown = (text, needle, eligible = true) => renderInlineMarkdown(text, needle, inert, eligible ? replyEmphasis : null);
-  const inlineLines = (lines, needle, eligible = true, trimProse = true) => renderInlineLines(lines, needle, inert, eligible ? replyEmphasis : null, trimProse);
+  const inlineMarkdown = (text, needle, eligible = true) => renderInlineMarkdown(text, needle, inert, eligible ? replyEmphasis : null, null, rich);
+  const inlineLines = (lines, needle, eligible = true, trimProse = true) => renderInlineLines(lines, needle, inert, eligible ? replyEmphasis : null, trimProse, rich);
   const blockCopy = (label, text) => inert ? '' : markdownBlockCopyButton(label, text);
   // Source continuation is normalized within its leaf block, after inline
   // code protection. Raw fenced and inline code never enter a global prepass.
@@ -387,6 +506,15 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
     .replaceAll('\r\n', '\n')
     .replaceAll('\r', '\n');
   const lines = normalizedValue.split('\n');
+  const richOffsets = references && normalizedValue.includes('<') ? [] : null;
+  if (richOffsets) {
+    let offset = 0;
+    for (const line of lines) {
+      richOffsets.push(offset);
+      offset += line.length + 1;
+    }
+  }
+  const richStart = line => richOffsets && startsAssistantRichBlock(line);
   // Untrusted imported text can contain thousands of indentation levels. Keep
   // its literal content at the limit rather than recursing until a stack error.
   if (listDepth >= 64) return `<p>${inlineLines(lines, query, false, false)}</p>`;
@@ -424,7 +552,8 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
         cursor += joined.consumed;
       }
       if (sources.length) {
-        output.push(`<p class="chat-source-section">${sourceShortcutHtml(sources)}</p>`);
+        if (rich.replySources) rich.replySources.links.push(...sources);
+        else output.push(`<p class="chat-source-section">${sourceShortcutHtml(sources)}</p>`);
         index = cursor;
         continue;
       }
@@ -441,11 +570,22 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
       index += 1;
       while (index < lines.length && !codeFenceEnd(lines[index], fence)) code.push(lines[index++]);
       if (index < lines.length) index += 1;
-      const language = fence.language ? ` data-language="${escapeHtml(fence.language)}"` : '';
-      const codeText = code.join('\n');
-      const codeHtml = query ? highlightHtml(escapeHtml(codeText), query) : renderCodeSyntax(codeText, fence.language, escapeHtml);
-      output.push(`<div class="chat-markdown-copyable chat-markdown-code-copyable"><div class="chat-code-header"><span class="chat-code-language">${escapeHtml(fence.language || 'text')}</span>${inert ? '' : markdownBlockCopyButton('代码块', codeText, true)}</div><pre class="chat-markdown-code"${language}><code>${codeHtml}</code></pre></div>`);
+      output.push(renderMarkdownCode(code.join('\n'), fence.language, query, inert));
       continue;
+    }
+    if (richStart(line)) {
+      const start = richOffsets[index];
+      const block = readAssistantRichBlock(normalizedValue, start, start + line.length);
+      if (block) {
+        if (!block.root.omittedWrapper) output.push(richNodeHtml(block.root, block.raw, query, inert, rich));
+        while (index + 1 < lines.length && richOffsets[index + 1] <= block.root.end) index += 1;
+        const suffix = lines[index].slice(block.root.end - richOffsets[index]);
+        if (suffix.trim()) {
+          lines[index] = suffix;
+          richOffsets[index] = block.root.end;
+        } else index += 1;
+        continue;
+      }
     }
     const heading = headingLine(line);
     if (heading) {
@@ -506,7 +646,7 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
           const leading = lines[index].match(/^[ \t]*/)[0];
           // Indented blocks (including differently typed child lists and code
           // fences) belong to this item. Only outdented prose may be lazy.
-          if (markdownColumns(leading) < width && (blockStart([continued, next], 0) || sourceHeadingLine(continued))) break;
+          if (markdownColumns(leading) < width && (blockStart([continued, next], 0) || sourceHeadingLine(continued) || richStart(continued))) break;
           itemLines.push(continued);
           index += 1;
         }
@@ -516,7 +656,7 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
       const listClass = `chat-markdown-list chat-markdown-${ordered ? 'ordered' : 'unordered'}`;
       const listItems = items.map(item => {
         const start = ordered ? ` value="${escapeHtml(item.marker.replace(/[^0-9]/g, ''))}"` : '';
-        let body = renderMarkdownBlocks(item.lines.join('\n'), { query, inert, emphasis: replyEmphasis }, listDepth + 1);
+        let body = renderMarkdownBlocks(item.lines.join('\n'), { query, inert, emphasis: replyEmphasis, assistantRichText: references, recoverImportedCitations, replySources }, listDepth + 1);
         if (!loose) body = body.replace(/^<p>([\s\S]*?)<\/p>/, '$1');
         return item.task
           ? `<li class="chat-markdown-task" data-depth="${listDepth}"${start}><input type="checkbox" disabled ${item.task[1].toLowerCase() === 'x' ? 'checked' : ''}><div class="chat-markdown-task-content">${body}</div></li>`
@@ -532,8 +672,10 @@ function renderMarkdownBlocks(value, { query = '', inert = false, emphasis = nul
     }
     const paragraph = [line];
     index += 1;
-    while (index < lines.length && lines[index].trim() && !blockStart(lines, index)) paragraph.push(lines[index++]);
-    output.push(`<p>${inlineLines(paragraph, query)}</p>`);
+    while (index < lines.length && lines[index].trim() && !blockStart(lines, index) && !richStart(lines[index]) && (inert || !sourceHeadingLine(lines[index]))) paragraph.push(lines[index++]);
+    const isSectionLabel = sectionLabels && paragraph.length === 1 && numberedSectionLabel.test(line.trim());
+    const body = inlineLines(paragraph, query);
+    if (!rich.replySources || body.trim()) output.push(`<p${isSectionLabel ? ' class="chat-markdown-section-label"' : ''}>${body}</p>`);
   }
   return output.join('') || '<p>&nbsp;</p>';
 }

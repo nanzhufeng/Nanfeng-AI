@@ -32,6 +32,7 @@ mod desktop_memory_summary_v1;
 mod desktop_legacy_area_split;
 mod desktop_intent_request_schema;
 mod desktop_chatgpt_import_schema;
+mod desktop_imported_sources;
 mod desktop_claude_import_schema;
 mod desktop_nanfeng_knowledge_import_schema;
 mod desktop_markdown_knowledge_v1;
@@ -84,6 +85,8 @@ pub mod chat_continuation_v1;
 mod generation_continuity_v1;
 mod desktop_exit_drain_v1;
 static WINDOW_EXIT_DRAIN: desktop_exit_drain_v1::ExitDrain = desktop_exit_drain_v1::ExitDrain::new();
+static WINDOWS_MAIN_CONTENT_READY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 pub mod chat_call_accounting_v1;
 mod desktop_pdf_page_render;
 mod desktop_preview_requests;
@@ -277,6 +280,8 @@ const CLAUDE_EXPORT_MAX_TEXT_CODEPOINTS: usize = 120_000;
 // P6-K deliberately has the same bounded archive envelope as the Android adapter.  The
 // individual JSON entry cap is what keeps parser memory bounded; package hashing is streamed.
 const P6K_ZIP_MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const P6K_CHATGPT_ZIP_MAX_BYTES: u64 = 6 * 1024 * 1024 * 1024;
+const P6K_CHATGPT_ZIP_MAX_JSON_DEPTH: usize = 32;
 const P6K_ZIP_MAX_ENTRIES: usize = 5_000;
 const P6K_ZIP_MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 const P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -289,6 +294,7 @@ const P6K_CLAUDE_EXPORT_MAX_CONVERSATIONS: usize = 1_000;
 const P6K_CLAUDE_EXPORT_MAX_MESSAGES_PER_CONVERSATION: usize = 2_000;
 const P6K_ZIP_MAX_CANDIDATES: usize = 2_000;
 const P6K_ZIP_MAX_MESSAGES: usize = 100_000;
+const P6K_ZIP_COMMIT_BATCH_SIZE: usize = 64;
 const P6K_GRAPH_MERGED: &str = "P6K_GRAPH_MERGED";
 const MAX_ENTRIES: usize = 100_000;
 const PAYLOADS: [&str; 6] = [
@@ -436,6 +442,12 @@ fn background_cycle_root(startup_mode: DesktopStartupMode) -> Result<Option<Path
             Ok(root)
         })
         .transpose()
+}
+
+#[derive(Serialize)]
+struct StartupWorkspaceEntry {
+    id: String,
+    title: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -1947,9 +1959,43 @@ impl DesktopStoreReadPaths {
         DesktopWorkspaceStore::list_workspaces_at(&self.root, &connection)
     }
 
+    fn startup_workspace_index(&self) -> Result<Vec<StartupWorkspaceEntry>, String> {
+        let connection = open_desktop_workspace_readonly_connection(&self.root, &self.database)?;
+        // The first route needs names and identities. Counting assets and parsing
+        // every transcript belongs to the complete workspace projection.
+        let mut statement = connection.prepare(
+            "SELECT w.id, w.title FROM workspaces w JOIN workspace_exchange x ON x.workspace_id=w.id
+             ORDER BY w.title COLLATE NOCASE, w.id",
+        ).map_err(|_| json_error("无法读取启动聊天来源"))?;
+        let rows = statement.query_map([], |row| Ok(StartupWorkspaceEntry {
+            id: row.get(0)?,
+            title: row.get(1)?,
+        })).map_err(|_| json_error("无法读取启动聊天来源"))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|_| json_error("启动聊天来源无效"))
+    }
+
     fn workspace_projection(&self, workspace_id: &str) -> Result<WorkspaceProjection, String> {
         let connection = open_desktop_workspace_readonly_connection(&self.root, &self.database)?;
         DesktopWorkspaceStore::workspace_projection_at(&self.root, &connection, workspace_id)
+    }
+
+    fn search_conversation(&self, workspace_id: &str, conversation_id: &str) -> Result<Option<Value>, String> {
+        if !is_stable_id(workspace_id) || !is_stable_id(conversation_id) {
+            return Err(json_error("搜索命中的会话标识无效"));
+        }
+        let connection = open_desktop_workspace_readonly_connection(&self.root, &self.database)?;
+        let snapshot = connection.unchecked_transaction().map_err(|_| json_error("无法开始搜索定位快照"))?;
+        let raw: Option<String> = snapshot.query_row(
+            "SELECT (SELECT item.value FROM json_each(workspace.exchange_json,'$.conversations') item
+                      WHERE json_extract(item.value,'$.id')=?2 LIMIT 1)
+             FROM workspace_exchange workspace WHERE workspace.workspace_id=?1",
+            params![workspace_id, conversation_id],
+            |row| row.get(0),
+        ).map_err(|_| json_error("无法读取搜索命中的工作区"))?;
+        let Some(raw) = raw else { return Ok(None); };
+        let mut conversation = serde_json::from_str(&raw).map_err(|_| json_error("搜索命中的会话无法读取"))?;
+        DesktopWorkspaceStore::decorate_workspace_conversations(&snapshot, workspace_id, std::slice::from_mut(&mut conversation))?;
+        Ok(Some(conversation))
     }
 
     fn cloud_workspace_projections(&self, workspace_ids: &[String]) -> Result<DesktopCloudWorkspaceProjectionBatch, String> {
@@ -2226,8 +2272,20 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn p6k_inventory(file: &Path) -> Result<Vec<(String, u64, u64, String)>, &'static str> {
+fn p6k_zip_byte_limits(provider: &str) -> (u64, u64) {
+    if provider == "CHATGPT" {
+        (P6K_CHATGPT_ZIP_MAX_BYTES, P6K_CHATGPT_ZIP_MAX_BYTES)
+    } else {
+        (P6K_ZIP_MAX_ARCHIVE_BYTES, P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES)
+    }
+}
+
+fn p6k_inventory(file: &Path, provider: &str) -> Result<Vec<(String, u64, u64, String)>, &'static str> {
     let input = fs::File::open(file).map_err(|_| "ZIP 私有副本不可读")?;
+    let (archive_limit, unpacked_limit) = p6k_zip_byte_limits(provider);
+    if input.metadata().map_err(|_| "ZIP 私有副本不可读")?.len() > archive_limit {
+        return Err("ZIP 原包大小超限");
+    }
     let mut zip = ZipArchive::new(input).map_err(|_| "ZIP 格式无效")?;
     if zip.len() > P6K_ZIP_MAX_ENTRIES {
         return Err("ZIP 条目数量超限");
@@ -2266,7 +2324,7 @@ fn p6k_inventory(file: &Path) -> Result<Vec<(String, u64, u64, String)>, &'stati
             return Err("ZIP 压缩方式或压缩比不安全");
         }
         total = total.checked_add(size).ok_or("ZIP 解压总量超限")?;
-        if total > P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES {
+        if total > unpacked_limit {
             return Err("ZIP 解压总量超限");
         }
         entries.push((name.clone(), size, compressed, p6k_mime(&name).into()));
@@ -2390,7 +2448,15 @@ fn p6k_official_occurrences_from_json(
     bytes: &[u8],
     present_entries: &BTreeSet<String>,
 ) -> Result<Vec<P6kOfficialOccurrence>, String> {
-    validate_chatgpt_strict_json(bytes)?;
+    p6k_official_occurrences_with_owners(bytes, present_entries, None)
+}
+
+fn p6k_official_occurrences_with_owners(
+    bytes: &[u8],
+    present_entries: &BTreeSet<String>,
+    mut message_owners: Option<&mut BTreeMap<String, BTreeSet<String>>>,
+) -> Result<Vec<P6kOfficialOccurrence>, String> {
+    validate_chatgpt_json_depth(bytes, P6K_CHATGPT_ZIP_MAX_JSON_DEPTH)?;
     let root: Value = serde_json::from_slice(bytes).map_err(|_| json_error("ChatGPT ZIP 会话 JSON 无效"))?;
     let conversations = root.as_array().ok_or_else(|| json_error("ChatGPT ZIP 会话根无效"))?;
     let mut occurrences = Vec::new();
@@ -2401,6 +2467,9 @@ fn p6k_official_occurrences_from_json(
         for (source_message_id, node) in mapping {
             if chatgpt_id(source_message_id).is_err() { continue; }
             let Some(message) = node.get("message").filter(|value| !value.is_null()) else { continue };
+            if let Some(owners) = message_owners.as_deref_mut() {
+                owners.entry(source_message_id.clone()).or_default().insert(source_conversation_id.to_owned());
+            }
             let mut entries = BTreeMap::<String, (String, bool)>::new();
             if let Some(attachments) = message.get("metadata").and_then(|value| value.get("attachments")).and_then(Value::as_array) {
                 for attachment in attachments {
@@ -2603,7 +2672,7 @@ type P6kZipParseResult = (
 );
 
 fn p6k_zip_candidates(file: &Path, provider: &str) -> Result<P6kZipParseResult, String> {
-    let present_entries = p6k_inventory(file).map_err(json_error)?
+    let present_entries = p6k_inventory(file, provider).map_err(json_error)?
         .into_iter().map(|entry| entry.0).collect::<BTreeSet<_>>();
     let input = fs::File::open(file).map_err(|_| json_error("ZIP 私有副本不可读"))?;
     let mut zip = ZipArchive::new(input).map_err(|_| json_error("ZIP 格式无效"))?;
@@ -4527,6 +4596,18 @@ fn object<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>,
         .ok_or_else(|| json_error(&format!("{context} 必须是对象")))
 }
 
+fn exchange_contains_high_sensitive(value: &Value) -> bool {
+    const MARKER: &str = "HIGH_SENSITIVE";
+    match value {
+        Value::String(text) => text.contains(MARKER),
+        Value::Array(items) => items.iter().any(exchange_contains_high_sensitive),
+        Value::Object(entries) => entries.iter().any(|(key, value)| {
+            key.contains(MARKER) || exchange_contains_high_sensitive(value)
+        }),
+        _ => false,
+    }
+}
+
 fn collect_asset_refs(exchange: &Value) -> Result<BTreeSet<String>, String> {
     let conversations = require_array(object(exchange, "exchange")?, "conversations")?;
     let mut refs = BTreeSet::new();
@@ -5474,20 +5555,30 @@ fn parse_chatgpt_export_conversation_with_scope(
         if !matches!(role, "user" | "assistant" | "tool") {
             return Err(json_error("ChatGPT role 不受支持"));
         }
-        let parts = object(
+        let content = object(
             message
                 .get("content")
                 .ok_or_else(|| json_error("ChatGPT content 缺失"))?,
             "ChatGPT content",
-        )?
-        .get("parts")
-        .and_then(Value::as_array)
-        .ok_or_else(|| json_error("ChatGPT content.parts 无效"))?;
+        )?;
+        if allow_zip_asset_parts && matches!(content.get("content_type").and_then(Value::as_str), Some("thoughts" | "reasoning_recap")) {
+            continue;
+        }
+        let parts = content.get("parts").and_then(Value::as_array)
+            .ok_or_else(|| json_error("ChatGPT content.parts 无效"))?;
         let text = parts
             .iter()
             .map(|part| {
                 if let Some(text) = part.as_str() {
                     return Ok(Some(text));
+                }
+                if allow_zip_asset_parts
+                    && matches!(role, "user" | "assistant")
+                    && content.get("content_type").and_then(Value::as_str) == Some("multimodal_text")
+                    && part.get("content_type").and_then(Value::as_str) == Some("audio_transcription")
+                {
+                    return part.get("text").and_then(Value::as_str).map(Some)
+                        .ok_or_else(|| json_error("ChatGPT 音频转写正文无效"));
                 }
                 let pointer = part.get("asset_pointer").and_then(Value::as_str).or_else(|| {
                     part.get("audio_asset_pointer")
@@ -5579,9 +5670,14 @@ fn parse_chatgpt_export_conversation(value: &Value) -> Result<ChatGptExportCandi
 /// Rejects duplicate object keys and deeply nested payloads before serde_json materialises an
 /// object (serde_json otherwise keeps only the last duplicate key).
 fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
+    validate_chatgpt_json_depth(bytes, 24)
+}
+
+fn validate_chatgpt_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), String> {
     struct Scanner<'a> {
         bytes: &'a [u8],
         at: usize,
+        max_depth: usize,
     }
     impl<'a> Scanner<'a> {
         fn whitespace(&mut self) {
@@ -5632,7 +5728,7 @@ fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
                 .map_err(|_| json_error("ChatGPT JSON 标量无效"))
         }
         fn value(&mut self, depth: usize) -> Result<(), String> {
-            if depth > 24 {
+            if depth > self.max_depth {
                 return Err(json_error("ChatGPT JSON 嵌套超过上限"));
             }
             self.whitespace();
@@ -5699,7 +5795,7 @@ fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
             }
         }
     }
-    let mut scanner = Scanner { bytes, at: 0 };
+    let mut scanner = Scanner { bytes, at: 0, max_depth };
     scanner.value(0)?;
     scanner.whitespace();
     if scanner.at != bytes.len() {
@@ -5746,7 +5842,7 @@ fn parse_p6k_chatgpt_export_with_limit(
         return Err(json_error("ChatGPT export 大小无效"));
     }
     std::str::from_utf8(bytes).map_err(|_| json_error("ChatGPT export 不是 UTF-8"))?;
-    validate_chatgpt_strict_json(bytes)?;
+    validate_chatgpt_json_depth(bytes, P6K_CHATGPT_ZIP_MAX_JSON_DEPTH)?;
     let root: Value =
         serde_json::from_slice(bytes).map_err(|_| json_error("ChatGPT export JSON 无效"))?;
     let conversations = root
@@ -5777,16 +5873,24 @@ fn p6k_union(parent: &mut [usize], left: usize, right: usize) {
     }
 }
 
-/// P6-K may receive a provider ZIP split into multiple numbered conversation entries.  A source
-/// message ID is globally unique in that one ZIP scope; cross-candidate parents are accepted only
-/// when they resolve exactly once, form one acyclic graph and keep nondecreasing message time.
+fn p6k_chatgpt_graph_id(source_conversations: &[String]) -> String {
+    let facts = canonical_json(&json!({"sources":source_conversations})).unwrap_or_default();
+    format!("p6k-chatgpt-graph-{}", &sha256(facts.as_bytes())[..24])
+}
+
+/// Follow authored local edges first. An external parent must resolve to one eligible fragment.
+/// Exports can repeat the same message in independently rooted forks of an official chat.
 fn p6k_normalize_chatgpt_candidates(
     mut candidates: Vec<Result<ChatGptExportCandidate, String>>,
 ) -> Vec<Result<ChatGptExportCandidate, String>> {
     let mut eligible = candidates.iter().map(Result::is_ok).collect::<Vec<_>>();
     loop {
-        let mut owners = BTreeMap::<String, (usize, i64)>::new();
+        let mut owners = BTreeMap::<&str, Vec<(usize, &ChatGptExportMessage)>>::new();
         let mut invalid = BTreeSet::<usize>::new();
+        let local_ids = candidates.iter().map(|candidate| {
+            candidate.as_ref().ok().into_iter().flat_map(|value| value.messages.iter())
+                .map(|message| message.source_id.as_str()).collect::<BTreeSet<_>>()
+        }).collect::<Vec<_>>();
         for (candidate_index, candidate) in candidates
             .iter()
             .enumerate()
@@ -5796,13 +5900,24 @@ fn p6k_normalize_chatgpt_candidates(
                 continue;
             };
             for message in &candidate.messages {
-                if let Some((other, _)) = owners.insert(
-                    message.source_id.clone(),
-                    (candidate_index, message.created_at_ms),
-                ) {
-                    invalid.insert(candidate_index);
-                    invalid.insert(other);
-                }
+                owners.entry(&message.source_id).or_default().push((candidate_index, message));
+            }
+        }
+        for occurrences in owners.values().filter(|entries| entries.len() > 1) {
+            let first = occurrences[0].1;
+            let mut sources = BTreeSet::new();
+            let distinct_closed_forks = occurrences.iter().all(|(i, message)| {
+                let candidate = candidates[*i].as_ref().expect("eligible candidate");
+                sources.insert(candidate.source_conversation_id.as_str())
+                    && message.parent_source_id == first.parent_source_id
+                    && message.role == first.role && message.text == first.text
+                    && message.imported_model == first.imported_model
+                    && candidate.messages.iter().filter(|node| node.parent_source_id.is_none()).count() == 1
+                    && candidate.messages.iter().all(|node| node.parent_source_id.as_deref()
+                        .is_none_or(|parent| local_ids[*i].contains(parent)))
+            });
+            if !distinct_closed_forks {
+                invalid.extend(occurrences.iter().map(|(index, _)| *index));
             }
         }
         for (candidate_index, candidate) in candidates
@@ -5815,8 +5930,9 @@ fn p6k_normalize_chatgpt_candidates(
             };
             for message in &candidate.messages {
                 if let Some(parent_id) = &message.parent_source_id {
-                    match owners.get(parent_id) {
-                        Some((_, parent_time)) if *parent_time <= message.created_at_ms => {}
+                    if local_ids[candidate_index].contains(parent_id.as_str()) { continue; }
+                    match owners.get(parent_id.as_str()).map(Vec::as_slice) {
+                        Some([(_, parent)]) if parent.created_at_ms <= message.created_at_ms => {}
                         _ => {
                             invalid.insert(candidate_index);
                         }
@@ -5839,7 +5955,7 @@ fn p6k_normalize_chatgpt_candidates(
             break;
         }
     }
-    let mut owners = BTreeMap::<String, usize>::new();
+    let mut owners = BTreeMap::<String, Option<usize>>::new();
     for (candidate_index, candidate) in candidates
         .iter()
         .enumerate()
@@ -5847,7 +5963,8 @@ fn p6k_normalize_chatgpt_candidates(
     {
         if let Ok(candidate) = candidate {
             for message in &candidate.messages {
-                owners.insert(message.source_id.clone(), candidate_index);
+                owners.entry(message.source_id.clone()).and_modify(|owner| *owner = None)
+                    .or_insert(Some(candidate_index));
             }
         }
     }
@@ -5858,9 +5975,11 @@ fn p6k_normalize_chatgpt_candidates(
         .filter(|(index, _)| eligible[*index])
     {
         if let Ok(candidate) = candidate {
+            let local_ids = candidate.messages.iter().map(|message| message.source_id.as_str()).collect::<BTreeSet<_>>();
             for message in &candidate.messages {
                 if let Some(parent_id) = &message.parent_source_id {
-                    if let Some(owner) = owners.get(parent_id) {
+                    if local_ids.contains(parent_id.as_str()) { continue; }
+                    if let Some(Some(owner)) = owners.get(parent_id) {
                         p6k_union(&mut parent, candidate_index, *owner);
                     }
                 }
@@ -5962,14 +6081,7 @@ fn p6k_normalize_chatgpt_candidates(
             continue;
         }
         source_conversations.sort();
-        let graph_source = format!(
-            "p6k-chatgpt-graph-{}",
-            &sha256(
-                canonical_json(&json!({"sources":source_conversations}))
-                    .unwrap_or_default()
-                    .as_bytes()
-            )[..24]
-        );
+        let graph_source = p6k_chatgpt_graph_id(&source_conversations);
         let messages = ordered
             .into_iter()
             .enumerate()
@@ -11942,9 +12054,9 @@ impl DesktopWorkspaceStore {
         let metadata =
             fs::symlink_metadata(&source).map_err(|_| json_error("所选 ZIP 文件不可读"))?;
         if !display_name.to_ascii_lowercase().ends_with(".zip")
-            || metadata.file_type().is_symlink()
+            || !metadata.file_type().is_file()
             || metadata.len() == 0
-            || metadata.len() > P6K_ZIP_MAX_ARCHIVE_BYTES
+            || metadata.len() > p6k_zip_byte_limits(&args.provider).0
         {
             return Err(json_error(
                 "只接受安全范围内的用户选择 ZIP，且不接受符号链接",
@@ -11961,7 +12073,7 @@ impl DesktopWorkspaceStore {
         fs::copy(&source, &temporary).map_err(|_| json_error("无法复制 ZIP 私有副本"))?;
         fs::rename(&temporary, &target).map_err(|_| json_error("无法发布 ZIP 私有副本"))?;
         let package_hash = sha256_file(&target)?;
-        let inventory = match p6k_inventory(&target) {
+        let inventory = match p6k_inventory(&target, &args.provider) {
             Ok(inventory) => inventory,
             Err(reason) => {
                 let _ = fs::remove_file(&target);
@@ -12112,10 +12224,15 @@ impl DesktopWorkspaceStore {
     fn run_p6k_zip_import_task(&self, task_id: &str) -> Result<(), String> {
         let connection = self.connection()?;
         let pending = connection.prepare("SELECT id FROM p6k_zip_import_items WHERE task_id=?1 AND status='PENDING' ORDER BY ordinal").map_err(|_| json_error("无法读取 ZIP 待提交项"))?.query_map([task_id], |row| row.get::<_,String>(0)).map_err(|_| json_error("无法读取 ZIP 待提交项"))?.collect::<Result<Vec<_>,_>>().map_err(|_| json_error("无法读取 ZIP 待提交项"))?;
-        for item_id in pending {
-            if let Err(reason) = self.commit_p6k_zip_import_item(task_id, &item_id) {
-                let connection = self.connection()?;
-                connection.execute("UPDATE p6k_zip_import_items SET status='FAILED',failure=?3 WHERE task_id=?1 AND id=?2", params![task_id, item_id, reason]).map_err(|_| json_error("无法回写 ZIP 失败候选"))?;
+        for batch in pending.chunks(P6K_ZIP_COMMIT_BATCH_SIZE) {
+            if self.commit_p6k_zip_import_batch(task_id, batch).is_err() {
+                // A rejected workspace projection must not strand the other candidates.
+                for item_id in batch {
+                    if let Err(reason) = self.commit_p6k_zip_import_item(task_id, item_id) {
+                        let connection = self.connection()?;
+                        Self::p6k_mark_item_failed(&connection, task_id, item_id, &reason)?;
+                    }
+                }
             }
         }
         self.link_p6k_zip_official_assets(task_id)?;
@@ -12146,12 +12263,13 @@ impl DesktopWorkspaceStore {
         let mut zip = ZipArchive::new(fs::File::open(&path).map_err(|_| json_error("ZIP 官方附件包不可读"))?)
             .map_err(|_| json_error("ZIP 官方附件包无效"))?;
         let mut occurrences = Vec::new();
+        let mut message_owners = BTreeMap::new();
         for index in 0..zip.len() {
             let mut entry = zip.by_index(index).map_err(|_| json_error("ZIP 官方会话条目不可读"))?;
             if !entry.is_dir() && p6k_chatgpt_conversation_entry(entry.name()) {
                 let mut bytes = Vec::with_capacity(entry.size() as usize);
                 entry.read_to_end(&mut bytes).map_err(|_| json_error("ZIP 官方会话条目无法回读"))?;
-                occurrences.extend(p6k_official_occurrences_from_json(&bytes, &present)?);
+                occurrences.extend(p6k_official_occurrences_with_owners(&bytes, &present, Some(&mut message_owners))?);
             }
         }
         if occurrences.is_empty() { return Ok(()); }
@@ -12175,12 +12293,23 @@ impl DesktopWorkspaceStore {
             }
             let Some((ordinal,entry_name,expected_sha,expected_bytes,expected_mime,status)) = asset_by_entry.get(&occurrence.entry_name) else { continue };
             if status == "MANUAL_LINKED" || !safe_entry(entry_name) || !is_sha256(expected_sha) { continue; }
-            let target: Option<(String,String,String)> = transaction.query_row(
-                "SELECT i.conversation_id,l.local_object_id,l.state FROM p6k_zip_import_items i JOIN p6k_zip_import_messages m ON m.task_id=i.task_id AND m.item_id=i.id JOIN p6k_zip_official_identity_ledger c ON c.workspace_id=?1 AND c.provider='CHATGPT' AND c.entity_kind='CONVERSATION' AND c.source_object_id=i.source_conversation_id AND c.local_object_id=i.conversation_id AND c.state='IMPORTED' JOIN p6k_zip_official_identity_ledger l ON l.workspace_id=?1 AND l.provider='CHATGPT' AND l.entity_kind='MESSAGE' AND l.parent_source_object_id=i.source_conversation_id AND l.source_object_id=m.source_message_id WHERE i.task_id=?2 AND m.source_message_id=?3 AND i.conversation_id IS NOT NULL AND i.status IN ('COMMITTED','SKIPPED')",
-                params![workspace_id,task_id,occurrence.source_message_id],
-                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
-            ).optional().map_err(|_| json_error("ZIP 官方目标消息无法读取"))?;
-            let Some((conversation_id,message_id,message_state)) = target else { continue };
+            let preferred = p6k_chatgpt_graph_id(std::slice::from_ref(&occurrence.source_conversation_id));
+            let targets = transaction.prepare(
+                "SELECT i.conversation_id,l.local_object_id,l.state,i.source_conversation_id=?4
+                 FROM p6k_zip_import_items i JOIN p6k_zip_import_messages m ON m.task_id=i.task_id AND m.item_id=i.id
+                 JOIN p6k_zip_official_identity_ledger c ON c.workspace_id=?1 AND c.provider='CHATGPT' AND c.entity_kind='CONVERSATION' AND c.source_object_id=i.source_conversation_id AND c.local_object_id=i.conversation_id AND c.state='IMPORTED'
+                 JOIN p6k_zip_official_identity_ledger l ON l.workspace_id=?1 AND l.provider='CHATGPT' AND l.entity_kind='MESSAGE' AND l.parent_source_object_id=i.source_conversation_id AND l.source_object_id=m.source_message_id
+                 WHERE i.task_id=?2 AND m.source_message_id=?3 AND i.conversation_id IS NOT NULL AND i.status IN ('COMMITTED','SKIPPED')
+                 ORDER BY i.source_conversation_id=?4 DESC LIMIT 2",
+            ).map_err(|_| json_error("ZIP 官方目标查找无法准备"))?
+            .query_map(params![workspace_id,task_id,occurrence.source_message_id,preferred],
+                |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,bool>(3)?)),
+            ).map_err(|_| json_error("ZIP 官方目标消息无法读取"))?
+            .collect::<Result<Vec<_>,_>>().map_err(|_| json_error("ZIP 官方目标消息无效"))?;
+            let target_count = targets.len();
+            let source_message_is_unique = message_owners.get(&occurrence.source_message_id).is_some_and(|owners| owners.len() == 1);
+            let Some((conversation_id,message_id,message_state,_)) = targets.into_iter().next()
+                .filter(|target| target.3 || (target_count == 1 && source_message_is_unique)) else { continue };
             if message_state == "USER_DELETED" { continue; }
             let occurrence_id = format!("{}::{entry_name}", occurrence.source_message_id);
             let was_user_deleted: i64 = transaction.query_row("SELECT EXISTS(SELECT 1 FROM p6k_zip_official_identity_ledger WHERE workspace_id=?1 AND provider='CHATGPT' AND entity_kind='ATTACHMENT' AND parent_source_object_id=?2 AND source_object_id IN (?3,?4) AND state='USER_DELETED')",params![workspace_id,occurrence.source_conversation_id,occurrence_id,expected_sha],|row|row.get(0)).map_err(|_|json_error("ZIP 官方附件身份无法读取"))?;
@@ -12251,10 +12380,22 @@ impl DesktopWorkspaceStore {
     }
 
     fn commit_p6k_zip_import_item(&self, task_id: &str, item_id: &str) -> Result<(), String> {
+        self.commit_p6k_zip_import_batch(task_id, &[item_id.to_owned()])
+    }
+
+    fn p6k_mark_item_failed(connection: &Connection, task_id: &str, item_id: &str, reason: &str) -> Result<(), String> {
+        connection.execute(
+            "UPDATE p6k_zip_import_items SET status='FAILED',failure=?3 WHERE task_id=?1 AND id=?2 AND status='PENDING'",
+            params![task_id, item_id, reason],
+        ).map_err(|_| json_error("无法回写 ZIP 失败候选"))?;
+        Ok(())
+    }
+
+    fn commit_p6k_zip_import_batch(&self, task_id: &str, items: &[String]) -> Result<(), String> {
         let mut connection = self.connection()?;
-        let transaction = connection
+        let mut transaction = connection
             .transaction()
-            .map_err(|_| json_error("无法开启 ZIP 会话提交 transaction"))?;
+            .map_err(|_| json_error("无法开启 ZIP 会话提交事务"))?;
         let (workspace_id, provider, package_hash): (String, String, String) = transaction
             .query_row(
                 "SELECT workspace_id,provider,package_hash FROM p6k_zip_import_tasks WHERE id=?1",
@@ -12262,12 +12403,69 @@ impl DesktopWorkspaceStore {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .map_err(|_| json_error("ZIP 导入任务不存在"))?;
+        let exchange_text: String = transaction.query_row(
+            "SELECT exchange_json FROM workspace_exchange WHERE workspace_id=?1",
+            [&workspace_id],
+            |row| row.get(0),
+        ).map_err(|_| json_error("工作区不存在"))?;
+        let mut exchange: Value = serde_json::from_str(&exchange_text)
+            .map_err(|_| json_error("本地工作区无法读取"))?;
+        let conversations = exchange.get_mut("conversations").and_then(Value::as_array_mut)
+            .ok_or_else(|| json_error("本地会话集合无效"))?;
+        let mut changed = false;
+        for item_id in items {
+            let savepoint = transaction.savepoint()
+                .map_err(|_| json_error("无法开启 ZIP 会话保存点"))?;
+            let result = Self::prepare_p6k_zip_item(
+                &savepoint, task_id, item_id, &workspace_id, &provider, &package_hash, conversations,
+            );
+            match result {
+                Ok(update) => {
+                    savepoint.commit().map_err(|_| json_error("无法提交 ZIP 会话保存点"))?;
+                    if let Some((index, conversation)) = update {
+                        if let Some(index) = index {
+                            conversations[index] = conversation;
+                        } else {
+                            conversations.push(conversation);
+                        }
+                        changed = true;
+                    }
+                }
+                Err(reason) => {
+                    savepoint.finish().map_err(|_| json_error("无法回滚 ZIP 会话保存点"))?;
+                    if items.len() == 1 {
+                        return Err(reason);
+                    }
+                    Self::p6k_mark_item_failed(&transaction, task_id, item_id, &reason)?;
+                }
+            }
+        }
+        if changed {
+            let hash = refresh_exchange_hash(&mut exchange)?;
+            validate_exchange(&exchange)?;
+            transaction.execute(
+                "UPDATE workspace_exchange SET exchange_json=?1 WHERE workspace_id=?2",
+                params![canonical_json(&exchange)?, workspace_id],
+            ).map_err(|_| json_error("ZIP 会话未写入"))?;
+            self.rebuild_local_search_index(&transaction, &workspace_id, &exchange)?;
+            transaction.execute("UPDATE workspaces SET semantic_hash=?1 WHERE id=?2", params![hash, workspace_id])
+                .map_err(|_| json_error("ZIP workspace hash 未更新"))?;
+        }
+        transaction.commit().map_err(|_| json_error("ZIP 会话批次未提交"))
+    }
+
+    fn prepare_p6k_zip_item(
+        transaction: &Connection,
+        task_id: &str,
+        item_id: &str,
+        workspace_id: &str,
+        provider: &str,
+        package_hash: &str,
+        conversations: &[Value],
+    ) -> Result<Option<(Option<usize>, Value)>, String> {
         let (source_id, title, content_hash, status): (String,String,String,String) = transaction.query_row("SELECT source_conversation_id,title,content_hash,status FROM p6k_zip_import_items WHERE task_id=?1 AND id=?2", params![task_id,item_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).map_err(|_| json_error("ZIP 会话候选不存在"))?;
         if status != "PENDING" {
-            transaction
-                .commit()
-                .map_err(|_| json_error("无法结束 ZIP 重放读取"))?;
-            return Ok(());
+            return Ok(None);
         }
         let messages = transaction.prepare("SELECT source_message_id,parent_source_message_id,sibling_position,role,text,created_at_ms,imported_model FROM p6k_zip_import_messages WHERE task_id=?1 AND item_id=?2 ORDER BY sibling_position,source_message_id").map_err(|_| json_error("无法读取 ZIP 消息候选"))?.query_map(params![task_id,item_id], |row| Ok((row.get::<_,String>(0)?,row.get::<_,Option<String>>(1)?,row.get::<_,i64>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,i64>(5)?,row.get::<_,Option<String>>(6)?))).map_err(|_| json_error("ZIP 消息候选无效"))?.collect::<Result<Vec<_>,_>>().map_err(|_| json_error("ZIP 消息候选无法读取"))?;
         if messages.is_empty() {
@@ -12313,10 +12511,7 @@ impl DesktopWorkspaceStore {
                         params![task_id, item_id, conversation_id],
                     )
                     .map_err(|_| json_error("无法记录 ZIP 删除墓碑跳过"))?;
-                transaction
-                    .commit()
-                    .map_err(|_| json_error("ZIP 删除墓碑结果未提交"))?;
-                return Ok(());
+                return Ok(None);
             }
             if existing_hash == content_hash {
                 let now = local_now_millis();
@@ -12351,10 +12546,7 @@ impl DesktopWorkspaceStore {
                         params![task_id, item_id, conversation_id],
                     )
                     .map_err(|_| json_error("无法记录 ZIP 跨包去重结果"))?;
-                transaction
-                    .commit()
-                    .map_err(|_| json_error("ZIP 跨包去重结果未提交"))?;
-                return Ok(());
+                return Ok(None);
             }
 
             let existing_messages = transaction
@@ -12422,24 +12614,10 @@ impl DesktopWorkspaceStore {
             if new_messages.is_empty() {
                 return Err(json_error("OFFICIAL_IDENTITY_CONFLICT"));
             }
-            let exchange_text: String = transaction
-                .query_row(
-                    "SELECT exchange_json FROM workspace_exchange WHERE workspace_id=?1",
-                    [&workspace_id],
-                    |row| row.get(0),
-                )
-                .map_err(|_| json_error("工作区不存在"))?;
-            let mut exchange: Value = serde_json::from_str(&exchange_text)
-                .map_err(|_| json_error("本地工作区无法读取"))?;
-            let conversation = exchange
-                .get_mut("conversations")
-                .and_then(Value::as_array_mut)
-                .and_then(|items| {
-                    items.iter_mut().find(|item| {
-                        item.get("id").and_then(Value::as_str) == Some(conversation_id.as_str())
-                    })
-                })
+            let (index, conversation) = conversations.iter().enumerate()
+                .find(|(_, item)| item.get("id").and_then(Value::as_str) == Some(conversation_id.as_str()))
                 .ok_or_else(|| json_error("ZIP 去重会话本地 owner 缺失"))?;
+            let mut conversation = conversation.clone();
             let local_messages = conversation
                 .get_mut("messages")
                 .and_then(Value::as_array_mut)
@@ -12489,21 +12667,6 @@ impl DesktopWorkspaceStore {
                     .max()
                     .unwrap_or(messages[0].5),
             ));
-            let semantic_hash = refresh_exchange_hash(&mut exchange)?;
-            validate_exchange(&exchange)?;
-            transaction
-                .execute(
-                    "UPDATE workspace_exchange SET exchange_json=?1 WHERE workspace_id=?2",
-                    params![canonical_json(&exchange)?, workspace_id],
-                )
-                .map_err(|_| json_error("ZIP 累积消息未写入"))?;
-            self.rebuild_local_search_index(&transaction, &workspace_id, &exchange)?;
-            transaction
-                .execute(
-                    "UPDATE workspaces SET semantic_hash=?1 WHERE id=?2",
-                    params![semantic_hash, workspace_id],
-                )
-                .map_err(|_| json_error("ZIP 累积导入 workspace hash 未更新"))?;
             let now = local_now_millis();
             for message in new_messages {
                 transaction
@@ -12540,21 +12703,18 @@ impl DesktopWorkspaceStore {
                 .map_err(|_| json_error("ZIP 累积导入 owner 未转移"))?;
             transaction.execute("INSERT OR REPLACE INTO p6k_zip_import_receipts(workspace_id,provider,source_conversation_id,package_hash,conversation_id,content_hash,committed_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![workspace_id,provider,source_id,package_hash,conversation_id,content_hash,now]).map_err(|_| json_error("ZIP 累积导入 receipt 未写入"))?;
             transaction.execute("UPDATE p6k_zip_import_items SET status='COMMITTED',failure=NULL,conversation_id=?3 WHERE task_id=?1 AND id=?2", params![task_id,item_id,conversation_id]).map_err(|_| json_error("ZIP 累积导入状态未写入"))?;
-            transaction
-                .commit()
-                .map_err(|_| json_error("ZIP 累积导入未提交"))?;
-            return Ok(());
+            return Ok(Some((Some(index), conversation)));
         }
-        if let Ok((conversation_id, existing_hash)) = transaction.query_row("SELECT conversation_id,content_hash FROM p6k_zip_import_receipts WHERE workspace_id=?1 AND provider=?2 AND source_conversation_id=?3 AND package_hash=?4", params![workspace_id,provider,source_id,package_hash], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?))) { if existing_hash != content_hash { return Err(json_error("同源不同内容，需重新选择 ZIP")); } transaction.execute("UPDATE p6k_zip_import_items SET status='COMMITTED',conversation_id=?3 WHERE task_id=?1 AND id=?2", params![task_id,item_id,conversation_id]).map_err(|_| json_error("无法回写 ZIP 幂等结果"))?; transaction.commit().map_err(|_| json_error("ZIP 重放结果未提交"))?; return Ok(()); }
-        let exchange_text: String = transaction
-            .query_row(
-                "SELECT exchange_json FROM workspace_exchange WHERE workspace_id=?1",
-                [&workspace_id],
-                |row| row.get(0),
-            )
-            .map_err(|_| json_error("工作区不存在"))?;
-        let mut exchange: Value =
-            serde_json::from_str(&exchange_text).map_err(|_| json_error("本地工作区无法读取"))?;
+        if let Some((conversation_id, existing_hash)) = transaction.query_row(
+            "SELECT conversation_id,content_hash FROM p6k_zip_import_receipts WHERE workspace_id=?1 AND provider=?2 AND source_conversation_id=?3 AND package_hash=?4",
+            params![workspace_id,provider,source_id,package_hash], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?)),
+        ).optional().map_err(|_| json_error("ZIP 重放回执不可读"))? {
+            if existing_hash != content_hash {
+                return Err(json_error("同源不同内容，需重新选择 ZIP"));
+            }
+            transaction.execute("UPDATE p6k_zip_import_items SET status='COMMITTED',conversation_id=?3 WHERE task_id=?1 AND id=?2", params![task_id,item_id,conversation_id]).map_err(|_| json_error("无法回写 ZIP 幂等结果"))?;
+            return Ok(None);
+        }
         let conversation_id = format!(
             "conversation-p6k-{}",
             &sha256(format!("{workspace_id}:{provider}:{source_id}").as_bytes())[..24]
@@ -12586,28 +12746,6 @@ impl DesktopWorkspaceStore {
             Ok(json!({"id":ids[&message.0],"parentId":parent_id,"ordinal":message.2,"role":message.3,"delivery":"COMPLETE","revision":1,"createdAt":rfc3339_from_unix_millis(message.5),"importedAtEpochMs":message.5,"importedModel":message.6,"blocks":[{"kind":"TEXT","text":message.4}]}))
         }).collect::<Result<Vec<_>, String>>()?;
         let conversation = json!({"id":conversation_id,"title":title,"revision":1,"projectId":Value::Null,"pinned":false,"archived":false,"deleted":false,"createdAt":rfc3339_from_unix_millis(messages[0].5),"updatedAt":rfc3339_from_unix_millis(messages.iter().map(|message| message.5).max().unwrap_or(messages[0].5)),"importedFrom":format!("{}_ZIP",provider),"currentLeafId":leaf,"messages":imported_messages});
-        exchange
-            .as_object_mut()
-            .ok_or_else(|| json_error("本地工作区根无效"))?
-            .get_mut("conversations")
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| json_error("本地会话集合无效"))?
-            .push(conversation);
-        let semantic_hash = refresh_exchange_hash(&mut exchange)?;
-        validate_exchange(&exchange)?;
-        transaction
-            .execute(
-                "UPDATE workspace_exchange SET exchange_json=?1 WHERE workspace_id=?2",
-                params![canonical_json(&exchange)?, workspace_id],
-            )
-            .map_err(|_| json_error("ZIP 会话未写入"))?;
-        self.rebuild_local_search_index(&transaction, &workspace_id, &exchange)?;
-        transaction
-            .execute(
-                "UPDATE workspaces SET semantic_hash=?1 WHERE id=?2",
-                params![semantic_hash, workspace_id],
-            )
-            .map_err(|_| json_error("ZIP workspace hash 未更新"))?;
         transaction.execute("INSERT INTO p6k_zip_import_provenance(conversation_id,task_id,workspace_id,provider,source_conversation_id,package_hash,content_hash,imported_at_ms,adapter_id,adapter_version) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'p6k-zip',3)",params![conversation_id,task_id,workspace_id,provider,source_id,package_hash,content_hash,local_now_millis()]).map_err(|_| json_error("ZIP provenance 未写入"))?;
         transaction.execute("INSERT INTO p6k_zip_import_receipts(workspace_id,provider,source_conversation_id,package_hash,conversation_id,content_hash,committed_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![workspace_id,provider,source_id,package_hash,conversation_id,content_hash,local_now_millis()]).map_err(|_| json_error("ZIP receipt 未写入"))?;
         transaction
@@ -12646,9 +12784,7 @@ impl DesktopWorkspaceStore {
                 .map_err(|_| json_error("ZIP 消息身份账本未写入"))?;
         }
         transaction.execute("UPDATE p6k_zip_import_items SET status='COMMITTED',conversation_id=?3 WHERE task_id=?1 AND id=?2",params![task_id,item_id,conversation_id]).map_err(|_| json_error("ZIP 项目状态未写入"))?;
-        transaction
-            .commit()
-            .map_err(|_| json_error("ZIP 会话提交未完成；已回滚"))
+        Ok(Some((None, conversation)))
     }
 
     fn read_p6k_zip_import_task(
@@ -14396,6 +14532,24 @@ impl DesktopWorkspaceStore {
         let row: (String, String, String, String) = connection.query_row("SELECT w.title, w.semantic_hash, w.package_hash, x.exchange_json FROM workspaces w JOIN workspace_exchange x ON x.workspace_id=w.id WHERE w.id=?1", [workspace_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).map_err(|_| json_error("工作区不存在"))?;
         let mut exchange: Value =
             serde_json::from_str(&row.3).map_err(|_| json_error("本地交换 IR 无法读取"))?;
+        if let Some(conversations) = exchange.get_mut("conversations").and_then(Value::as_array_mut) {
+            Self::decorate_workspace_conversations(connection, workspace_id, conversations)?;
+        }
+        Self::projection_from_exchange_at(
+            root,
+            workspace_id.to_owned(),
+            row.0,
+            row.1,
+            row.2,
+            exchange,
+        )
+    }
+
+    fn decorate_workspace_conversations(
+        connection: &Connection,
+        workspace_id: &str,
+        conversations: &mut [Value],
+    ) -> Result<(), String> {
         // A PARTIAL label is only a transcript fact. The attempt owner decides whether work is
         // still live, so a stale or legacy partial can never trap the user in “正在生成”.
         let search_coverage = attachment_search_checkpoint_v1::workspace_coverage(connection, workspace_id).map_err(|_| json_error("无法读取附件检索范围"))?;
@@ -14452,122 +14606,110 @@ impl DesktopWorkspaceStore {
             .iter()
             .map(|(_, user_id, _, _, created_at_ms, _, _, _, _)| (user_id.clone(), *created_at_ms))
             .collect::<HashMap<_, _>>();
-        if let Some(conversations) = exchange
-            .get_mut("conversations")
-            .and_then(Value::as_array_mut)
-        {
-            for conversation in conversations {
-                let estimated_usage_by_message = conversation
-                    .get("messages")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|message| {
-                        let id = message.get("id").and_then(Value::as_str)?;
-                        let (_, _, _, input_tokens, output_tokens, _, _) =
-                            runtime_by_message.get(id)?;
-                        (input_tokens.is_none() || output_tokens.is_none()).then(|| {
-                            (
-                                id.to_owned(),
-                                ordinary_chat_estimated_usage(conversation, id),
-                            )
-                        })
+        for conversation in conversations {
+            let estimated_usage_by_message = conversation
+                .get("messages")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|message| {
+                    let id = message.get("id").and_then(Value::as_str)?;
+                    let (_, _, _, input_tokens, output_tokens, _, _) =
+                        runtime_by_message.get(id)?;
+                    (input_tokens.is_none() || output_tokens.is_none()).then(|| {
+                        (
+                            id.to_owned(),
+                            ordinary_chat_estimated_usage(conversation, id),
+                        )
                     })
-                    .collect::<HashMap<_, _>>();
-                if let Some(messages) = conversation
-                    .get_mut("messages")
-                    .and_then(Value::as_array_mut)
-                {
-                    for message in messages {
-                        let message_id = message
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned();
-                        if let Some(object) = message.as_object_mut() {
-                            object.remove("attachmentSearchCoverage");
-                            if let Some(coverage) = search_coverage.get(&message_id) {
-                                object.insert("attachmentSearchCoverage".into(), coverage.clone());
-                            }
+                })
+                .collect::<HashMap<_, _>>();
+            if let Some(messages) = conversation
+                .get_mut("messages")
+                .and_then(Value::as_array_mut)
+            {
+                for message in messages {
+                    let message_id = message
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    if let Some(object) = message.as_object_mut() {
+                        object.remove("attachmentSearchCoverage");
+                        if let Some(coverage) = search_coverage.get(&message_id) {
+                            object.insert("attachmentSearchCoverage".into(), coverage.clone());
                         }
-                        // Pre-2026-09 desktop builds wrote a fixed display timestamp. Preserve
-                        // imported/static timestamps, but recover ordinary-chat timestamps from
-                        // the local Attempt when that durable fact exists.
-                        if message.get("createdAt").and_then(Value::as_str)
-                            == Some("2026-08-13T00:00:00Z")
-                        {
-                            let recorded_at = runtime_by_message
-                                .get(&message_id)
-                                .map(|(_, _, created_at_ms, _, _, _, _)| *created_at_ms)
-                                .or_else(|| created_by_user_message.get(&message_id).copied());
-                            if let Some(recorded_at) = recorded_at.filter(|value| *value > 0) {
-                                message["createdAt"] =
-                                    Value::String(rfc3339_from_unix_millis(recorded_at));
-                            }
+                    }
+                    // Pre-2026-09 desktop builds wrote a fixed display timestamp. Preserve
+                    // imported/static timestamps, but recover ordinary-chat timestamps from
+                    // the local Attempt when that durable fact exists.
+                    if message.get("createdAt").and_then(Value::as_str)
+                        == Some("2026-08-13T00:00:00Z")
+                    {
+                        let recorded_at = runtime_by_message
+                            .get(&message_id)
+                            .map(|(_, _, created_at_ms, _, _, _, _)| *created_at_ms)
+                            .or_else(|| created_by_user_message.get(&message_id).copied());
+                        if let Some(recorded_at) = recorded_at.filter(|value| *value > 0) {
+                            message["createdAt"] =
+                                Value::String(rfc3339_from_unix_millis(recorded_at));
                         }
-                        if let Some((
-                            state,
-                            _,
-                            _,
-                            input_tokens,
-                            output_tokens,
-                            cached_input_tokens,
-                            latency_ms,
-                        )) = runtime_by_message.get(&message_id)
-                        {
-                            if state == "COMPLETED" {
-                                if message.get("run").is_none() {
-                                    if let Some(latency_ms) = latency_ms.filter(|value| *value > 0)
-                                    {
-                                        message["run"] = json!({"durationMs":latency_ms});
-                                    }
-                                }
-                                let provider_usage_missing = input_tokens.is_none()
-                                    && output_tokens.is_none() && cached_input_tokens.is_none();
-                                if provider_usage_missing && message.get("estimatedUsage").is_none()
+                    }
+                    if let Some((
+                        state,
+                        _,
+                        _,
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        latency_ms,
+                    )) = runtime_by_message.get(&message_id)
+                    {
+                        if state == "COMPLETED" {
+                            if message.get("run").is_none() {
+                                if let Some(latency_ms) = latency_ms.filter(|value| *value > 0)
                                 {
-                                    if let Some(estimated) =
-                                        estimated_usage_by_message.get(&message_id)
-                                    {
-                                        message["estimatedUsage"] = estimated.clone();
-                                    }
-                                } else if !provider_usage_missing && message.get("usage").is_none()
-                                {
-                                    message["usage"] = json!({"inputTokens":input_tokens,"outputTokens":output_tokens,"cachedInputTokens":cached_input_tokens});
+                                    message["run"] = json!({"durationMs":latency_ms});
                                 }
                             }
-                        }
-                        if message.get("delivery").and_then(Value::as_str) != Some("PARTIAL") {
-                            continue;
-                        }
-                        let runtime = message
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .and_then(|id| runtime_by_message.get(id))
-                            .map(|(state, code, _, _, _, _, _)| {
-                                if matches!(state.as_str(), "PENDING" | "RUNNING") {
-                                    ("RUNNING", None)
-                                } else {
-                                    ("TERMINAL", code.clone())
+                            let provider_usage_missing = input_tokens.is_none()
+                                && output_tokens.is_none() && cached_input_tokens.is_none();
+                            if provider_usage_missing && message.get("estimatedUsage").is_none()
+                            {
+                                if let Some(estimated) =
+                                    estimated_usage_by_message.get(&message_id)
+                                {
+                                    message["estimatedUsage"] = estimated.clone();
                                 }
-                            })
-                            .unwrap_or(("MISSING", Some("LOCAL_RUNTIME_STATE_MISSING".into())));
-                        message["runtimeState"] = Value::String(runtime.0.into());
-                        if let Some(code) = runtime.1 {
-                            message["runtimeSafeErrorCode"] = Value::String(code);
+                            } else if !provider_usage_missing && message.get("usage").is_none()
+                            {
+                                message["usage"] = json!({"inputTokens":input_tokens,"outputTokens":output_tokens,"cachedInputTokens":cached_input_tokens});
+                            }
                         }
+                    }
+                    if message.get("delivery").and_then(Value::as_str) != Some("PARTIAL") {
+                        continue;
+                    }
+                    let runtime = message
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| runtime_by_message.get(id))
+                        .map(|(state, code, _, _, _, _, _)| {
+                            if matches!(state.as_str(), "PENDING" | "RUNNING") {
+                                ("RUNNING", None)
+                            } else {
+                                ("TERMINAL", code.clone())
+                            }
+                        })
+                        .unwrap_or(("MISSING", Some("LOCAL_RUNTIME_STATE_MISSING".into())));
+                    message["runtimeState"] = Value::String(runtime.0.into());
+                    if let Some(code) = runtime.1 {
+                        message["runtimeSafeErrorCode"] = Value::String(code);
                     }
                 }
             }
         }
-        Self::projection_from_exchange_at(
-            root,
-            workspace_id.to_owned(),
-            row.0,
-            row.1,
-            row.2,
-            exchange,
-        )
+        Ok(())
     }
 
     fn projection_from_exchange(
@@ -14605,7 +14747,7 @@ impl DesktopWorkspaceStore {
                 .map(|metadata| metadata.len())
                 .unwrap_or(0);
         }
-        let high_sensitive = exchange.to_string().contains("HIGH_SENSITIVE");
+        let high_sensitive = exchange_contains_high_sensitive(&exchange);
         Ok(WorkspaceProjection {
             summary: WorkspaceSummary {
                 id,
@@ -20788,37 +20930,36 @@ fn set_conversation_favorite_and_queue_sync(
 }
 
 #[tauri::command]
-fn read_desktop_conversation_read_state(
-    state: AreaState<'_>,
+async fn read_desktop_conversation_read_state(
+    app: AreaAppHandle,
     workspace_id: String,
     observed_conversation_id: Option<String>,
 ) -> Result<desktop_conversation_read_state_v1::Projection, String> {
-    if state.startup_mode == DesktopStartupMode::UiSchemaDiagnostic {
-        let connection = state
-            .store
-            .lock()
-            .map_err(|_| json_error("Desktop store 被锁定"))?
-            .connection()?;
-        return desktop_conversation_read_state_v1::read_projection_without_writes(
-            &connection,
-            &workspace_id,
-        )
-        .map_err(|error| json_error(&error));
-    }
-    // Keep the owner lock for the whole read-and-seed transaction. Runtime completion and the
-    // follow-up title event can otherwise start two independent SQLite write transactions here.
-    let store = state
-        .store
-        .lock()
-        .map_err(|_| json_error("Desktop store 被锁定"))?;
-    let mut connection = store.connection()?;
-    desktop_conversation_read_state_v1::read_projection(
-        &mut connection,
-        &workspace_id,
-        observed_conversation_id.as_deref(),
-        system_now_millis(),
+    let diagnostic = app.area_state()?.startup_mode == DesktopStartupMode::UiSchemaDiagnostic;
+    run_desktop_store_blocking(
+        app,
+        "Desktop store 被锁定",
+        "会话已读状态后台读取线程异常",
+        move |store| {
+            // Keep the owner lock around the read-and-seed transaction.
+            let mut connection = store.connection()?;
+            if diagnostic {
+                return desktop_conversation_read_state_v1::read_projection_without_writes(
+                    &connection,
+                    &workspace_id,
+                )
+                .map_err(|error| json_error(&error));
+            }
+            desktop_conversation_read_state_v1::read_projection(
+                &mut connection,
+                &workspace_id,
+                observed_conversation_id.as_deref(),
+                system_now_millis(),
+            )
+            .map_err(|error| json_error(&error))
+        },
     )
-    .map_err(|error| json_error(&error))
+    .await
 }
 
 #[tauri::command]
@@ -21996,16 +22137,14 @@ fn stage_chatgpt_export_selected(
 }
 
 #[tauri::command]
-fn stage_p6k_zip_import_selected(
-    state: AreaState<'_>,
+async fn stage_p6k_zip_import_selected(
+    app: AreaAppHandle,
     args: P6kZipImportSelectionArgs,
 ) -> Result<P6kZipImportTaskProjection, String> {
-    let _execution = BlockingBusinessExecution::begin(&state.blocking_business_executions)?;
-    state
-        .store
-        .lock()
-        .map_err(|_| json_error("Desktop store 被锁定"))?
-        .stage_p6k_zip_import_selected(args)
+    run_desktop_store_blocking(app, "ZIP 导入数据区被锁定", "ZIP 导入后台任务异常", move |store| {
+        store.stage_p6k_zip_import_selected(args)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -22043,15 +22182,17 @@ fn delete_p6k_zip_import_batch(state: AreaState<'_>, task_id: String) -> Result<
 }
 
 #[tauri::command]
-fn read_latest_p6k_zip_import_task(
-    state: AreaState<'_>,
+async fn read_latest_p6k_zip_import_task(
+    app: AreaAppHandle,
     workspace_id: String,
 ) -> Result<Option<P6kZipImportTaskProjection>, String> {
-    state
-        .store
-        .lock()
-        .map_err(|_| json_error("Desktop store 被锁定"))?
-        .read_latest_p6k_zip_import_task(&workspace_id)
+    run_desktop_store_blocking(
+        app,
+        "Desktop store 被锁定",
+        "ZIP 导入记录后台读取线程异常",
+        move |store| store.read_latest_p6k_zip_import_task(&workspace_id),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -22352,6 +22493,16 @@ async fn list_desktop_workspaces(app: AreaAppHandle) -> Result<Vec<WorkspaceSumm
         app,
         "工作区列表后台读取线程异常",
         move |paths| paths.list_workspaces(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn read_desktop_startup_workspace_index(app: AreaAppHandle) -> Result<Vec<StartupWorkspaceEntry>, String> {
+    run_desktop_area_store_paths_blocking(
+        app,
+        "启动聊天来源后台读取线程异常",
+        |paths| paths.startup_workspace_index(),
     )
     .await
 }
@@ -23063,6 +23214,20 @@ async fn read_desktop_workspace(
 }
 
 #[tauri::command]
+async fn read_desktop_search_conversation(
+    app: AreaAppHandle,
+    workspace_id: String,
+    conversation_id: String,
+) -> Result<Option<Value>, String> {
+    run_desktop_area_store_paths_blocking(
+        app,
+        "搜索命中的会话后台读取线程异常",
+        move |paths| paths.search_conversation(&workspace_id, &conversation_id),
+    )
+    .await
+}
+
+#[tauri::command]
 async fn read_desktop_knowledge_duplicates(
     app: AreaAppHandle,
     workspace_id: String,
@@ -23690,6 +23855,80 @@ async fn share_desktop_attachment(
         Err(json_error("当前平台尚未提供受控系统分享适配器"))
     }
 }
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedCitationArgs {
+    workspace_id: String,
+    conversation_id: String,
+    message_id: String,
+    references: Vec<String>,
+}
+
+#[tauri::command]
+async fn read_desktop_imported_citation_sources(
+    state: AreaState<'_>,
+    args: ImportedCitationArgs,
+) -> Result<desktop_imported_sources::ResolvedSources, String> {
+    use desktop_imported_sources::{reference_appears, valid_reference, VerifiedImport};
+
+    if args.references.is_empty() || args.references.len() > 64
+        || args.references.iter().any(|value| !valid_reference(value))
+    {
+        return Err(json_error("来源引用编号无效"));
+    }
+    let import = {
+        let store = state.store.lock().map_err(|_| json_error("本机聊天暂不可读"))?;
+        let connection = store.connection()?;
+        let message: String = connection.query_row(
+            "SELECT m.value FROM workspace_exchange AS w, json_each(w.exchange_json,'$.conversations') AS c,
+                json_each(c.value,'$.messages') AS m
+             WHERE w.workspace_id=?1 AND json_extract(c.value,'$.id')=?2
+                AND json_extract(c.value,'$.importedFrom')='CHATGPT_ZIP'
+                AND COALESCE(json_extract(c.value,'$.deleted'),0)=0
+                AND json_extract(m.value,'$.id')=?3 AND json_extract(m.value,'$.role')='assistant'",
+            params![args.workspace_id, args.conversation_id, args.message_id],
+            |row| row.get(0),
+        ).map_err(|_| json_error("原引用消息已不可用"))?;
+        let message: Value = serde_json::from_str(&message).map_err(|_| json_error("原引用消息不可读"))?;
+        let contains_reference = |reference: &String| message.get("blocks").and_then(Value::as_array)
+            .into_iter().flatten().filter_map(|block| block.get("text").and_then(Value::as_str))
+            .any(|text| reference_appears(text, reference));
+        if !args.references.iter().all(contains_reference) {
+            return Err(json_error("来源编号不属于这条回复"));
+        }
+        let (source_message_id, task_id, storage_key, sha256, byte_count): (String, String, String, String, u64) = connection
+            .query_row(
+                "SELECT l.source_object_id,t.id,t.storage_key,t.package_hash,t.byte_count
+                 FROM p6k_zip_import_provenance p
+                 JOIN p6k_zip_official_identity_ledger l
+                    ON l.workspace_id=p.workspace_id AND l.provider=p.provider AND l.parent_source_object_id=p.source_conversation_id
+                 JOIN p6k_zip_import_tasks t ON t.id=p.task_id AND t.workspace_id=p.workspace_id
+                    AND t.provider=p.provider AND t.package_hash=p.package_hash
+                 WHERE p.workspace_id=?1 AND p.conversation_id=?2 AND p.provider='CHATGPT'
+                    AND l.entity_kind='MESSAGE' AND l.state='IMPORTED' AND l.local_object_id=?3",
+                params![args.workspace_id, args.conversation_id, args.message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            ).map_err(|_| json_error("这条回复没有可回查的 ChatGPT 原包"))?;
+        if storage_key != format!("p6k-zip-import-assets/{task_id}/package.zip")
+            || !task_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || !is_sha256(&sha256)
+        {
+            return Err(json_error("ChatGPT 原包归属无效"));
+        }
+        let path = store.root.join(storage_key).canonicalize()
+            .map_err(|_| json_error("本机留存的 ChatGPT 原包已不可用"))?;
+        let root = store.root.canonicalize().map_err(|_| json_error("聊天资料目录不可读"))?;
+        if !path.starts_with(root.join("p6k-zip-import-assets").join(task_id)) {
+            return Err(json_error("ChatGPT 原包位置无效"));
+        }
+        VerifiedImport { path, sha256, byte_count, source_message_id }
+    };
+    tauri::async_runtime::spawn_blocking(move || desktop_imported_sources::resolve_import(import, &args.references))
+        .await.map_err(|_| json_error("来源读取任务异常"))?
+}
+
 
 fn validated_desktop_source_link(href: &str) -> Result<Url, String> {
     let url = Url::parse(href.trim()).map_err(|_| json_error("来源网站地址无效"))?;
@@ -25052,7 +25291,7 @@ fn activate_desktop_reminder_notification_target(
     let Some(window) = app.get_webview_window("main") else {
         return Err(json_error("提醒通知主窗口不可用"));
     };
-    if !desktop_windows_acceptance::presentation_allowed(cfg!(windows), &app.config().identifier,
+    if !desktop_main_content_ready() || !desktop_windows_acceptance::presentation_allowed(cfg!(windows), &app.config().identifier,
         std::env::args().any(|arg|arg=="--windows-acceptance-visible")) {
         return Ok(true); // The target is valid; presentation remains suppressed in hidden acceptance.
     }
@@ -28262,6 +28501,8 @@ fn reconcile_desktop_background_runtime(
         Ok(false) => (false, "NOT_REQUIRED"),
         Err(code) if code == "UNSUPPORTED" => (false, "UNSUPPORTED"),
         Err(code) if code == "REMOVE_FAILED" => (true, "REMOVE_FAILED"),
+        Err(code) if code == "INSTALL_ACCESS_DENIED" => (false, "INSTALL_ACCESS_DENIED"),
+        Err(code) if code == "INSTALL_UNSUPPORTED_ACCOUNT" => (false, "INSTALL_UNSUPPORTED_ACCOUNT"),
         Err(_) => (false, "INSTALL_FAILED"),
     };
     record_desktop_background_runtime_all(&state, desired, installed, safe_code, &label)
@@ -28566,7 +28807,7 @@ pub fn run() {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             reopen_desktop_window_lifecycle(app);
             let _ = desktop_reminder_notification_v1::record_windows_activation(app, &args);
-            if desktop_windows_acceptance::presentation_allowed(true, &app.config().identifier,
+            if desktop_main_content_ready() && desktop_windows_acceptance::presentation_allowed(true, &app.config().identifier,
                 args.iter().any(|arg|arg=="--windows-acceptance-visible")) {
                 if let Some(window)=app.get_webview_window("main") {let _=window.show();let _=window.unminimize();let _=window.set_focus();}
             }
@@ -28704,8 +28945,6 @@ pub fn run() {
             desktop_windows_acceptance::validate_fixture_environment(
                 windows_acceptance_root.as_deref(), cfg!(windows), !isolated_normal_startup, |name| std::env::var_os(name),
             )?;
-            let show_windows_acceptance = windows_acceptance_root.is_some()
-                && std::env::args().any(|arg| arg == "--windows-acceptance-visible");
             if (cfg!(windows) || windows_acceptance_root.is_some()) && std::env::args().any(|arg|
                 ["--p6h-acceptance", "--p6i-acceptance", "--p6j-acceptance", "--fb-p6-050-acceptance"].contains(&arg.as_str())) {
                 return Err("Windows 独立验收不能混用旧命令行夹具".into());
@@ -29130,11 +29369,6 @@ pub fn run() {
                 desktop_window_state_v1::install_desktop_window_state_persistence(app, isolated_window_state_path);
                 if startup_mode == DesktopStartupMode::Normal { nanfeng_island_v1::install(app.handle()); }
             }
-            if show_windows_acceptance {
-                if let Some(window) = app.get_webview_window("main") {
-                    window.show().map_err(|_| "无法显示显式请求的隔离测试窗口")?;
-                }
-            }
             if background_cycle_enabled {
                 let background_app = AreaAppHandle::new(app.handle().clone(), DesktopDataArea::Chat);
                 tauri::async_runtime::spawn(async move {
@@ -29335,9 +29569,11 @@ pub fn run() {
             read_p6h_diagnostics_status,
             import_staged_exchange_as_new_workspace,
             list_desktop_workspaces,
+            read_desktop_startup_workspace_index,
             ensure_desktop_local_workspace,
             reference_desktop_message_to_other_area,
             read_desktop_workspace,
+            read_desktop_search_conversation,
             read_desktop_knowledge_duplicates,
             read_desktop_cloud_workspace_projections,
             search_desktop_local_index,
@@ -29368,10 +29604,12 @@ pub fn run() {
             open_desktop_attachment_with_system,
             share_desktop_attachment,
             open_desktop_source_link,
+            read_desktop_imported_citation_sources,
             export_desktop_attachment_to_selected_path,
             export_desktop_workspace_to_selected_path,
             write_desktop_markdown_to_selected_path,
             close_desktop_window_after_flush,
+            present_desktop_main_content,
             nanfeng_island_v1::read_generation_island,
             nanfeng_island_v1::generation_island_action,
             nanfeng_island_v1::generation_island_visibility,
@@ -29588,6 +29826,32 @@ fn start_desktop_window_exit_drain(app:&tauri::AppHandle)->Result<(),String> {
     }).is_err() {WINDOW_EXIT_DRAIN.finish(epoch);return Err(json_error("无法安排安全退出等待"));}
     Ok(())
 }
+#[tauri::command]
+fn present_desktop_main_content(window: tauri::WebviewWindow) -> Result<bool, String> {
+    use std::sync::atomic::Ordering;
+    if window.label() != "main" {
+        return Err(json_error("只允许主界面完成启动呈现"));
+    }
+    if !cfg!(windows) {
+        return Ok(false);
+    }
+    let allowed = desktop_windows_acceptance::presentation_allowed(
+        true,
+        &window.app_handle().config().identifier,
+        std::env::args().any(|arg| arg == "--windows-acceptance-visible"),
+    );
+    if allowed && !desktop_main_content_ready() {
+        window.show().map_err(|_| json_error("无法显示已就绪的主窗口"))?;
+        let _ = window.set_focus();
+    }
+    WINDOWS_MAIN_CONTENT_READY.store(true, Ordering::Release);
+    Ok(allowed)
+}
+
+fn desktop_main_content_ready() -> bool {
+    !cfg!(windows) || WINDOWS_MAIN_CONTENT_READY.load(std::sync::atomic::Ordering::Acquire)
+}
+
 #[tauri::command]
 fn close_desktop_window_after_flush(app:AreaAppHandle)->Result<&'static str,String> {
     let root=app.root_state();
@@ -30738,6 +31002,82 @@ mod tests {
         release.send(()).unwrap();
         worker.join().unwrap();
         assert_eq!(*active.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn p6k_chatgpt_zip_preserves_visible_text_across_recap_and_fork_nodes() {
+        let fork = |id: &str, time| json!({"id":id,"title":"Synthetic","create_time":1,"update_time":5,"mapping":{
+            "shared":{"parent":null,"message":{"author":{"role":"user"},"create_time":time,"content":{"parts":["Visible prompt"]}}},
+            "hidden":{"parent":"shared","message":{"author":{"role":"assistant"},"content":{"content_type":"thoughts","thoughts":["Do not import"]}}},
+            "recap":{"parent":"hidden","message":{"author":{"role":"assistant"},"content":{"content_type":"reasoning_recap","content":"Do not import"}}},
+            "audio":{"parent":"recap","message":{"author":{"role":"assistant"},"create_time":2,"content":{"content_type":"multimodal_text","parts":[{"content_type":"audio_transcription","text":"Visible caption"}]}}}
+        }});
+        let mut second = fork("fork-b", 4);
+        let nodes = second["mapping"].as_object_mut().unwrap();
+        let reply = nodes.remove("audio").unwrap();
+        nodes.insert("audio-b".to_owned(), reply);
+        let bytes = serde_json::to_vec(&json!([fork("fork-a", 3), second])).unwrap();
+        let candidates = p6k_normalize_chatgpt_candidates(
+            parse_p6k_chatgpt_export_with_limit(&bytes, 1024 * 1024, &BTreeSet::new()).unwrap(),
+        );
+        for candidate in candidates {
+            let messages = candidate.unwrap().messages;
+            assert_eq!(messages.len(), 2);
+            assert_eq!(messages[1].text, "Visible caption");
+            assert_eq!(messages[1].parent_source_id.as_deref(), Some("shared"));
+        }
+    }
+
+    #[test]
+    fn p6k_read_only_export_compatibility() {
+        let Some(path) = std::env::var_os("NANFENG_AI_P6K_LOCAL_AUDIT_ARCHIVE") else { return; };
+        let path = PathBuf::from(path);
+        let entries = p6k_inventory(&path, "CHATGPT").unwrap();
+        let present = entries.into_iter().map(|entry| entry.0).collect::<BTreeSet<_>>();
+        let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+        let mut candidates = Vec::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            if entry.is_dir() || !p6k_chatgpt_conversation_entry(entry.name()) { continue; }
+            let mut bytes = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut bytes).unwrap();
+            candidates.extend(parse_p6k_chatgpt_export_with_limit(&bytes, P6K_ZIP_MAX_ENTRY_BYTES as usize, &present).unwrap());
+        }
+        assert!(!candidates.is_empty());
+        let candidates = p6k_normalize_chatgpt_candidates(candidates);
+        let mut result = BTreeMap::new();
+        for candidate in candidates {
+            let code = match candidate {
+                Ok(_) => "VISIBLE",
+                Err(reason) if reason.contains("没有可安全导入的文本") => "EMPTY",
+                Err(reason) if reason.contains("全局图引用") => "GRAPH_REFERENCE",
+                Err(reason) if reason.contains("唯一无环可达树") => "GRAPH_ROOT",
+                Err(reason) if reason.contains("content") => "CONTENT",
+                Err(_) => "OTHER",
+            };
+            *result.entry(code).or_insert(0) += 1;
+        }
+        eprintln!("P6K_READ_ONLY_AUDIT {}", serde_json::to_string(&result).unwrap());
+    }
+
+    #[test]
+    fn p6k_chatgpt_zip_accepts_nested_reference_metadata_with_a_fixed_depth_limit() {
+        // Build the observed shape using a bounded number of nested arrays and objects.
+        let reference = |levels| {
+            (0..levels).fold(json!({"kind":"test-reference"}), |child, _| json!({"children":[child]}))
+        };
+        let export = |reference| json!([{"id":"conversation-a","title":"Test","create_time":1,"update_time":2,"mapping":{
+            "m-user":{"parent":null,"message":{"author":{"role":"user"},"content":{"parts":["Visible text"]},"metadata":{"content_references":[reference]}}}
+        }}]);
+        let valid = serde_json::to_vec(&export(reference(10))).unwrap();
+        let assets = BTreeSet::new();
+        assert!(validate_chatgpt_strict_json(&valid).is_err());
+        assert!(parse_p6k_chatgpt_export_with_limit(&valid, 1024 * 1024, &assets).unwrap()[0].is_ok());
+        assert!(p6k_official_occurrences_from_json(&valid, &assets).unwrap().is_empty());
+        let too_deep = serde_json::to_vec(&export(reference(16))).unwrap();
+        assert!(parse_p6k_chatgpt_export_with_limit(&too_deep, 1024 * 1024, &assets).is_err());
+        assert!(p6k_official_occurrences_from_json(&too_deep, &assets).is_err());
+        assert!(validate_chatgpt_json_depth(br#"[{"id":"one","id":"two"}]"#, P6K_CHATGPT_ZIP_MAX_JSON_DEPTH).is_err());
     }
 
     #[test]
@@ -32081,7 +32421,7 @@ mod tests {
             writer.write_all(b"pixels").unwrap();
             writer.finish().unwrap();
         }
-        let inventory = p6k_inventory(&safe).unwrap();
+        let inventory = p6k_inventory(&safe, "CHATGPT").unwrap();
         assert_eq!(inventory.len(), 2);
         assert_eq!(inventory[0].3, "application/json");
         let traversal = directory.path().join("traversal.zip");
@@ -32094,7 +32434,7 @@ mod tests {
             writer.write_all(b"{}").unwrap();
             writer.finish().unwrap();
         }
-        assert!(p6k_inventory(&traversal).is_err());
+        assert!(p6k_inventory(&traversal, "CHATGPT").is_err());
     }
 
     #[test]

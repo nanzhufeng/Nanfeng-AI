@@ -258,6 +258,29 @@ test('FB-P6-039 keeps attachment previews as role-aligned siblings of text surfa
   assert.ok(shell.includes('chat-attachment-info-overlay'));
 });
 
+test('conversation omits empty text bubbles and keeps attachment-only messages actionable', () => {
+  const file = { kind: 'ASSET_REF', asset: { id: 'photo', displayName: '截图.png', mimeType: 'image/png' } };
+  const text = value => ({ kind: 'TEXT', text: value });
+  const messages = [
+    { id: 'photo-with-empty-text', role: 'user', blocks: [text(''), file] },
+    { id: 'blank-only', role: 'user', blocks: [text(' \r\n\t　')] },
+    { id: 'photo-with-caption', role: 'user', blocks: [text(''), file, text('请查看截图')] },
+    { id: 'assistant-blank-with-photo', role: 'assistant', blocks: [file, text('\n')] },
+  ].map(message => ({ ...message, createdAt: '2026-08-14T00:00:00Z' }));
+  const data = {
+    summary: { id: 'workspace-attachments' },
+    exchange: { conversations: [{ id: 'imported-chat', title: '附件会话', revision: 1, importedFrom: 'CHATGPT_ZIP', messages }] },
+  };
+  const rendered = renderChatFirstShell({ data, native: true, selectedConversationId: 'imported-chat', pane: 'chat' });
+  const article = id => rendered.split(`data-message-id="${id}"`)[1].split('</article>')[0];
+  assert.doesNotMatch(article('photo-with-empty-text'), /chat-message-bubble/);
+  assert.match(article('photo-with-empty-text'), /chat-image-attachment[^>]*data-action="open-image-preview"/);
+  assert.doesNotMatch(article('blank-only'), /chat-message-bubble/);
+  assert.match(article('photo-with-caption'), /class="chat-message-body[^"]*"><p>请查看截图<\/p><\/div>/);
+  assert.doesNotMatch(article('assistant-blank-with-photo'), /chat-message-bubble/);
+  assert.match(article('assistant-blank-with-photo'), /chat-image-attachment/);
+});
+
 test('desktop composer keeps the textarea visually borderless in every interaction state', () => {
   for (const token of ['.chat-composer {', 'border: 0;', '.chat-composer:focus-within { border-color: transparent; outline: 0;', '.chat-composer #chat-composer,', '.chat-composer #chat-composer:hover,', '.chat-composer #chat-composer:focus,', '.chat-composer #chat-composer:focus-visible {', 'resize: none;', 'border: 0 !important;', 'outline: 0 !important;', 'box-shadow: none !important;', 'appearance: none;', '-webkit-appearance: none;']) assert.ok(css.includes(token));
   for (const forbidden of ['.chat-composer:focus-within { border-color: var(--accent-orange)', '.chat-composer:focus-within { border-color: var(--accent-subtle-border)', '0 0 0 3px', 'border: 5px']) assert.ok(!css.includes(forbidden));
@@ -1039,6 +1062,7 @@ test('source dialog uses the Android source list with no explanatory copy and an
   const sourceDialog = source.slice(source.indexOf("state.dialog?.kind === 'source-links'"), source.indexOf("state.dialog?.kind === 'model-credential-saved'"));
   assert.match(sourceDialog, />关闭<\/button>/);
   assert.match(sourceDialog, /data-action="open-source-link"/);
+  assert.match(sourceDialog, /<a class="source-link-row" href=/);
   assert.match(sourceDialog, /data-href="\$\{escape\(href\)\}"/);
   assert.doesNotMatch(sourceDialog, /target="_blank"/);
   assert.match(sourceDialog, /<small>\$\{escape\(href\)\}<\/small>/);
@@ -1263,4 +1287,32 @@ test('missing public search evidence keeps saved text but offers regeneration in
     assert.match(failure, />重新生成<\/button>/);
     assert.doesNotMatch(failure, /回答未完成|从断点继续/);
   }
+});
+
+test('ChatGPT import history omits the unknown amount but later local replies keep their cost status', () => {
+  const history = {
+    id: 'import-history', role: 'assistant', delivery: 'COMPLETE', importedAtEpochMs: 1762000000000,
+    importedModel: 'gpt-6-pro', createdAt: '2025-11-01T14:13:20Z',
+    blocks: [{ kind: 'TEXT', text: '历史导入正文' }],
+  };
+  const continued = { id: 'local-followup', parentId: history.id, role: 'assistant',
+    delivery: 'COMPLETE', source: 'PROVIDER', attemptId: 'local-attempt',
+    blocks: [{ kind: 'TEXT', text: '新生成的回答' }] };
+  const render = (origin, first, followup) => {
+    const conv = { id: 'import-footer', title: '历史聊天', importedFrom: origin,
+      currentLeafId: followup.id, messages: [first, followup] };
+    return renderChatFirstShell({ data: { ...fixture, exchange: { ...fixture.exchange, conversations: [conv] } },
+      native: true, selectedConversationId: conv.id, pane: 'chat', connection: {} });
+  };
+  const article = (html, id) => html.match(new RegExp('<article[^>]*data-message-id="' + id + '"[\\s\\S]*?</article>'))?.[0];
+  for (const origin of ['CHATGPT_ZIP', 'CHATGPT_EXPORT']) {
+    const html = render(origin, history, continued);
+    const old = article(html, history.id);
+    assert.match(old, /<strong>gpt-6-pro<\/strong>/);
+    assert.doesNotMatch(old, /金额未知|chat-message-metadata-cost-separator/);
+    assert.match(article(html, continued.id), />金额未知<\/span>/);
+    const paid = render(origin, history, { ...continued, chargeMicros: 120000, currencyCode: 'CNY' });
+    assert.match(article(paid, continued.id), />¥0\.1200<\/span>/);
+  }
+  assert.match(article(render('CLAUDE_EXPORT', history, continued), history.id), />金额未知<\/span>/);
 });

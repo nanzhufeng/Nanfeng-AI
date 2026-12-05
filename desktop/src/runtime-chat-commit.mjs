@@ -49,7 +49,7 @@ export function commitRuntimeChatShell(app, html, preview = null) {
 export function commitRetainedChatShell(app, html, transcript, sidebar = null, preview = null) {
   if (transcript && (!transcript.isConnected || !app.contains(transcript))) return false;
   if (preview && (!preview.isConnected || !app.contains(preview))) return false;
-  if (!transcript && !preview) return false;
+  if (!transcript && !sidebar && !preview) return false;
   const template = document.createElement('template');
   template.innerHTML = html;
   const slot = template.content.querySelector('[data-preserved-transcript-slot]');
@@ -92,8 +92,9 @@ function patchChildren(parent, source, retained = new Map()) {
     const owner = retained.get(desired);
     while (current && !(owner ? current === owner : compatible(current, desired))) current = current.nextSibling;
     if (!current) {
-      const replacement = owner || desired.cloneNode(false);
-      if (!owner && desired.nodeType === 1) patchChildren(replacement, desired, retained);
+      const hasRetainedChild = !owner && desired.nodeType === 1 && [...retained.keys()].some(slot => desired.contains(slot));
+      const replacement = owner || desired.cloneNode(!hasRetainedChild);
+      if (hasRetainedChild) patchChildren(replacement, desired, retained);
       parent.insertBefore(replacement, cursor);
       continue;
     }

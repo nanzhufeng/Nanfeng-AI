@@ -12,6 +12,7 @@ function harness(pane = 'chat', action = 'select-workspace') {
   let handler, resolveRead;
   const owner = { dataArea: 'CHAT', pane, settingsSection: 'personalization', current: {summary:{id:'old'}}, runtimeInfo: action === 'select-chat-source' ? {platform:'windows'} : {}, error:'' };
   const context = vm.createContext({state:owner,native:true,workspaceUiEnabled,conversationReadStateRequestId:0,p6kManualLink:null,
+    isCloudMirrorChatSource: id => id.startsWith('workspace-cloud-'),
     app:{addEventListener(_name,fn){handler=fn;}},
     finishConversationBatchEditing(){},async flushOrdinaryComposerDraft(){},
     invoke(name){
@@ -42,10 +43,12 @@ test('workspace read from an old area cannot replace the active area',async()=>{
   h.finish();await task;assert.equal(replacement.current.summary.id,'work');assert.equal(h.owner.current.summary.id,'old');
 });
 
-test('Windows chat-source action uses the guarded source loader',async()=>{
- const h=harness('chat','select-chat-source');const task=h.begin();await turn();
+test('Windows chat-source action returns from import settings to the selected chat list',async()=>{
+ const h=harness('settings','select-chat-source');h.owner.settingsSection='data';const task=h.begin();await turn();
+ h.owner.sidebarConversationList='cloud';
  assert.equal(typeof h.finish,'function');assert.equal(h.owner.current.summary.id,'old');
  h.finish();await task;assert.equal(h.owner.current.summary.id,'next');assert.equal(h.owner.pane,'chat');assert.match(h.owner.status,/聊天记录来源/);assert.doesNotMatch(h.owner.status,/工作区/);
+ assert.equal(h.owner.sidebarConversationList,'recent');
 });
 test('a delayed chat-source receipt cannot replace a different active data area',async()=>{
  const h=harness('chat','select-chat-source');const task=h.begin();await turn();

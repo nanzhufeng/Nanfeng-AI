@@ -57,6 +57,7 @@
     "allow-open-desktop-attachment-with-system",
     "allow-share-desktop-attachment",
     "allow-open-desktop-source-link",
+    "allow-read-desktop-imported-citation-sources",
     "allow-export-desktop-attachment-to-selected-path",
     "allow-read-desktop-runtime-info",
     "allow-read-desktop-c16-visual-acceptance-state",

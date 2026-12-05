@@ -83,7 +83,7 @@ pub fn generation_island_action(window:tauri::WebviewWindow,key:String,action:St
         l.tasks.get(&key).map(|e|e.task.clone()).ok_or("任务已失效")?};
     task_open_policy(cfg!(windows),&task.data_area).map_err(str::to_owned)?;
     super::reopen_desktop_window_lifecycle(app);
-    if presentation_allowed(app) {if let Some(main)=app.get_webview_window("main") {main.show().map_err(|_|"主窗口未能显示")?;let _=main.unminimize();main.set_focus().map_err(|_|"主窗口未能激活")?;}}
+    if crate::desktop_main_content_ready() && presentation_allowed(app) {if let Some(main)=app.get_webview_window("main") {main.show().map_err(|_|"主窗口未能显示")?;let _=main.unminimize();main.set_focus().map_err(|_|"主窗口未能激活")?;}}
     app.emit_to("main","nanfeng-island-open-v1",task).map_err(|_|"未能打开对话".into())
 }
 /// The isolated hidden acceptance build never presents either window, including via explicit open IPC.

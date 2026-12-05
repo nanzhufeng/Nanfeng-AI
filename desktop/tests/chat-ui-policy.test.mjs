@@ -3,20 +3,32 @@ import test from 'node:test';
 import { renderLocalDataCleanupScopeDialog } from '../src/local-data-view.mjs';
 import { renderChatFirstShell } from '../src/chat-shell.mjs';
 import { renderAndroidSettingsShell } from '../src/android-settings-shell.mjs';
-import { chatUiActionAllowed, chatUiRoute, renderChatHistorySources } from '../src/chat-ui-policy.mjs';
+import { chatUiActionAllowed, chatUiRoute } from '../src/chat-ui-policy.mjs';
 
 const runtimeInfo = { platform: 'windows', dataAreasReady: true };
 const data = { summary: { id: 'chat-source' }, exchange: { conversations: [], projects: [], knowledge: [], memory: [], relations: [] } };
 const settings = { memoryEnabled: true, memoryRetrievalEnabled: true };
 
-test('Windows chat navigation excludes work modes and keeps reminders, transcription and historical chat collections', () => {
+test('Windows sidebar excludes both work navigation and chat source selectors', () => {
   const html = renderChatFirstShell({ data, native: true, pane: 'chat', composerDraft: '', runtimeInfo, productSettings: settings,
     workspaces: [{ id: 'chat-source', title: '聊天' }, { id: 'imported', title: '导入记录' }], status: '', error: '', connection: {} });
   assert.doesNotMatch(html, /data-action="(?:show-work|show-projects|show-knowledge|show-p8-inspect|select-workspace)"/);
   assert.match(html, /data-action="show-reminders"/);
   assert.match(html, /data-action="show-transcription"/);
-  assert.match(html, /data-action="select-chat-source" data-id="imported"/);
-  assert.doesNotMatch(html, /aria-label="产品模式"|本地工作区/);
+  assert.doesNotMatch(html, /data-action="select-chat-source"|聊天记录来源|导入记录|aria-label="产品模式"|本地工作区/);
+});
+
+test('Windows shows pinned and recent chats inside the selected local or cloud list', () => {
+  const local = [{ id: 'local-pin', title: '本地置顶示例', pinned: true }, { id: 'local-recent', title: '本地最近示例' }];
+  const cloud = [{ id: 'cloud-pin', title: '云端置顶示例', pinned: true }, { id: 'cloud-recent', title: '云端最近示例' }];
+  const context = { data: { ...data, exchange: { ...data.exchange, conversations: local } },
+    native: true, pane: 'chat', composerDraft: '', runtimeInfo, cloudConversations: cloud };
+  const localHtml = renderChatFirstShell({ ...context, sidebarConversationList: 'local' });
+  const cloudHtml = renderChatFirstShell({ ...context, sidebarConversationList: 'cloud' });
+  assert.match(localHtml, /aria-label="会话列表".*aria-label="置顶会话".*本地置顶示例.*aria-label="最近会话".*本地最近示例/s);
+  assert.doesNotMatch(localHtml, /云端置顶示例|云端最近示例/);
+  assert.match(cloudHtml, /aria-label="会话列表".*aria-label="云端置顶会话".*云端置顶示例.*aria-label="云端最近会话".*云端最近示例/s);
+  assert.doesNotMatch(cloudHtml, /本地置顶示例|本地最近示例/);
 });
 
 test('Windows settings show the history switch in personalization without exposing workspace tools', () => {
@@ -49,7 +61,8 @@ test('stale workspace routes cannot revive retired pages; memory and chat-source
 });
 
 test('history-source presentation escapes titles and preserves the source identity', () => {
-  const html = renderChatHistorySources(data, [{ id: 'chat-source', title: '<script>历史</script>' }, { id: 'other', title: '其他记录' }]);
+  const html = renderAndroidSettingsShell({ page: 'data', data, runtimeInfo, native: true,
+    chatSources: [{ id: 'chat-source', title: '<script>历史</script>' }, { id: 'other', title: '其他记录' }] });
   assert.match(html, /&lt;script&gt;历史&lt;\/script&gt;/);
   assert.match(html, /data-id="chat-source"[^>]*aria-current="true"/);
   assert.doesNotMatch(html, /<script>|select-workspace/);
@@ -119,7 +132,7 @@ test('before native runtime metadata arrives, Windows browser fallback hides ret
 test('Windows imported-history selector names the default local source as chat without exposing workspace wording', () => {
   const local = { id: 'workspace-local-synthetic', title: '本机工作区' };
   const imported = { id: 'imported-chat', title: 'ChatGPT 聊天记录' };
-  const html = renderChatFirstShell({ data: { ...data, summary: { id: local.id } }, native: true, pane: 'chat', composerDraft: '', runtimeInfo,
+  const html = renderChatFirstShell({ data: { ...data, summary: { id: local.id } }, native: true, pane: 'settings', settingsSection: 'data', composerDraft: '', runtimeInfo,
     workspaces: [local, imported], status: '', error: '', connection: {} });
   assert.ok(html.includes('本机聊天'), 'default local source has a chat label');
   assert.ok(!html.includes('本机工作区'), 'default internal workspace label is hidden');
@@ -128,6 +141,6 @@ test('Windows imported-history selector names the default local source as chat w
 });
 test('chat source presentation preserves user and imported names including workspace words', () => {
   const sources = [{ id: 'workspace-local-synthetic', title: '我的工作区笔记' }, { id: 'imported-chat', title: '本机工作区' }];
-  const html = renderChatHistorySources(data, sources);
+  const html = renderAndroidSettingsShell({ page: 'data', data, runtimeInfo, native: true, chatSources: sources });
   assert.ok(html.includes('我的工作区笔记')); assert.ok(html.includes('本机工作区'));
 });

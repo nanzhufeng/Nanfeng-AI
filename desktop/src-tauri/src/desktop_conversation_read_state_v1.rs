@@ -5,7 +5,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -278,22 +278,26 @@ fn workspace_conversation_ids(
             |row| row.get(0),
         )
         .map_err(|_| "会话已读工作区不存在".to_owned())?;
-    let exchange: Value =
+    // Read watermarks need membership only. Skip message bodies and attachments.
+    #[derive(Deserialize)]
+    struct ConversationMembership<'a> {
+        #[serde(borrow)]
+        conversations: Vec<ConversationIdentity<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct ConversationIdentity<'a> {
+        #[serde(borrow)]
+        id: Cow<'a, str>,
+    }
+
+    let exchange: ConversationMembership<'_> =
         serde_json::from_str(&raw).map_err(|_| "会话已读工作区无效".to_owned())?;
     exchange
-        .get("conversations")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "会话集合无效".to_owned())?
-        .iter()
+        .conversations
+        .into_iter()
         .map(|conversation| {
-            conversation
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "会话标识无效".to_owned())
-                .and_then(|id| {
-                    validate_id(id)?;
-                    Ok(id.to_owned())
-                })
+            validate_id(&conversation.id)?;
+            Ok(conversation.id.into_owned())
         })
         .collect()
 }
@@ -304,15 +308,24 @@ fn seed_missing(
     conversation_ids: &BTreeSet<String>,
     now_ms: i64,
 ) -> Result<(), String> {
-    for conversation_id in conversation_ids {
-        transaction
-            .execute(
-                "INSERT OR IGNORE INTO desktop_conversation_read_markers_v1(
-                    workspace_id,conversation_id,last_read_at_ms,latest_completed_at_ms,
-                    latest_completed_message_id,manual_unread_at_ms
-                 ) VALUES(?1,?2,?3,0,NULL,NULL)",
-                params![workspace_id, conversation_id, now_ms],
-            )
+    let mut existing = transaction
+        .prepare("SELECT conversation_id FROM desktop_conversation_read_markers_v1 WHERE workspace_id=?1")
+        .map_err(|_| "会话已读初始水位无法读取".to_owned())?;
+    let existing_ids = existing
+        .query_map([workspace_id], |row| row.get::<_, String>(0))
+        .map_err(|_| "会话已读初始水位无法读取".to_owned())?
+        .collect::<Result<BTreeSet<_>, _>>()
+        .map_err(|_| "会话已读初始水位无效".to_owned())?;
+    let mut insert = transaction
+        .prepare(
+            "INSERT OR IGNORE INTO desktop_conversation_read_markers_v1(
+                workspace_id,conversation_id,last_read_at_ms,latest_completed_at_ms,latest_completed_message_id,manual_unread_at_ms
+             ) VALUES(?1,?2,?3,0,NULL,NULL)",
+        )
+        .map_err(|_| "会话已读初始水位无法保存".to_owned())?;
+    for conversation_id in conversation_ids.difference(&existing_ids) {
+        insert
+            .execute(params![workspace_id, conversation_id, now_ms])
             .map_err(|_| "会话已读初始水位无法保存".to_owned())?;
     }
     Ok(())
@@ -452,6 +465,33 @@ mod tests {
                 .unwrap()
                 .manual_unread_at_ms,
             None
+        );
+    }
+
+    #[test]
+    fn reopening_a_workspace_only_initializes_new_read_markers() {
+        let mut connection = database();
+        read_projection(&mut connection, "workspace-one", None, 10).unwrap();
+        connection
+            .execute_batch(
+                r#"CREATE TEMP TRIGGER reject_reseeding BEFORE INSERT ON desktop_conversation_read_markers_v1
+                   WHEN NEW.conversation_id IN ('conversation-a', 'conversation-b')
+                   BEGIN SELECT RAISE(ABORT, 'existing marker was seeded again'); END;
+                   UPDATE workspace_exchange
+                   SET exchange_json='{"conversations":[{"id":"conversation-a","messages":[{"blocks":[{"text":"history"}]}]},{"id":"conversation-b"},{"id":"conversation-c"}]}'
+                   WHERE workspace_id='workspace-one';"#,
+            )
+            .unwrap();
+
+        let projection = mark_opened(&mut connection, "workspace-one", "conversation-a", 20).unwrap();
+        let watermarks = projection
+            .conversations
+            .iter()
+            .map(|row| (row.conversation_id.as_str(), row.last_read_at_ms))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            watermarks,
+            vec![("conversation-a", 20), ("conversation-b", 10), ("conversation-c", 20)]
         );
     }
 

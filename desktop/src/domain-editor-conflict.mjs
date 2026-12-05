@@ -1,3 +1,8 @@
+export function memorySummaryHasChanges(dialog) {
+  const body = String(dialog?.value || '').trim();
+  return Boolean(body && body !== String(dialog?.originalValue || '').trim());
+}
+
 export function updateMemorySummaryDraft(dialog, value) {
   if (dialog.conflictLoading) { dialog.value = value; return dialog; }
   return { ...dialog, value };
@@ -29,7 +34,7 @@ async function reloadSummary({getState,invoke,render}) {
     const primary=[...entries].sort((a,b)=>String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))[0];
     owner.current=latest;
     dialog.memoryId=primary.id;dialog.expectedRevision=primary.revision;
-    dialog.expectedEntries=entries.map(item=>({id:item.id,revision:item.revision}));dialog.multipleEntries=entries.length>1;dialog.value=memorySummaryValue(entries);dialog.conflict=null;
+    dialog.expectedEntries=entries.map(item=>({id:item.id,revision:item.revision}));dialog.multipleEntries=entries.length>1;dialog.value=memorySummaryValue(entries);dialog.originalValue=dialog.value;dialog.conflict=null;
     owner.error='';owner.status='已载入最新完整主题清单；继续编辑后再明确保存。';
   } catch(error) {
     if (!current()) return;

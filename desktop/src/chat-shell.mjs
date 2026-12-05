@@ -3,9 +3,9 @@ import { inlineTitleInput } from './inline-conversation-title.mjs';
 import { autoCandidate, conversationAutoMimeTypes, composerAutoText } from "./auto-chat-routing.mjs";
 import { RELAYCORE_MODELS, RELAYCORE_KNOWN_MODELS, relayCoreModel, relayCorePickerName, relayCoreCompactName, relayCoreFooterName, relayCoreShortModelName, relayCoreNeedsCompanion } from './relaycore-models.mjs';
 import { composerModelBrand } from './model-settings-browser.mjs';
-import { workspaceUiEnabled, chatUiRoute, renderChatHistorySources } from './chat-ui-policy.mjs';
+import { workspaceUiEnabled, chatUiRoute } from './chat-ui-policy.mjs';
 import { icon, icons, settingsIcons } from './icon-source.mjs';
-import { renderSafeMarkdown } from './safe-markdown.mjs';
+import { renderReplySourcesFooter, renderSafeMarkdown } from './safe-markdown.mjs';
 import { APPEARANCE_MODES, CONVERSATION_TONES, DESKTOP_SETTINGS_CAPABILITIES, FONT_SIZES, THEME_COLORS, conversationToneDefinition } from './desktop-parity-preferences.mjs';
 import { MODEL_SERVICE_PREVIEW_SETTINGS, renderAndroidSettingsShell } from './android-settings-shell.mjs';
 import { renderDesktopSearchPage } from './desktop-search-page.mjs';
@@ -665,15 +665,15 @@ function ordinaryChatUnknownCopy(code) {
   })[String(code || '')] || '本次连接结果未确认；系统不会自动重复发送。';
 }
 
-let latestMessageListCache = null;
+const recentMessageLists = [];
 
-function messageListCacheKey(conversation, { workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, assistantImageSelections, interactive, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords }) {
+function messageListCacheKey(conversation, { workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, assistantImageSelections, interactive, recoverImportedCitations, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords }) {
   // The gallery selection map is deliberately mutated in place for a local
   // click, so object identity alone is not sufficient to invalidate the cache.
   const gallerySelection = assistantImageSelections instanceof Map
     ? Array.from(assistantImageSelections, ([messageId, attachmentId]) => `${messageId}:${attachmentId}`).join('|')
     : JSON.stringify(assistantImageSelections || {});
-  return { conversation, workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, interactive, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords, gallerySelection };
+  return { conversation, workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, interactive, recoverImportedCitations, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords, gallerySelection };
 }
 
 function sameMessageListCacheKey(left, right) {
@@ -684,6 +684,7 @@ function sameMessageListCacheKey(left, right) {
     && left.videoThumbnails === right.videoThumbnails
     && left.attachmentPreviews === right.attachmentPreviews
     && left.interactive === right.interactive
+    && left.recoverImportedCitations === right.recoverImportedCitations
     && left.ariaLabel === right.ariaLabel
     && left.findQuery === right.findQuery
     && left.activeFindMessageId === right.activeFindMessageId
@@ -697,24 +698,34 @@ function sameMessageListCacheKey(left, right) {
 }
 
 function messageList(conversation, options = {}) {
-  const { workspaceId = null, imageThumbnails = {}, videoThumbnails = {}, attachmentPreviews = {}, assistantImageSelections = new Map(), interactive = true, ariaLabel = '当前会话消息', findQuery = '', activeFindMessageId = null, contextSelectionRecords = [], productSettings = {}, settingsCapabilities = {}, reminders = { drafts: [] }, memoryEntries = [], usageRecords = [] } = options;
+  const { workspaceId = null, imageThumbnails = {}, videoThumbnails = {}, attachmentPreviews = {}, assistantImageSelections = new Map(), interactive = true, recoverImportedCitations = false, ariaLabel = '当前会话消息', findQuery = '', activeFindMessageId = null, contextSelectionRecords = [], productSettings = {}, settingsCapabilities = {}, reminders = { drafts: [] }, memoryEntries = [], usageRecords = [] } = options;
   if (!conversation) {
     return '<section class="chat-empty-canvas" aria-label="空对话画布"></section>';
   }
-  const cacheKey = messageListCacheKey(conversation, { workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, assistantImageSelections, interactive, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords });
-  if (sameMessageListCacheKey(latestMessageListCache?.key, cacheKey)) return latestMessageListCache.html;
+  const cacheKey = messageListCacheKey(conversation, { workspaceId, imageThumbnails, videoThumbnails, attachmentPreviews, assistantImageSelections, interactive, recoverImportedCitations, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries, usageRecords });
+  const cachedIndex = recentMessageLists.findIndex(item => sameMessageListCacheKey(item.key, cacheKey));
+  if (cachedIndex !== -1) {
+    const [cached] = recentMessageLists.splice(cachedIndex, 1);
+    recentMessageLists.unshift(cached);
+    return cached.html;
+  }
   const messages = orderedConversationMessages(conversation);
   const html = `
     <section class="chat-thread" aria-label="${escapeHtml(ariaLabel)}">
-      ${conversation.importedFrom === 'CHATGPT_EXPORT' ? '<p class="chat-import-note" role="note">从 ChatGPT 导入</p>' : conversation.importedFrom === 'CLAUDE_EXPORT' ? '<p class="chat-import-note" role="note">从 Claude 导入 · 本地静态文本</p>' : ''}
+      ${conversation.importedFrom === 'CHATGPT_ZIP' ? '<p class="chat-import-note" role="note">从 ChatGPT ZIP 导入</p>' : conversation.importedFrom === 'CHATGPT_EXPORT' ? '<p class="chat-import-note" role="note">从 ChatGPT 导入</p>' : conversation.importedFrom === 'CLAUDE_EXPORT' ? '<p class="chat-import-note" role="note">从 Claude 导入 · 本地静态文本</p>' : ''}
       ${messages.map((message, index) => {
         const role = canonicalMessageRole(message);
         const isAssistant = role === 'assistant';
         const replyEmphasis = isAssistant ? createReplyEmphasisBudget() : null;
+        const assistantRichText = isAssistant ? new Map() : null;
+        const replySources = isAssistant ? { links: [], references: new Set() } : null;
+        const recoverSources = recoverImportedCitations && interactive && conversation.importedFrom === 'CHATGPT_ZIP';
         const metadata = transcriptMetadata(message);
         const payload = messagePlainText(message);
         const reasoningBlocks = message.blocks.filter(block => block.kind === 'REASONING');
-        const textBlocks = message.blocks.filter(block => !['ASSET_REF', 'REASONING'].includes(block.kind));
+        const textBlocks = message.blocks.filter(block => (
+          block.kind !== 'ASSET_REF' && block.kind !== 'REASONING' && String(block.text || '').trim()
+        ));
         const attachmentBlocks = message.blocks.filter(block => block.kind === 'ASSET_REF');
         const assistantImageBlocks = isAssistant ? attachmentBlocks.filter(block => String(block.asset?.mimeType || '').startsWith('image/')) : [];
         const remainingAttachmentBlocks = isAssistant ? attachmentBlocks.filter(block => !String(block.asset?.mimeType || '').startsWith('image/')) : attachmentBlocks;
@@ -731,7 +742,7 @@ function messageList(conversation, options = {}) {
         const hasCoverage = isAssistant && Number.isSafeInteger(coverage?.planned) && coverage.planned >= 0 && Number.isSafeInteger(coverage.covered) && coverage.covered >= 0 && coverage.covered <= coverage.planned && (coverage.planned > 0 || coverage.limited === true);
         const searchCoverage = hasCoverage ? `<div class="chat-runtime-state" data-attachment-search-coverage role="status"><span><strong>${coverage.planned === 0 ? '材料范围受限，尚无可用查询事项' : `已返回检索结果：${coverage.covered} / ${coverage.planned} 项`}</strong><small>${coverage.planned === 0 ? '未能提取完整核验范围，不能据此声称材料没有公开事实。' : `${coverage.covered < coverage.planned ? `尚有 ${coverage.planned - coverage.covered} 项缺少可用结果。` : ''}${coverage.limited === true ? '材料事项超出本轮范围。' : ''}核实结论请查看逐项证据。`}</small></span></div>` : '';
         const continuationState = String(message.continuationState || '');
-        const hasPreservedText = textBlocks.some(block => String(block.text || '').trim());
+        const hasPreservedText = textBlocks.length > 0;
         const hasContinuationCheckpoint = Boolean(message.continuationOf) && messages.some(saved => saved.id === message.continuationOf && canonicalMessageRole(saved) === 'assistant' && messagePlainText(saved).trim());
         const missingSearchEvidence = ['WEB_SEARCH_NO_SOURCES', 'WEB_SEARCH_NO_VERIFIED_SOURCES', 'WEB_SEARCH_SCOPE_INCOMPLETE'].includes(String(runtimeSafeErrorCode));
         const continuingFromSavedText = Boolean(message.continuationOf) && !missingSearchEvidence;
@@ -763,7 +774,12 @@ function messageList(conversation, options = {}) {
         const accountingCalls = accountingRecords.filter(record => record.kind !== 'STREAM_PENDING' || !resolvedInvocations.has(record.invocationId))
           .map(record => ({ ...record, callId: record.entryId, status: record.kind, modelDisplayName: record.callMetadata?.modelDisplayName, priceVersion: record.callMetadata?.priceVersion }));
         const costProjection = accountingCalls.length ? { ...message, accountingCalls } : message;
-        const cost = isAssistant ? (messageFooterCostLabel(costProjection, { maximumFractionDigits: 4, trimTrailingZeros: false }) || (isRunning ? null : '金额未知')) : null;
+        const importedChatGptMessage = Number.isFinite(message.importedAtEpochMs)
+          && (conversation.importedFrom === 'CHATGPT_EXPORT' || conversation.importedFrom === 'CHATGPT_ZIP');
+        const cost = isAssistant
+          ? messageFooterCostLabel(costProjection, { maximumFractionDigits: 4, trimTrailingZeros: false })
+            ?? (isRunning || importedChatGptMessage ? null : '金额未知')
+          : null;
         if (metadata.model) metadata.model = compactModelName(metadata.model);
         const metadataPrimary = [
           metadata.timestamp ? escapeHtml(metadata.timestamp) : '',
@@ -787,8 +803,9 @@ function messageList(conversation, options = {}) {
             ${compareLogicalModel ? `<p class="chat-compare-branch"><strong>${compareLogicalModel}</strong><span>OpenRouter · 独立分支</span></p>` : ''}
             ${metadata.workDuration ? `<p class="chat-message-work-duration">${escapeHtml(metadata.workDuration)}</p>` : ''}
             ${attachmentBlocks.length ? `${assistantImageBlocks.length ? assistantImageGallery(message.id, assistantImageBlocks, imageThumbnails, selectedAssistantImageId, workspaceId) : ''}${remainingAttachmentBlocks.length ? `<div class="chat-message-attachments" aria-label="本地附件预览">${remainingAttachmentBlocks.map(block => localAttachmentDisplay(block.asset, imageThumbnails, videoThumbnails, attachmentPreviews, workspaceId)).join('')}</div>` : ''}` : ''}
-            ${reasoningBlocks.length ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-markdown-body">${reasoningBlocks.map(block => renderSafeMarkdown(block.text || '', { query: findQuery })).join('')}</div></details>` : ''}
-            ${textBlocks.length ? `<div class="chat-message-bubble"><div class="chat-message-body ${isAssistant ? 'chat-markdown-body' : ''}">${textBlocks.map(block => isAssistant ? renderSafeMarkdown(block.text || '', { query: findQuery, emphasis: replyEmphasis }) : `<p>${highlightedText(block.text || '', findQuery)}</p>`).join('')}</div></div>` : ''}
+            ${reasoningBlocks.length ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-markdown-body">${reasoningBlocks.map(block => renderSafeMarkdown(block.text || '', { query: findQuery, assistantRichText, recoverImportedCitations: recoverSources, replySources })).join('')}</div></details>` : ''}
+            ${textBlocks.length ? `<div class="chat-message-bubble"><div class="chat-message-body ${isAssistant ? 'chat-markdown-body' : ''}">${textBlocks.map(block => isAssistant ? renderSafeMarkdown(block.text || '', { query: findQuery, emphasis: replyEmphasis, sectionLabels: true, assistantRichText, recoverImportedCitations: recoverSources, replySources }) : `<p>${highlightedText(block.text || '', findQuery)}</p>`).join('')}</div></div>` : ''}
+            ${replySources ? renderReplySourcesFooter(replySources) : ''}
             ${searchCoverage}
             ${runtimeStatus}
             ${messageTools ? `<div class="chat-message-tools">${messageTools}</div>` : ''}
@@ -800,7 +817,12 @@ function messageList(conversation, options = {}) {
       }).join('')}
     </section>
   `;
-  latestMessageListCache = { key: cacheKey, html };
+  // Keep a short history for alternating conversations and closing an
+  // in-conversation search. Very large imports must not inflate this cache.
+  if (html.length <= 2_000_000) {
+    recentMessageLists.unshift({ key: cacheKey, html });
+    if (recentMessageLists.length > 2) recentMessageLists.pop();
+  }
   return html;
 }
 
@@ -933,6 +955,7 @@ export function renderChatFirstShell({
   modelSettingsError = '',
   usageLedger = { records: [], inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
   usageSection = 'conversation',
+  usagePages = {},
   contextSelectionRecords = [],
   diagnosticRecords = [],
   invocationRecords = [],
@@ -974,12 +997,75 @@ export function renderChatFirstShell({
     videoThumbnails,
     attachmentPreviews: searchAttachmentPreviews,
   });
+  if (pane === 'settings') return renderAndroidSettingsShell({
+    page: settingsSection,
+    // 收藏页是纯会话入口；不要用启动/配置状态把列表底部撑出一行说明。
+    // Error stays visible so a failed operation is never silently hidden.
+    status: error || (settingsSection === 'favorites' || String(status).startsWith('本地工作区已就绪') ? '' : status),
+    appearance,
+    settings: productSettings,
+    personalizationDraft,
+    personalizationDirty,
+    picker: settingsPicker,
+    data,
+    chatSources: workspaces,
+    favoriteConversationIds,
+    runtimeInfo,
+    connection,
+    native,
+    p6eAcceptance,
+    p6gCatalog,
+    openrouterRegistryStatus,
+    openrouterRegistryRefreshing,
+    openrouterRegistryNotice,
+    openrouterRegistryError,
+    p6kTask,
+    p6kLink,
+    chatgptTask,
+    claudeTask,
+    nanfengKnowledgeTask,
+    modelServiceSettings,
+    modelProviderId,
+    modelServiceDraft,
+    modelCredentialDraft,
+    modelCredentialVisible,
+    modelCredentialEdited,
+    modelSettingsSaving,
+    modelSettingsTesting,
+    modelSettingsNotice,
+    modelSettingsError,
+    usageLedger,
+    usageSection,
+    usagePages,
+    contextSelectionRecords,
+    diagnosticRecords,
+    invocationRecords,
+    privacyInventory,
+    localBackup,
+    localBackupArea,
+    backupAreaBusy,
+    accountSync,
+    accountRecovery,
+    capabilities: settingsCapabilities,
+    reminders,
+    reminderNotificationPermission,
+    reminderNotificationBridge,
+    backgroundRuntime,
+    memorySummaryQuery,
+    memorySummaryComposer,
+    memorySummaryNotice,
+  });
+  const showWorkPanel = Boolean(workPanel);
+  const utilityPane = ['reminders', 'transcription'].includes(pane);
+  const activeWorkMode = !utilityPane && (workMode || showWorkPanel);
   const lifecycleReadOnly = Boolean(settingsConversationReturn?.readOnly);
   const lifecycleConversation = lifecycleReadOnly
     ? (data?.exchange?.conversations || []).find(item => item.id === selectedConversationId) || null
     : null;
-  const workState = resolveWorkConversationState(data, selectedWorkProjectId, selectedConversationId);
-  const resolvedConversation = lifecycleConversation || resolveConversation(data, selectedConversationId);
+  const workState = pane === 'work' || activeWorkMode
+    ? resolveWorkConversationState(data, selectedWorkProjectId, selectedConversationId)
+    : { project: null, conversation: null };
+  const resolvedConversation = showWorkPanel ? null : lifecycleConversation || resolveConversation(data, selectedConversationId);
   const conversation = temporaryConversation ? null : pane === 'work' ? workState.conversation : resolvedConversation;
   const explicitTone = CONVERSATION_TONES.some(item => item.id === conversationPreferences?.toneOverride)
     ? conversationPreferences.toneOverride
@@ -991,9 +1077,6 @@ export function renderChatFirstShell({
   const composerTonePicker = `<header class="composer-transient-sheet-header"><button class="composer-add-sheet-back" data-action="composer-add-back" aria-label="返回附件菜单">${icon(icons.chevronLeft, '返回')}</button><strong>基础风格和语气</strong><span></span></header><div class="composer-style-options">${CONVERSATION_TONES.map(item => `<button class="composer-add-row composer-style-option-row" data-action="select-conversation-tone" data-tone="${item.id}" aria-selected="${item.id === effectiveTone.id}"><span>${escapeHtml(item.label)}</span>${item.id === effectiveTone.id ? `<i class="composer-style-check" aria-label="当前风格">${icon(icons.check, '当前风格')}</i>` : ''}</button>`).join('')}</div>`;
   const composerPreferenceRows = temporaryConversation ? '' : `<button class="composer-add-row composer-add-style-row" data-action="open-composer-tone-picker">${composerAddIconSurface(icons.autoAwesome, '基础风格和语气', true)}<span>基础风格和语气</span><i class="composer-add-value"><span>${escapeHtml(effectiveTone.label)}</span>${icon(icons.chevronRight, '选择风格')}</i></button><button type="button" class="composer-add-row composer-add-web-row" data-action="toggle-conversation-web-search" role="switch" aria-checked="${effectiveWebSearch}">${composerAddIconSurface(icons.publicIcon, '实时网页搜索', effectiveWebSearch)}<span>实时网页搜索</span><i class="composer-web-switch"><i></i></i></button>`;
   const composerAddRoot = `<button class="composer-add-row composer-add-attachment-row" data-action="open-composer-camera">${composerAddIconSurface(icons.photoCamera, '打开相机')}<span>相机</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-image">${composerAddIconSurface(icons.addPhotoAlternate, '添加图片')}<span>图片</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-file">${composerAddIconSurface(icons.attachFile, '添加文件')}<span>文件</span></button>${composerPreferenceRows}`;
-  const showWorkPanel = Boolean(workPanel);
-  const utilityPane = ['reminders', 'transcription'].includes(pane);
-  const activeWorkMode = !utilityPane && (workMode || showWorkPanel);
   const path = temporaryConversation ? { enabled: native, label: '临时本地记录', detail: '本次内容仅保存在隔离恢复记录；不会进入历史或工作区。' } : localMessagePathState({ native, hasWorkspace: Boolean(data) });
   const dualPath = deriveDesktopDualPathState({ connection });
   const workPaneTitle = ({ work: '工作', projects: '项目', knowledge: '知识', memory: '记忆', 'p8-inspect': '本地受控记录', reminders: '定时任务', transcription: '南枫转写' })[pane];
@@ -1013,19 +1096,20 @@ export function renderChatFirstShell({
     ? `data-execution-id="${escapeHtml(activeAssistantRun.compareExecutionId)}"`
     : `data-attempt-id="${escapeHtml(activeAssistantRun?.attemptId || '')}"`;
   const storedP6gCandidates = p6gSelection?.catalog?.snapshot?.candidates || p6gCatalog?.snapshot?.candidates || [];
-  const p6gCandidates = desktopComposerModelCandidates(modelServiceSettings, storedP6gCandidates, openrouterRegistryStatus);
+  const p6gCandidates = showWorkPanel ? [] : desktopComposerModelCandidates(modelServiceSettings, storedP6gCandidates, openrouterRegistryStatus);
   const hasAvailableChatModel = p6gCandidates.some(item => item.available);
   const manualModelId = currentComposerModelId(selectedConversationId
     ? p6gSelection?.conversationOverride?.modelId || null
     : pendingNewConversationModelId !== undefined ? pendingNewConversationModelId : p6gGlobalDefault?.modelId ?? null);
-  const modelDisplayCatalog = desktopComposerModelCandidates(modelServiceSettings, [], null, true);
+  const modelDisplayCatalog = !showWorkPanel && (manualModelId || temporaryConversation?.modelOverrideId)
+    ? desktopComposerModelCandidates(modelServiceSettings, [], null, true) : [];
   const manualCandidate = p6gCandidates.find(item => item.modelId === manualModelId)
     || modelDisplayCatalog.find(item => item.modelId === manualModelId);
   const previousRouteModelLabel = currentComposerModelName(p6gSelection?.lastRoute?.displayName);
   // The composer has enough horizontal room on Desktop to show the catalog name
   // verbatim. Keep compactModelName for dense transcript metadata only.
   const autoMimes=conversationAutoMimeTypes(conversation,composerAttachments);
-  const automaticCandidate=autoCandidate(modelServiceSettings,{text:composerAutoText(composerDraft || ''),mimeTypes:autoMimes,
+  const automaticCandidate=showWorkPanel ? null : autoCandidate(modelServiceSettings,{text:composerAutoText(composerDraft || ''),mimeTypes:autoMimes,
     openrouterRegistryStatus,
     webSearchEnabled:conversationPreferences?.webSearchOverride ?? productSettings.webSearchEnabled ?? false,
     accepts:p=>p6gCandidates.some(candidate=>candidate.modelId===p.id && candidate.available)});
@@ -1038,7 +1122,7 @@ export function renderChatFirstShell({
   const tierCandidates = pickerTier === 'RELAYCORE' ? relayCandidates : pickerTier === 'DEEP' ? deepCandidates : dailyCandidates;
   const dailySelected = Boolean(manualModelId && dailyCandidates.some(item => item.modelId === manualModelId));
   const deepSelected = Boolean(manualModelId && deepCandidates.some(item => item.modelId === manualModelId));
-  const p6gRoot = `${composerModelSheetSection('自动选择')}${renderComposerModelSheetCard({
+  const p6gRoot = () => `${composerModelSheetSection('自动选择')}${renderComposerModelSheetCard({
     action: 'select-p6g-auto',
     label: '自动',
     detail: { text: !hasAvailableChatModel ? '请先配置并启用模型服务' : previousRouteModelLabel
@@ -1078,29 +1162,29 @@ export function renderChatFirstShell({
     detail: composerModelRuntimeDetail(item, effectiveWebSearch, modelPickerNow),
     selected: item.modelId === manualModelId,
   })).join('');
-  const p6gTier = !tierCandidates.length ? renderComposerModelSheetCard({
+  const p6gTier = () => !tierCandidates.length ? renderComposerModelSheetCard({
     action: 'open-settings-page', attributes: 'data-page="model-configuration"',
     label: '配置模型服务', detail: { text: '此分组暂无可用模型' }, showNext: true,
   }) : pickerTier === 'RELAYCORE'
     ? ['DAILY', 'DEEP'].map(tier => `${composerModelSheetSection(tier === 'DAILY' ? '日常' : '深度')}${renderModelCandidates(relayCandidates.filter(item => relayCoreModel(item.modelId).tier === tier))}`).join('')
     : `${composerModelSheetSection('选择具体模型')}${renderModelCandidates(tierCandidates)}`;
-  const p6gModelSheet = renderComposerModelSheetFrame({
+  const p6gModelSheet = p6gModelPickerOpen ? renderComposerModelSheetFrame({
     title: pickerTier ? (pickerTier === 'RELAYCORE' ? 'RelayCore' : pickerTier === 'DEEP' ? '深度' : '日常') : '选择模型',
     root: !pickerTier,
-    body: pickerTier ? p6gTier : p6gRoot,
-  });
+    body: pickerTier ? p6gTier() : p6gRoot(),
+  }) : '';
   const temporaryModelId = currentComposerModelId(temporaryConversation?.modelOverrideId) || null;
   const temporaryCandidate = p6gCandidates.find(item => item.modelId === temporaryModelId)
     || modelDisplayCatalog.find(item => item.modelId === temporaryModelId);
   const temporaryModelLabel = temporaryModelId ? (relayCoreModel(temporaryModelId) ? relayCorePickerName(relayCoreModel(temporaryModelId)) : temporaryCandidate?.displayName || temporaryModelId) : '自动';
   const relayComposerMark = manualModelId && relayCoreModel(manualModelId) ? '<sup class="composer-provider-mark" aria-hidden="true">RC</sup>' : '';
   const relayTemporaryMark = relayCoreModel(temporaryModelId) ? '<sup class="composer-provider-mark" aria-hidden="true">RC</sup>' : '';
-  const temporaryModelSheet = renderComposerModelSheetFrame({
+  const temporaryModelSheet = temporaryConversation && temporaryModelOpen ? renderComposerModelSheetFrame({
     title: '临时模型标识',
     closeAction: 'close-temporary-model-picker',
     ariaLabel: '选择临时模型标识',
     body: `${composerModelSheetSection('仅用于本机恢复标识')}${renderComposerModelSheetCard({ action: 'select-temporary-auto', label: '自动', selected: !temporaryModelId })}${p6gCandidates.filter(item => item.available).map(item => renderComposerModelSheetCard({ action: 'select-temporary-model', attributes: `data-model-id="${escapeHtml(item.modelId)}"`, brand: composerModelBrand(item.modelId, item.providerId), label: relayCoreModel(item.modelId) ? relayCorePickerName(relayCoreModel(item.modelId)) : item.displayName, detail: relayCoreModel(item.modelId) ? { text: '本地恢复标识' } : null, selected: item.modelId === temporaryModelId })).join('')}`,
-  });
+  }) : '';
   // The retained sidebar is reinserted unchanged by the app owner. Do not
   // still sort and serialize every historical conversation merely to discard
   // the string immediately afterwards.
@@ -1129,16 +1213,19 @@ export function renderChatFirstShell({
   const batchSidebarData = activeWorkMode
     ? { ...data, exchange: { ...data?.exchange, conversations: workState.conversations } }
     : data;
-  const batchCandidates = sidebarConversationList === 'cloud'
+  const batchCandidates = preserveSidebar || !batchEditing ? [] : sidebarConversationList === 'cloud'
     ? cloudConversations.filter(item => !item.archived && !item.deleted)
     : activeConversations(batchSidebarData, manualUnreadAtMs);
   const batchCandidateKeys = batchCandidates.map(item => `${item.workspaceId || data?.summary?.id || 'local'}:${item.id}`);
   const batchSelectedCount = batchCandidateKeys.filter(key => batchSelectedConversationKeys.has(key)).length;
   const allBatchSelected = batchCandidateKeys.length > 0 && batchSelectedCount === batchCandidateKeys.length;
+  const hasBatchCandidates = preserveSidebar ? false : (sidebarConversationList === 'cloud'
+    ? cloudConversations : batchSidebarData?.exchange?.conversations || [])
+    .some(item => item && !item.archived && !item.deleted);
   // Batch actions stay in the fixed footer, like Android's selection strip.
   // Keeping them after the scrollable history made them disappear below long lists.
-  const sidebarBatchControls = !batchEditing ? '' : `<div class="chat-sidebar-batch-controls" aria-label="批量编辑对话"><button data-action="toggle-batch-select-all">${icon(icons.selectAll, allBatchSelected ? '取消全选' : '全选')}<span>${allBatchSelected ? '取消全选' : '全选'}</span></button><button class="danger" data-action="request-batch-conversation-delete" ${batchSelectedCount ? '' : 'disabled'}>${icon(sidebarConversationList === 'cloud' ? icons.cloudOff : icons.trash, sidebarConversationList === 'cloud' ? '取消同步' : '删除')}<span>${sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${batchSelectedCount}</span></button><button class="done" data-action="toggle-conversation-batch-edit">${icon(icons.check, '完成')}<span>完成</span></button></div>`;
-  const sidebarListTabs = `<div class="chat-sidebar-list-selector"><div class="chat-sidebar-list-tabs" role="tablist" aria-label="会话来源"><button data-action="show-recent-conversation-list" role="tab" aria-label="本地会话" aria-selected="${sidebarConversationList !== 'cloud'}" class="${sidebarConversationList !== 'cloud' ? 'selected' : ''}">本地</button><button data-action="show-cloud-conversation-list" role="tab" aria-label="云端会话" aria-selected="${sidebarConversationList === 'cloud'}" class="${sidebarConversationList === 'cloud' ? 'selected' : ''}">云端</button></div><div class="chat-sidebar-list-utilities"><button class="chat-sidebar-list-utility ${batchEditing ? 'selected' : ''}" data-action="toggle-conversation-batch-edit" aria-label="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" title="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" aria-pressed="${batchEditing}" ${batchCandidates.length ? '' : 'disabled'}>${icon(icons.listChecks, '批量编辑对话')}</button><button class="chat-sidebar-list-utility chat-sidebar-cloud-read" data-action="load-account-cloud-documents" aria-label="读取云端列表" title="读取云端列表">${icon(icons.cloudDownloadSolid, '读取云端列表')}</button></div></div>`;
+  const sidebarBatchControls = preserveSidebar || !batchEditing ? '' : `<div class="chat-sidebar-batch-controls" aria-label="批量编辑对话" data-batch-total="${batchCandidateKeys.length}" data-batch-selected="${batchSelectedCount}"><button data-action="toggle-batch-select-all">${icon(icons.selectAll, allBatchSelected ? '取消全选' : '全选')}<span>${allBatchSelected ? '取消全选' : '全选'}</span></button><button class="danger" data-action="request-batch-conversation-delete" ${batchSelectedCount ? '' : 'disabled'}>${icon(sidebarConversationList === 'cloud' ? icons.cloudOff : icons.trash, sidebarConversationList === 'cloud' ? '取消同步' : '删除')}<span>${sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${batchSelectedCount}</span></button><button class="done" data-action="toggle-conversation-batch-edit">${icon(icons.check, '完成')}<span>完成</span></button></div>`;
+  const sidebarListTabs = `<div class="chat-sidebar-list-selector"><div class="chat-sidebar-list-tabs" role="tablist" aria-label="会话来源"><button data-action="show-recent-conversation-list" role="tab" aria-label="本地会话" aria-selected="${sidebarConversationList !== 'cloud'}" class="${sidebarConversationList !== 'cloud' ? 'selected' : ''}">本地</button><button data-action="show-cloud-conversation-list" role="tab" aria-label="云端会话" aria-selected="${sidebarConversationList === 'cloud'}" class="${sidebarConversationList === 'cloud' ? 'selected' : ''}">云端</button></div><div class="chat-sidebar-list-utilities"><button class="chat-sidebar-list-utility ${batchEditing ? 'selected' : ''}" data-action="toggle-conversation-batch-edit" aria-label="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" title="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" aria-pressed="${batchEditing}" ${hasBatchCandidates ? '' : 'disabled'}>${icon(icons.listChecks, '批量编辑对话')}</button><button class="chat-sidebar-list-utility chat-sidebar-cloud-read" data-action="load-account-cloud-documents" aria-label="读取云端列表" title="读取云端列表">${icon(icons.cloudDownloadSolid, '读取云端列表')}</button></div></div>`;
   const composer = `
     <section class="chat-composer-wrap" aria-label="消息输入">
       <div class="chat-composer">
@@ -1166,13 +1253,13 @@ export function renderChatFirstShell({
       ${conversation ? `<button class="chat-scroll-to-latest" data-action="scroll-to-latest" data-anchor="composer-top" aria-label="到最新消息" title="到最新消息" ${showScrollToLatest ? '' : 'hidden'}>${icon(icons.chevronRight, '到最新消息')}</button>` : ''}
       ${composer}
     </div>`;
-  const transcript = temporaryConversation ? temporaryTranscript(temporaryConversation) : conversation;
+  const transcript = showWorkPanel ? null : temporaryConversation ? temporaryTranscript(temporaryConversation) : conversation;
   const hasConversationContent = Boolean(transcript?.messages?.length) && !temporaryConversation;
   const activeFindMatch = conversationFindMatches[conversationFindIndex] || null;
   const findBar = conversationFindOpen && conversation ? `<section class="conversation-find" aria-label="在当前对话中查找"><label>${icon(icons.search, '查找')}<input id="conversation-find-input" type="search" placeholder="在当前对话中查找" value="${escapeHtml(conversationFindQuery)}"></label><span>${conversationFindMatches.length ? `${conversationFindIndex + 1} / ${conversationFindMatches.length}` : '0 / 0'}</span><button data-action="conversation-find-previous" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="上一个匹配">${icon(icons.chevronLeft, '上一个匹配')}</button><button data-action="conversation-find-next" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="下一个匹配">${icon(icons.chevronRight, '下一个匹配')}</button><button data-action="close-conversation-find" aria-label="关闭查找">${icon(icons.close, '关闭查找')}</button></section>` : '';
-  const transcriptSurface = preserveTranscript
+  const transcriptSurface = !transcript ? '' : preserveTranscript
     ? '<div data-preserved-transcript-slot aria-hidden="true"></div>'
-    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { workspaceId: temporaryConversation?.temporaryId || data?.summary?.id, imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation ? '' : conversationFindQuery, activeFindMessageId: activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries: data?.exchange?.memory || [], usageRecords: usageLedger.records || [] })}</div>`;
+    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { recoverImportedCitations: native, workspaceId: temporaryConversation?.temporaryId || data?.summary?.id, imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation ? '' : conversationFindQuery, activeFindMessageId: activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings, settingsCapabilities, reminders, memoryEntries: data?.exchange?.memory || [], usageRecords: usageLedger.records || [] })}</div>`;
   const cloudOpeningStage = cloudConversationOpening
     ? `<section class="chat-cloud-opening" aria-live="polite" aria-label="正在打开云端对话"><i aria-hidden="true"></i><span>正在打开云端对话</span></section>`
     : '';
@@ -1222,62 +1309,7 @@ export function renderChatFirstShell({
       </main>
     </section>`;
   }
-  const main = pane === 'settings' ? renderAndroidSettingsShell({
-    page: settingsSection,
-    // 收藏页是纯会话入口；不要用启动/配置状态把列表底部撑出一行说明。
-    // Error stays visible so a failed operation is never silently hidden.
-    status: error || (settingsSection === 'favorites' || String(status).startsWith('本地工作区已就绪') ? '' : status),
-    appearance,
-    settings: productSettings,
-    personalizationDraft,
-    personalizationDirty,
-    picker: settingsPicker,
-    data,
-    favoriteConversationIds,
-    runtimeInfo,
-    connection,
-    native,
-    p6eAcceptance,
-    p6gCatalog,
-    openrouterRegistryStatus,
-    openrouterRegistryRefreshing,
-    openrouterRegistryNotice,
-    openrouterRegistryError,
-    p6kTask,
-    p6kLink,
-    chatgptTask,
-    claudeTask,
-    nanfengKnowledgeTask,
-    modelServiceSettings,
-    modelProviderId,
-    modelServiceDraft,
-    modelCredentialDraft,
-    modelCredentialVisible,
-    modelCredentialEdited,
-    modelSettingsSaving,
-    modelSettingsTesting,
-    modelSettingsNotice,
-    modelSettingsError,
-    usageLedger,
-    usageSection,
-    contextSelectionRecords,
-    diagnosticRecords,
-    invocationRecords,
-    privacyInventory,
-    localBackup,
-    localBackupArea,
-    backupAreaBusy,
-    accountSync,
-    accountRecovery,
-    capabilities: settingsCapabilities,
-    reminders,
-    reminderNotificationPermission,
-    reminderNotificationBridge,
-    backgroundRuntime,
-    memorySummaryQuery,
-    memorySummaryComposer,
-    memorySummaryNotice,
-  }) : showWorkPanel ? `
+  const main = showWorkPanel ? `
     <main class="chat-main work-main workspace-page-main${utilityPane ? ' utility-pane-main' : ''}">
       ${utilityPane ? '' : workspacePageHeader}
       <div class="chat-status ${error ? 'error' : ''}" role="status">${error ? escapeHtml(error) : ''}</div>
@@ -1291,7 +1323,7 @@ export function renderChatFirstShell({
     </main>
   `;
 
-  const chatNavigation = pane === 'settings' ? '' : `
+  const chatNavigation = `
     ${preserveSidebar ? '<div data-preserved-sidebar-slot aria-hidden="true"></div>' : `<aside class="chat-sidebar ${profileOpen ? 'profile-open' : ''} ${railCollapsed ? 'rail-collapsed' : ''}" aria-label="${activeWorkMode ? '工作导航' : '对话导航'}">
       <header class="chat-brand">
         ${railCollapsed
@@ -1306,7 +1338,7 @@ export function renderChatFirstShell({
       </section>
       <div class="chat-sidebar-scroll">
         ${activeWorkMode ? sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn, reminders }) : ''}
-        ${activeWorkMode ? '' : workspaceUiEnabled(runtimeInfo) ? renderWorkspaceChoices(data, workspaces) : renderChatHistorySources(data, workspaces)}
+        ${!activeWorkMode && workspaceUiEnabled(runtimeInfo) ? renderWorkspaceChoices(data, workspaces) : ''}
         <section class="chat-history ${batchEditing ? 'batch-editing' : ''}" aria-label="会话列表">${sidebarListTabs}${conversationList}</section>
       </div>
       <footer class="chat-sidebar-footer">${sidebarBatchControls}<div class="chat-sidebar-bottom-actions"><button class="chat-profile chat-sidebar-settings" data-action="show-settings" aria-label="设置" title="设置"><span aria-hidden="true">${icon(icons.settings, '设置')}</span></button><button class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"><span aria-hidden="true">${icon(icons.edit, '新对话')}</span><span class="rail-label">新对话</span></button></div></footer>
@@ -1316,7 +1348,7 @@ export function renderChatFirstShell({
   return `
     ${chatNavigation}
     ${main}
-    ${pane === 'settings' ? '' : conversationContextMenu(contextMenu, activeWorkMode, accountSync)}
-    ${pane === 'settings' ? '' : assistantMessageMenu(activeAssistantMessageMenu, data?.dataArea, runtimeInfo)}
+    ${conversationContextMenu(contextMenu, activeWorkMode, accountSync)}
+    ${assistantMessageMenu(activeAssistantMessageMenu, data?.dataArea, runtimeInfo)}
   `;
 }

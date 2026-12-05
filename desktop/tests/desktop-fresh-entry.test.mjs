@@ -6,12 +6,12 @@ import {resolveConversation} from '../src/chat-shell.mjs';
 import { readFile } from 'node:fs/promises';
 
 const source = (await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-const start = source.indexOf('async function refresh() {');
+const start = source.indexOf('async function readDesktopWorkspaceSupplement');
 assert.ok(start >= 0);
 const refresh = source.slice(start, source.indexOf('async function runP6eTemporaryMaintenanceAcceptance()', start));
 const retained = { summary: { id: 'retained' }, exchange: { conversations: [{ id: 'pinned', pinned: true }, { id: 'last' }] } };
 function harness(options = {}) {
-  const { workspaces = [], projection = null } = options;
+  const { workspaces = [], projection = null, runtimeInfo = null, projections } = options;
   const entry = Object.hasOwn(options, 'entry') ? options.entry : null;
   const calls = [];
   let paints = 0;
@@ -24,8 +24,9 @@ function harness(options = {}) {
     loadTranscriptionState: async () => ({ tasks: [] }), recomputeConversationFind() {}, render() { paints++; },
     invoke: async (command, args) => {
       calls.push({ command, args });
+      if (command === 'read_desktop_runtime_info') return runtimeInfo;
       if (command === 'list_desktop_workspaces') return workspaces;
-      if (command === 'read_desktop_workspace') return projection;
+      if (command === 'read_desktop_workspace') return projections?.[args.workspaceId] || projection;
       if (command === 'read_desktop_p6g_catalog') return [{ id: 'available-model' }];
       if (command === 'read_desktop_p6g_global_default') return { modelId: null };
       if (command === 'read_p6e_temporary_maintenance_acceptance_status') return { enabled: false };
@@ -62,6 +63,38 @@ test('existing source without an entry stays on a new conversation rather than o
   assert.equal(h.state.current.summary.id, 'retained');
   assert.equal(h.state.selectedConversationId, null);
   assert.equal(h.state.newConversationDraftWorkspaceId, 'retained');
+});
+
+test('Windows cold entry opens the main local chat even if a restored cloud copy sorts first', async () => {
+  const local = { summary: { id: 'workspace-local-primary' }, exchange: { conversations: [{ id: 'imported-chat' }] } };
+  const h = harness({ runtimeInfo: { platform: 'windows' }, workspaces: [
+    { id: 'workspace-cloud-first' }, local.summary,
+  ], projection: local });
+  await h.refresh();
+  assert.equal(h.calls.find(call => call.command === 'read_desktop_workspace').args.workspaceId, local.summary.id);
+  assert.equal(h.state.selectedConversationId, null);
+});
+
+test('Windows retains an existing cloud conversation on its cloud tab after reopening', async () => {
+  const cloud = { summary: { id: 'workspace-cloud-first' }, exchange: { conversations: [{ id: 'restored' }] } };
+  const h = harness({ runtimeInfo: { platform: 'windows' }, workspaces: [
+    cloud.summary, { id: 'workspace-local-primary' },
+  ], entry: { workspaceId: cloud.summary.id, conversationId: 'restored' }, projection: cloud });
+  await h.refresh();
+  assert.equal(h.state.current.summary.id, cloud.summary.id);
+  assert.equal(h.state.selectedConversationId, 'restored');
+  assert.equal(h.state.sidebarConversationList, 'cloud');
+});
+
+test('Windows falls back to its main local chat when a retained cloud conversation is gone', async () => {
+  const cloud = { summary: { id: 'workspace-cloud-first' }, exchange: { conversations: [{ id: 'removed', deleted: true }] } };
+  const local = { summary: { id: 'workspace-local-primary' }, exchange: { conversations: [{ id: 'imported-chat' }] } };
+  const h = harness({ runtimeInfo: { platform: 'windows' }, workspaces: [cloud.summary, local.summary],
+    entry: { workspaceId: cloud.summary.id, conversationId: 'removed' },
+    projections: { [cloud.summary.id]: cloud, [local.summary.id]: local } });
+  await h.refresh();
+  assert.equal(h.state.current.summary.id, local.summary.id);
+  assert.equal(h.state.selectedConversationId, null);
 });
 
 test('a valid retained entry still restores its exact conversation', async () => {

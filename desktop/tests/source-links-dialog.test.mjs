@@ -15,6 +15,8 @@ test('chat source shortcut renders its source dialog and uses the shared globe g
   assert.match(chatRender, /app\.innerHTML = nextShellHtml/);
   assert.match(chatRender, /const modal = [^;]*dialog\(\)/);
   assert.match(chatRender, /insertAdjacentHTML\('beforeend', modal\)/);
-  assert.match(sourceDialog, /sharedIcon\(sharedIcons\.globe, '打开来源'\)/);
-  assert.doesNotMatch(sourceDialog, /icon\(icons\.globe, '打开来源'\)/);
+  assert.match(sourceDialog, /<a class="source-link-row" href="[^"]+" data-action="open-source-link"/);
+  assert.match(sourceDialog, /aria-label="在浏览器打开来源：/);
+  assert.match(sourceDialog, /sharedIcon\(sharedIcons\.globe, ''\)/);
+  assert.match(sourceDialog, /sharedIcon\(sharedIcons\.externalLink, ''\)/);
 });

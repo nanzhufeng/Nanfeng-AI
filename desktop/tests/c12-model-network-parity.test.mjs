@@ -73,6 +73,29 @@ test('model provider tabs stay on the saving or connection-test owner until the 
   assert.doesNotMatch(ready, /<button data-action="select-model-service-provider"[^>]*\sdisabled/);
 });
 
+test('Windows OpenRouter settings omit the catalog status card and keep the model controls', () => {
+  const html = renderAndroidSettingsShell({ ...base, page: 'model-configuration',
+    modelProviderId: 'OPENROUTER', runtimeInfo: { platform: 'windows' },
+    openrouterRegistryStatus: { status: 'VERIFIED', verifiedAtMs: 1, mappedPresetIds: ['GPT_6_LUNA'] },
+  });
+  assert.doesNotMatch(html, /model-catalog-summary|refresh-openrouter-registry|更新资料/);
+  assert.match(html, /data-preset-id="GPT_6_LUNA"[^>]*aria-checked/);
+  assert.match(html, /id="model-service-api-key"/);
+  assert.match(html, /data-action="test-model-service-connection"/);
+});
+
+test('Windows omits credential deletion controls across all model providers', () => {
+  const services = MODEL_SERVICE_PREVIEW_SETTINGS.map(service => ({ ...service, credentialStored: true }));
+  for (const service of services) {
+    const html = renderAndroidSettingsShell({ ...base, page: 'model-configuration',
+      modelServiceSettings: services, modelProviderId: service.providerId,
+      runtimeInfo: { platform: 'windows' } });
+    assert.doesNotMatch(html, /ask-delete-model-service-credential|删除 API Key/, service.providerId);
+    assert.match(html, /data-action="reveal-model-service-credential"/, service.providerId);
+    assert.match(html, /data-action="test-model-service-connection"/, service.providerId);
+  }
+});
+
 test('C12 populated usage keeps Android four-way summary and selector while automatic task records stay visible', () => {
   const records = [
     usageRecord('usage-conversation-c12'),

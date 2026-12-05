@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../src/app.mjs',import.meta.url),'utf8');
-const block=source.slice(source.indexOf('async function refresh() {'),source.indexOf('async function runP6eTemporaryMaintenanceAcceptance()'));
+const block=source.slice(source.indexOf('async function readDesktopWorkspaceSupplement'),source.indexOf('async function runP6eTemporaryMaintenanceAcceptance()'));
 function harness(){
  const pending=[];let hold=true;let paints=0;
  const state={dataArea:'CHAT',runtimeInfo:{},entryResolved:true,current:{summary:{id:'w'}},selectedConversationId:'c',conversationPreferences:{revision:0},pane:'chat'};

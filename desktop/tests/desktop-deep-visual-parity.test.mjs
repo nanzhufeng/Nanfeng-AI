@@ -104,7 +104,7 @@ test('assistant Markdown owns a desktop reading measure and stable scrollable ta
     'max-width: var(--chat-reading-width)',
     'font-size: 15px',
     'line-height: 1.72',
-    'min-width: 140px',
+    'min-width: 7.5em',
     'overflow-x: auto',
   ]) assert.ok(css.includes(token), token);
   assert.match(css, /\.chat-scroll \{[^}]*scrollbar-gutter: stable both-edges;[^}]*padding: 0 max\(24px, calc\(\(100% - var\(--chat-reading-width\)\) \/ 2\)\) 24px;/s);

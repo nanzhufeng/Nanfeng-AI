@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { updateMemorySummaryDraft } from '../src/domain-editor-conflict.mjs';
+import { memorySummaryHasChanges, updateMemorySummaryDraft } from '../src/domain-editor-conflict.mjs';
 
 const source = await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8');
 const start = source.indexOf("} else if (action === 'save-memory-summary-editor') {");
@@ -19,7 +19,7 @@ function harness(existing = false) {
     ...(existing ? { memoryId: 'm1', expectedRevision: 3, expectedEntries: [{ id: 'm1', revision: 3 }] } : {}),
   }, error: '', status: '' };
   const writes = [];
-  const context = vm.createContext({ state: owner, native: true, render() {}, refresh: async () => {},
+  const context = vm.createContext({ state: owner, native: true, memorySummaryHasChanges, render() {}, refresh: async () => {},
     intent: () => `intent-${writes.length}`, recordDomainConflict() {},
     invoke(command, args, route) {
       assert.equal(command, 'mutate_desktop_domain');

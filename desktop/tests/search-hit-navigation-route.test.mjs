@@ -17,7 +17,7 @@ function harness() {
     rememberFullSearchScroll() {},
     fullSearchResultCache: new Map(), runFullSearch: async () => {},
     loadSearchWorkspace: workspaceId => new Promise(resolve => pending.push({ workspaceId, resolve })),
-    invoke: async () => chat.current,
+    invoke: async (_command, args) => chat.current.exchange.conversations.find(item => item.id === args.conversationId),
     markConversationOpened: async () => {}, render() {},
     resolveSearchResultAnchor: () => ({ target: null }), document: {},
     queueMicrotask: callback => Promise.resolve().then(callback), window: { setTimeout() {} },
@@ -112,6 +112,23 @@ test('an older search hit cannot override a newer hit in the same area', async (
   assert.equal(h.chat.searchError, undefined);
 });
 
+test('a hit in the current workspace reads only its conversation and preserves unrelated rows', async () => {
+  const h = harness();
+  const untouched = h.chat.current.exchange.conversations[1];
+  const reads = [];
+  h.context.invoke = async (command, args) => {
+    reads.push([command, args.workspaceId, args.conversationId]);
+    return { id: 'c1', currentLeafId: 'm1', messages: [{ id: 'm-c1' }], title: 'Fresh title' };
+  };
+  const locating = h.locate('c1');
+  h.pending[0].resolve(true);
+  await locating;
+  assert.deepEqual(reads, [['read_desktop_search_conversation', 'w', 'c1']]);
+  assert.equal(h.chat.current.exchange.conversations[1], untouched);
+  assert.equal(h.chat.current.exchange.conversations[0].title, 'Fresh title');
+  assert.equal(h.chat.selectedConversationId, 'c1');
+});
+
 test('a stale search revision can still switch to an existing branch leaf', async () => {
   const h = harness();
   const conversation = h.chat.current.exchange.conversations[0];
@@ -130,7 +147,7 @@ test('a stale search revision can still switch to an existing branch leaf', asyn
       fresh.exchange.conversations[0].currentLeafId = payload.args.fields.messageId;
       fresh.exchange.conversations[0].revision += 1;
     }
-    if (command === 'read_desktop_workspace') return fresh;
+    if (command === 'read_desktop_search_conversation') return { ...fresh.exchange.conversations[0] };
     return null;
   };
   const locating = h.context.locateSearchHit({ entryId: 'old-hit', workspaceId: 'w', conversationId: 'c1',
@@ -148,7 +165,7 @@ test('a late branch refresh cannot replace the new area after switching CHAT to 
   h.chat.current.exchange.conversations[0].revision = 3;
   let finishRead;
   h.context.invoke = command => {
-    assert.equal(command, 'read_desktop_workspace');
+    assert.equal(command, 'read_desktop_search_conversation');
     return new Promise(resolve => { finishRead = resolve; });
   };
   const locating = h.context.locateSearchHit({ entryId: 'branch-hit', workspaceId: 'w', conversationId: 'c1',
@@ -158,7 +175,7 @@ test('a late branch refresh cannot replace the new area after switching CHAT to 
   const work = { dataArea: 'WORK', current: { summary: { id: 'w' }, exchange: { conversations: [] } },
     selectedConversationId: 'work-c', searchPanel: false, pane: 'work' };
   h.context.state = work;
-  finishRead({ summary: { id: 'w' }, exchange: { conversations: [{ id: 'c1', revision: 4, currentLeafId: 'old-leaf' }] } });
+  finishRead({ id: 'c1', revision: 4, currentLeafId: 'old-leaf' });
   await locating;
   assert.equal(work.selectedConversationId, 'work-c');
   assert.equal(work.current.exchange.conversations.length, 0);
@@ -171,11 +188,8 @@ test('a same-workspace stale hit cannot open a conversation already deleted on d
   let refreshed = 0;
   h.context.runFullSearch = async options => { refreshed += 1; assert.equal(options.restoreScroll, true); };
   h.context.invoke = async command => {
-    assert.equal(command, 'read_desktop_workspace');
-    return { summary: { id: 'w' }, exchange: { conversations: [
-      { id: 'c1', currentLeafId: 'm1', deleted: true },
-      { id: 'c2', currentLeafId: 'm2' },
-    ] } };
+    assert.equal(command, 'read_desktop_search_conversation');
+    return { id: 'c1', currentLeafId: 'm1', deleted: true };
   };
   const locating = h.locate('c1');
   h.pending[0].resolve(true);
@@ -189,9 +203,7 @@ test('a same-workspace stale hit cannot open a conversation already deleted on d
 
 test('a stale hit cannot open a conversation after its matching message disappeared', async () => {
   const h = harness();
-  h.context.invoke = async () => ({ summary: { id: 'w' }, exchange: { conversations: [
-    { id: 'c1', currentLeafId: 'm1', messages: [] },
-  ] } });
+  h.context.invoke = async () => ({ id: 'c1', currentLeafId: 'm1', messages: [] });
   const locating = h.locate('c1');
   h.pending[0].resolve(true);
   await locating;
@@ -202,11 +214,11 @@ test('a stale hit cannot open a conversation after its matching message disappea
 
 test('a stale attachment hit stays in search after its message loses that reference', async () => {
   const h = harness();
-  h.context.invoke = async () => ({ summary: { id: 'w' }, exchange: { conversations: [
-    { id: 'c1', currentLeafId: 'm1', messages: [{ id: 'm-c1', blocks: [
+  h.context.invoke = async () => ({
+    id: 'c1', currentLeafId: 'm1', messages: [{ id: 'm-c1', blocks: [
       { kind: 'ASSET_REF', asset: { id: 'another-attachment' } },
-    ] }] },
-  ] } });
+    ] }],
+  });
   const locating = h.context.locateSearchHit({ entryId: 'stale-attachment', workspaceId: 'w',
     conversationId: 'c1', messageId: 'm-c1', attachmentId: 'removed-attachment' });
   h.pending[0].resolve(true);

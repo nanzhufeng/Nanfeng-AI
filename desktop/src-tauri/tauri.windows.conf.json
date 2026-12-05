@@ -17,6 +17,7 @@
     "windows": [
       {
         "label": "main",
+        "visible": false,
         "dragDropEnabled": false,
         "title": "南枫 AI",
         "width": 1440,

@@ -32,12 +32,3 @@ export function chatUiActionAllowed(action, data = {}, runtimeInfo) {
   return true;
 }
 
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,
-  char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]);
-
-// Preserve access to imported chat collections without exposing domain tools.
-export function renderChatHistorySources(data, sources = []) {
-  if (sources.length < 2) return '';
-  const sourceTitle = item => String(item.id || '').startsWith('workspace-local-') && item.title === '本机工作区' ? '本机聊天' : item.title;
-  return `<div class="workspace-choices chat-history-sources" aria-label="聊天记录来源"><p>聊天记录来源</p>${sources.map(item => `<button type="button" data-action="select-chat-source" data-id="${escapeHtml(item.id)}" class="${item.id === data?.summary?.id ? 'selected' : ''}" aria-current="${item.id === data?.summary?.id ? 'true' : 'false'}" title="${escapeHtml(sourceTitle(item))}">${escapeHtml(sourceTitle(item))}</button>`).join('')}</div>`;
-}

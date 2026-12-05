@@ -79,7 +79,7 @@ test('Windows settings render every color, font and resolved appearance with opa
       assert.equal(row.resolvedMode, row.dark ? 'dark' : 'light', identity);
       assert.equal(row.background, row.dark ? 'rgb(72, 72, 72)' : 'rgb(255, 255, 255)', identity);
       assert.equal(row.opacity, '1', identity);
-      assert.ok(Math.abs(parseFloat(row.font) - 14 * row.scale) < 0.02, `${identity}: rendered font ${row.font}`);
+      assert.ok(Math.abs(parseFloat(row.font) - 14 * row.scale * 1.08) < 0.02, `${identity}: rendered font ${row.font}`);
       assert.deepEqual(row.previews.map(item => item.color), THEME_COLORS.map(item => rgb(item.accent)), identity);
       assert.ok(row.previews.every(item => item.image === 'none'), identity);
       assert.equal(row.pausedActions, 0, identity);

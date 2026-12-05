@@ -6,7 +6,7 @@ import { generationRefreshInterval, hasRunningGeneration } from './generation-co
 import { createModelSettingsController } from './model-settings-controller.mjs';
 import { modelSettingsProviderTarget, installModelSettingsKeyboardNavigation, preserveModelSettingsFocus } from './model-settings-browser.mjs';
 import { workspaceUiEnabled, chatUiActionAllowed, chatUiRoute } from './chat-ui-policy.mjs';
-import { recordDomainConflict, renderDomainConflict, reloadDomainEditor, memorySummaryValue, updateMemorySummaryDraft } from './domain-editor-conflict.mjs';
+import { recordDomainConflict, renderDomainConflict, reloadDomainEditor, memorySummaryValue, memorySummaryHasChanges, updateMemorySummaryDraft } from './domain-editor-conflict.mjs';
 import { readKnowledgeDuplicates, renderKnowledgeDuplicates } from './knowledge-duplicates.mjs';
 import { preserveSettingsPickerFocus, installModalLayerOwner, installActionMenuLayerOwner, installComposerTransientLayerOwner, installMessageMenuLayerOwner } from './modal-layer-owner.mjs';
 import { resizeComposer } from './composer-size.mjs';
@@ -166,7 +166,7 @@ function clearCloudConversationCache() {
   } catch { /* cache is optional */ }
 }
 const initialProductSettings = parityPreferences.readProductSettings();
-function createAreaState(dataArea = 'CHAT') { return { dataArea, workspaces: [], current: null, pane: 'chat', selectedConversationId: null, sidebarConversationList: 'recent', cloudConversations: [], batchEditing: false, batchSelectedConversationKeys: new Set(), chatgptTask: null, claudeTask: null, p6kTask: null, markdownKnowledgeTask: null, markdownKnowledgeTasks: [], markdownKnowledgeHasMore: false, jsonKnowledgeTask: null, jsonKnowledgeTasks: [], jsonKnowledgeHasMore: false, pdfKnowledgeTask: null, pdfKnowledgeTasks: [], pdfKnowledgeHasMore: false, webKnowledgeTask: null, webKnowledgeTasks: [], webKnowledgeHasMore: false, jsonKnowledgeExportReceipt: null, composerDraft: '', composerAttachments: [], temporaryConversation: null, profileOpen: false, sidebarOpen: false, railCollapsed: false, sidebarWidth: readSidebarWidth(), settingsSection: 'personalization', settingsSearch: '', settingsPicker: null, productSettings: initialProductSettings, personalizationDraft: { ...initialProductSettings }, personalizationDirty: false, modelServiceSettings: MODEL_SERVICE_PREVIEW_SETTINGS.map(item => ({ ...item, presets: [...item.presets], nonChatCapabilities: [...item.nonChatCapabilities] })), modelProviderId: readModelProviderTab(), modelServiceDraft: null, modelCredentialDraft: null, modelCredentialEdited: false, modelCredentialVisible: false, modelSettingsSaving: false, modelSettingsTesting: false, modelSettingsNotice: '', modelSettingsError: '', usageLedger: { records: [], inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }, usageSection: 'conversation', contextSelectionRecords: [], diagnosticRecords: [], invocationRecords: [], privacyInventory: { totalBytes: 0, aggregates: [] }, localBackup: { working: false, operation: null, preflight: null, replaceLocal: false, notice: '', error: '', restartRequired: false, interrupted: false }, showArchived: false, showDeleted: false, contextMenu: null, composerAddOpen: false, composerAddPage: 'root', cameraCaptureOpen: false, cameraCaptureReady: false, cameraCaptureBusy: false, cameraCaptureError: '', conversationPreferences: { revision: 0, toneOverride: null, webSearchOverride: null }, temporaryModelOpen: false, p6gModelPickerOpen: false, p6gCatalog: null, p6gGlobalDefault: { revision: 0, tier: null }, p6gSelection: null, chatScrollPositions: new Map(), chatAtLatest: true, transcriptRailTrackingConversationId: null, pendingChatScrollToLatestId: null, pendingChatSendScrollToLatestId: null, scrollToLatestAnimationId: null, focusComposerAfterScrollToLatest: false, inspectorOpen: true, treeOpen: false, preflight: null, dialog: null, history: { canUndo: false, canRedo: false, recycleBin: [], modelMetadata: [] }, agentRuns: [], connection: previewConnection, p6eAcceptance: { enabled: false, receipt: null }, status: native ? '本地工作区已就绪；正在读取联网模型配置。' : 'Web 预览不会读写 Desktop 数据库。', error: '', accountSyncProgress: null, scale: 1, searchResults: [], searchPage: { hits: [], textCount: 0, attachmentCount: 0, totalCount: 0, hasMore: false, indexCurrent: true }, searchPanel: false, searchCategory: 'all', searchSortMode: 'default', searchFileType: 'all', searchFileTypeOpen: false, searchLoading: false, searchLoadingMore: false, searchError: '', searchEvidenceLabel: '', searchAnchorMessageId: null, searchAnchorAttachmentId: null, searchRevealTarget: null, searchHistory: [], searchHistoryOpen: false, searchHistoryHighlighted: null, searchHistoryManuallyOpened: false, searchScrollSnapshot: null, searchAttachmentMenu: null, suppressSearchHistoryFocus: false, imageThumbnails: {}, imageThumbnailPending: new Set(), videoThumbnails: {}, videoThumbnailPending: new Set(), searchAttachmentPreviews: {}, searchAttachmentPreviewPending: new Set(), assistantImageSelections: new Map(), imagePreview: null, pdfPreview: null, videoPreview: null, audioPreview: null, textPreview: null, previewBoundary: null, previewWorkspaceId: null, appearance: parityPreferences.readAppearance(), favoriteConversationIds: new Set(), unreadConversationIds: new Set(), manualUnreadAtMs: new Map(), conversationFindOpen: false, conversationFindQuery: '', conversationFindMatches: [], conversationFindIndex: 0, runtimeInfo: { version: '读取中', platform: navigator.platform || 'Desktop', arch: '本机架构' } }; }
+function createAreaState(dataArea = 'CHAT') { return { dataArea, workspaces: [], current: null, pane: 'chat', selectedConversationId: null, sidebarConversationList: 'recent', cloudConversations: [], batchEditing: false, batchSelectedConversationKeys: new Set(), chatgptTask: null, claudeTask: null, p6kTask: null, markdownKnowledgeTask: null, markdownKnowledgeTasks: [], markdownKnowledgeHasMore: false, jsonKnowledgeTask: null, jsonKnowledgeTasks: [], jsonKnowledgeHasMore: false, pdfKnowledgeTask: null, pdfKnowledgeTasks: [], pdfKnowledgeHasMore: false, webKnowledgeTask: null, webKnowledgeTasks: [], webKnowledgeHasMore: false, jsonKnowledgeExportReceipt: null, composerDraft: '', composerAttachments: [], temporaryConversation: null, profileOpen: false, sidebarOpen: false, railCollapsed: false, sidebarWidth: readSidebarWidth(), settingsSection: 'personalization', settingsSearch: '', settingsPicker: null, productSettings: initialProductSettings, personalizationDraft: { ...initialProductSettings }, personalizationDirty: false, modelServiceSettings: MODEL_SERVICE_PREVIEW_SETTINGS.map(item => ({ ...item, presets: [...item.presets], nonChatCapabilities: [...item.nonChatCapabilities] })), modelProviderId: readModelProviderTab(), modelServiceDraft: null, modelCredentialDraft: null, modelCredentialEdited: false, modelCredentialVisible: false, modelSettingsSaving: false, modelSettingsTesting: false, modelSettingsNotice: '', modelSettingsError: '', usageLedger: { records: [], inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }, usageSection: 'conversation', usagePages: {}, contextSelectionRecords: [], diagnosticRecords: [], invocationRecords: [], privacyInventory: { totalBytes: 0, aggregates: [] }, localBackup: { working: false, operation: null, preflight: null, replaceLocal: false, notice: '', error: '', restartRequired: false, interrupted: false }, showArchived: false, showDeleted: false, contextMenu: null, composerAddOpen: false, composerAddPage: 'root', cameraCaptureOpen: false, cameraCaptureReady: false, cameraCaptureBusy: false, cameraCaptureError: '', conversationPreferences: { revision: 0, toneOverride: null, webSearchOverride: null }, temporaryModelOpen: false, p6gModelPickerOpen: false, p6gCatalog: null, p6gGlobalDefault: { revision: 0, tier: null }, p6gSelection: null, chatScrollPositions: new Map(), chatAtLatest: true, transcriptRailTrackingConversationId: null, pendingChatScrollToLatestId: null, pendingChatSendScrollToLatestId: null, scrollToLatestAnimationId: null, focusComposerAfterScrollToLatest: false, inspectorOpen: true, treeOpen: false, preflight: null, dialog: null, history: { canUndo: false, canRedo: false, recycleBin: [], modelMetadata: [] }, agentRuns: [], connection: previewConnection, p6eAcceptance: { enabled: false, receipt: null }, status: native ? '本地工作区已就绪；正在读取联网模型配置。' : 'Web 预览不会读写 Desktop 数据库。', error: '', accountSyncProgress: null, scale: 1, searchResults: [], searchPage: { hits: [], textCount: 0, attachmentCount: 0, totalCount: 0, hasMore: false, indexCurrent: true }, searchPanel: false, searchCategory: 'all', searchSortMode: 'default', searchFileType: 'all', searchFileTypeOpen: false, searchLoading: false, searchLoadingMore: false, searchError: '', searchEvidenceLabel: '', searchAnchorMessageId: null, searchAnchorAttachmentId: null, searchRevealTarget: null, searchHistory: [], searchHistoryOpen: false, searchHistoryHighlighted: null, searchHistoryManuallyOpened: false, searchScrollSnapshot: null, searchAttachmentMenu: null, suppressSearchHistoryFocus: false, imageThumbnails: {}, imageThumbnailPending: new Set(), videoThumbnails: {}, videoThumbnailPending: new Set(), searchAttachmentPreviews: {}, searchAttachmentPreviewPending: new Set(), assistantImageSelections: new Map(), imagePreview: null, pdfPreview: null, videoPreview: null, audioPreview: null, textPreview: null, previewBoundary: null, previewWorkspaceId: null, appearance: parityPreferences.readAppearance(), favoriteConversationIds: new Set(), unreadConversationIds: new Set(), manualUnreadAtMs: new Map(), conversationFindOpen: false, conversationFindQuery: '', conversationFindMatches: [], conversationFindIndex: 0, runtimeInfo: { version: '读取中', platform: navigator.platform || 'Desktop', arch: '本机架构' } }; }
 function initializeAreaState(areaState) {
   areaState.selectedWorkProjectId = null;
   areaState.assistantMessageMenu = null;
@@ -741,6 +741,8 @@ function focusCurrentFindMatch() {
     const message = match ? document.querySelector(`[data-message-id="${CSS.escape(match.messageId)}"]`) : null;
     const owner = message?.closest('.chat-scroll[data-scroll-owner="message-list"]');
     const target = conversationFindTarget(message, state.conversationFindMatches, state.conversationFindIndex);
+    document.querySelector('.chat-message.find-active')?.classList.remove('find-active');
+    if (owner) message.classList.add('find-active');
     for (const mark of document.querySelectorAll('.chat-message-body mark[data-conversation-find-current]')) {
       mark.removeAttribute('data-conversation-find-current'); mark.removeAttribute('aria-current');
     }
@@ -1557,7 +1559,11 @@ app.addEventListener('click', event => {
           if (state.backgroundRuntime.desiredEnabled) {
             state.status += state.backgroundRuntime.installed
               ? ' 系统后台任务已注册。'
-              : ' 系统后台任务未注册；关闭应用后不会按计划执行。';
+              : state.backgroundRuntime.safeCode === 'INSTALL_ACCESS_DENIED'
+                ? ' Windows 拒绝注册后台任务，应用完全退出后无法唤醒。'
+                : state.backgroundRuntime.safeCode === 'INSTALL_UNSUPPORTED_ACCOUNT'
+                  ? ' Windows 内置账户无法以普通权限运行后台提醒，应用完全退出后无法唤醒。'
+                  : ' 系统后台任务未注册；关闭应用后不会按计划执行。';
           }
         }
       }
@@ -2733,10 +2739,10 @@ function currentTranscriptRetention(data) {
     lastMessageId: last.id,
     lastMessageDelivery: last.delivery,
     lastMessageRuntimeState: last.runtimeState,
-    findOpen: state.conversationFindOpen,
     findQuery: state.conversationFindQuery,
-    findIndex: state.conversationFindIndex,
     contextSelectionRecords: state.contextSelectionRecords,
+    usageRecords: state.usageLedger.records,
+    memoryEntries: data?.exchange?.memory,
     productSettings: state.productSettings,
     settingsCapabilities: state.settingsCapabilities,
     reminders: state.reminders,
@@ -2755,10 +2761,10 @@ function canRetainTranscript(previous, next) {
     && previous.lastMessageId === next.lastMessageId
     && previous.lastMessageDelivery === next.lastMessageDelivery
     && previous.lastMessageRuntimeState === next.lastMessageRuntimeState
-    && previous.findOpen === next.findOpen
     && previous.findQuery === next.findQuery
-    && previous.findIndex === next.findIndex
     && previous.contextSelectionRecords === next.contextSelectionRecords
+    && previous.usageRecords === next.usageRecords
+    && previous.memoryEntries === next.memoryEntries
     && previous.productSettings === next.productSettings
     && previous.settingsCapabilities === next.settingsCapabilities
     && previous.reminders === next.reminders
@@ -2766,8 +2772,10 @@ function canRetainTranscript(previous, next) {
 }
 
 function currentSidebarRetention(data) {
-  if (state.pane !== 'chat' || state.searchPanel || state.temporaryConversation || state.p6eAcceptance.enabled) return null;
+  if (!['chat', 'reminders', 'transcription'].includes(state.pane) || state.searchPanel
+      || state.temporaryConversation || state.p6eAcceptance.enabled) return null;
   return {
+    pane: state.pane,
     data,
     selectedConversationId: state.selectedConversationId,
     sidebarOpen: state.sidebarOpen,
@@ -2784,6 +2792,7 @@ function currentSidebarRetention(data) {
     searchHistoryOpen: state.searchHistoryOpen,
     favoriteConversationIds: state.favoriteConversationIds,
     syncedConversationKeys: state.accountSync?.syncedConversationKeys || [],
+    showAutomaticUnread: state.productSettings.unreadIndicators !== false,
     unreadConversationIds: state.unreadConversationIds,
     manualUnreadAtMs: state.manualUnreadAtMs,
   };
@@ -2823,6 +2832,7 @@ function canRetainSidebar(previous, next) {
     && previous.searchHistory === next.searchHistory
     && previous.searchHistoryOpen === next.searchHistoryOpen
     && previous.favoriteConversationIds === next.favoriteConversationIds
+    && previous.showAutomaticUnread === next.showAutomaticUnread
     // Cloud rows intentionally omit the local synced marker (shared Mac UI).
     // Metadata-only membership refresh must not rebuild this unchanged list.
     && (next.sidebarConversationList === 'cloud'
@@ -2835,14 +2845,23 @@ function canRetainSidebar(previous, next) {
     && sameMapEntries(previous.manualUnreadAtMs, next.manualUnreadAtMs);
 }
 
-function patchRetainedSidebarRows() {
-  const showAutomaticUnread = state.productSettings.unreadIndicators !== false;
-  document.querySelectorAll('.chat-history-row[data-conversation-row]').forEach(row => {
+function patchRetainedSidebarRows(sidebar, previous, next) {
+  if (previous.pane !== next.pane) {
+    sidebar.querySelector('[data-action="show-reminders"]')?.classList.toggle('selected', next.pane === 'reminders');
+    sidebar.querySelector('[data-action="show-transcription"]')?.classList.toggle('selected', next.pane === 'transcription');
+  }
+  const selectedId = next.selectedConversationId;
+  if (previous.selectedConversationId === selectedId
+      && previous.unreadConversationIds.has(selectedId) === next.unreadConversationIds.has(selectedId)) return;
+  const selector = [...new Set([previous.selectedConversationId, selectedId])]
+    .filter(Boolean).map(id => `.chat-history-row[data-id="${CSS.escape(id)}"]`).join(',');
+  if (!selector) return;
+  sidebar.querySelectorAll(selector).forEach(row => {
     const conversationId = row.dataset.id;
     row.classList.toggle('selected', conversationId === state.selectedConversationId);
     const line = row.querySelector('.chat-history-title-line');
     const manualUnread = Number(state.manualUnreadAtMs?.get?.(conversationId) || 0) > 0;
-    const unread = manualUnread || (showAutomaticUnread && state.unreadConversationIds.has(conversationId));
+    const unread = manualUnread || (next.showAutomaticUnread && state.unreadConversationIds.has(conversationId));
     const indicator = line?.querySelector('.chat-history-unread');
     if (!unread) {
       indicator?.remove();
@@ -3164,6 +3183,24 @@ async function locateSearchHit(hit) {
   const generation = ++searchLocateGeneration;
   const isCurrent = () => state === owner && generation === searchLocateGeneration;
   const alreadyShowingWorkspace = owner.current?.summary?.id === hit.workspaceId;
+  const readHitConversation = async () => {
+    const conversation = await invoke('read_desktop_search_conversation', {
+      workspaceId: hit.workspaceId, conversationId: hit.conversationId,
+    }, owner);
+    if (!isCurrent() || owner.current?.summary?.id !== hit.workspaceId) return null;
+    const current = owner.current;
+    const conversations = current.exchange.conversations;
+    const index = conversations.findIndex(item => item.id === hit.conversationId);
+    // A later refresh may have installed a newer revision while this snapshot was read.
+    if (conversation && index >= 0 && Number(conversations[index].revision) > Number(conversation.revision)) {
+      return conversations[index];
+    }
+    const next = conversations.slice();
+    if (index < 0 && conversation) next.push(conversation);
+    else if (index >= 0) next.splice(index, 1, ...(conversation ? [conversation] : []));
+    owner.current = { ...current, exchange: { ...current.exchange, conversations: next } };
+    return conversation;
+  };
   let staleHit = false;
   rememberFullSearchScroll(hit.entryId);
   try {
@@ -3186,12 +3223,9 @@ async function locateSearchHit(hit) {
       render();
       return;
     }
-    if (alreadyShowingWorkspace) {
-      const refreshed = await invoke('read_desktop_workspace', { workspaceId: hit.workspaceId });
-      if (!isCurrent()) return;
-      state.current = refreshed;
-    }
-    let conversation = state.current?.exchange?.conversations?.find(item => item.id === hit.conversationId);
+    let conversation = alreadyShowingWorkspace ? await readHitConversation()
+      : owner.current?.exchange?.conversations?.find(item => item.id === hit.conversationId);
+    if (!isCurrent() || owner.current?.summary?.id !== hit.workspaceId) return;
     if (!conversation || conversation.deleted) {
       staleHit = true;
       throw new Error('结果所属会话已变化或删除');
@@ -3211,10 +3245,12 @@ async function locateSearchHit(hit) {
         objectId: hit.conversationId, expectedRevision: Number(conversation.revision), fields: { messageId: hit.branchLeafId },
       } });
       if (!isCurrent()) return;
-      const current = await invoke('read_desktop_workspace', { workspaceId: hit.workspaceId });
-      if (!isCurrent()) return;
-      state.current = current;
-      conversation = state.current.exchange.conversations.find(item => item.id === hit.conversationId);
+      conversation = await readHitConversation();
+      if (!isCurrent() || owner.current?.summary?.id !== hit.workspaceId) return;
+      if (!conversation || conversation.deleted || conversation.currentLeafId !== hit.branchLeafId) {
+        staleHit = true;
+        throw new Error('结果所属分支已变化或删除');
+      }
     }
     state.selectedConversationId = hit.conversationId;
     await markConversationOpened(hit.conversationId, isCurrent);
@@ -3313,13 +3349,17 @@ function dialog() {
       let href = null;
       try {
         const parsed = new URL(String(source?.href || ''));
-        href = ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
+        href = ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : null;
       } catch { /* invalid imported source is not rendered as an active destination */ }
       if (!href) return '';
       const label = sourceDisplayTitle({ href, label: source?.label });
-      return `<button type="button" class="source-link-row" data-action="open-source-link" data-href="${escape(href)}" aria-label="在浏览器打开来源：${escape(label)}">${sharedIcon(sharedIcons.globe, '打开来源')}<span><strong>${escape(label)}</strong><small>${escape(href)}</small></span></button>`;
+      return `<a class="source-link-row" href="${escape(href)}" data-action="open-source-link" data-href="${escape(href)}" aria-label="在浏览器打开来源：${escape(label)}">${sharedIcon(sharedIcons.globe, '')}<span><strong>${escape(label)}</strong><small>${escape(href)}</small></span>${sharedIcon(sharedIcons.externalLink, '')}</a>`;
     }).filter(Boolean).join('');
-    return `<div class="scrim"><section class="dialog source-links-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">来源网站</h2><div class="source-links-list">${sourceRows || '<p class="empty-copy">没有可安全打开的来源网站。</p>'}</div><div class="dialog-actions"><button class="primary" data-action="close-dialog">关闭</button></div></section></div>`;
+    const sourceDialog = state.dialog;
+    const openFailure = state.sourceLinkFailure?.dialog === sourceDialog ? state.sourceLinkFailure?.message : '';
+    const alert = sourceDialog.failure || openFailure;
+    const empty = sourceDialog.loading ? '正在从原对话读取来源…' : sourceDialog.notice || '没有可安全打开的来源网站。';
+    return `<div class="scrim"><section class="dialog source-links-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-busy="${Boolean(sourceDialog.loading)}"><h2 id="dialog-title">${sourceDialog.replyWide ? '此回复的来源网站' : '来源网站'}</h2><div class="source-links-list">${sourceRows || `<p class="empty-copy" role="status">${escape(empty)}</p>`}</div>${alert ? `<p class="dialog-error" role="alert">${escape(alert)}</p>` : ''}<div class="dialog-actions"><button class="primary" data-action="close-dialog">关闭</button></div></section></div>`;
   }
   if (state.dialog?.kind === 'model-credential-saved') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">API Key 已保存</h2><p>API Key 已安全保存在本机。尚未测试连接；请点击“测试连接”确认 API Key 是否可用。</p><div class="dialog-actions"><button class="primary" data-action="close-dialog">知道了</button></div></section></div>`;
   if (state.dialog?.kind === 'model-credential-delete') { const busy = state.dialog.submitting; return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="model-credential-delete-title" aria-busy="${busy}"><h2 id="model-credential-delete-title">删除这个 API Key？</h2><p>只删除“${escape(state.dialog.providerDisplayName)}”保存在本机的 API Key；其他服务商、模型选择、聊天和文件不受影响。删除后如需使用该服务商，必须重新填写。</p>${state.dialog.failure ? `<p class="dialog-error" role="alert">${escape(state.dialog.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${busy ? 'disabled' : ''}>取消</button><button class="primary danger" data-action="confirm-delete-model-service-credential" ${busy ? 'disabled' : ''}>${busy ? '正在删除…' : '删除 API Key'}</button></div></section></div>`; }
@@ -3349,11 +3389,11 @@ function dialog() {
   if (state.dialog?.kind === 'memory-summary-suggestion') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="memory-suggestion-title" aria-busy="${Boolean(state.dialog.submitting)}"><h2 id="memory-suggestion-title">加入记忆摘要？</h2><p>仅将下列内容保存在本机。后续普通聊天开启记忆时，相关内容可能随本次请求发送给所选模型服务。</p><p><strong>${escape(state.dialog.title)}</strong></p><p>${escape(state.dialog.body)}</p>${state.dialog.failure ? `<p class="dialog-error" role="alert">${escape(state.dialog.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${state.dialog.submitting ? 'disabled' : ''}>取消</button><button class="primary" data-action="confirm-memory-summary-suggestion" ${state.dialog.submitting ? 'disabled' : ''}>${state.dialog.submitting ? '正在保存…' : '确认加入'}</button></div></section></div>`;
   if (state.dialog?.kind === 'memory-topic-conflict') { const draft = state.dialog; return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="memory-topic-conflict-title" aria-busy="${Boolean(draft.submitting)}"><h2 id="memory-topic-conflict-title">已有同主题记忆</h2><p>主题：${escape(draft.title)}。现有 ${draft.expectedEntries.length} 条，本次内容与现有内容不同。</p><p><strong>现有内容</strong><br>${escape(draft.existing.body)}</p><p><strong>本次内容</strong><br>${escape(draft.body)}</p>${draft.failure ? `<p class="dialog-error" role="alert">${escape(draft.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${draft.submitting ? 'disabled' : ''}>取消</button><button data-action="keep-memory-topic" ${draft.submitting ? 'disabled' : ''}>保留现有</button><button data-action="parallel-memory-topic" ${draft.submitting ? 'disabled' : ''}>并存</button><button class="primary" data-action="revise-memory-topic" ${draft.submitting ? 'disabled' : ''}>修订显示的这条</button></div></section></div>`; }
   if (state.dialog?.kind === 'pending-memory-topic') { const draft = state.dialog; return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="pending-memory-topic-title" aria-busy="${Boolean(draft.submitting)}"><h2 id="pending-memory-topic-title">处理待审阅记忆</h2><p>主题：${escape(draft.candidate.title)}。候选内容尚未用于后续回答。</p><p><strong>现有内容</strong><br>${escape(draft.existing?.body || '已无现有内容')}</p><p><strong>候选内容</strong><br>${escape(draft.candidate.body)}</p>${draft.failure ? `<p class="dialog-error" role="alert">${escape(draft.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${draft.submitting ? 'disabled' : ''}>稍后处理</button><button data-action="resolve-pending-memory-topic" data-resolution="KEEP_EXISTING" ${draft.submitting ? 'disabled' : ''}>保留现有</button><button data-action="resolve-pending-memory-topic" data-resolution="CREATE_PARALLEL" ${draft.submitting ? 'disabled' : ''}>并存</button>${draft.existing ? `<button class="primary" data-action="resolve-pending-memory-topic" data-resolution="REVISE_EXISTING" ${draft.submitting ? 'disabled' : ''}>修订显示的这条</button>` : ''}</div></section></div>`; }
-if (state.dialog?.kind === 'memory-summary-editor') return `<div class="scrim custom-instructions-scrim"><section class="dialog memory-summary-editor" role="dialog" aria-modal="true" aria-labelledby="memory-summary-editor-title"><header><button data-action="close-dialog">取消</button><h2 id="memory-summary-editor-title">编辑记忆摘要</h2><button class="primary" data-action="save-memory-summary-editor" ${String(state.dialog.value || '').trim() && !(state.memorySummarySavePending && state.memorySummarySavePending.workspaceId === state.current?.summary?.id) ? '' : 'disabled'}>保存</button></header>${renderDomainConflict(state.dialog, escape)}<label><span>完整摘要</span><textarea id="memory-summary-editor" maxlength="2000000" placeholder="输入或粘贴新的记忆摘要">${escape(state.dialog.value || '')}</textarea><small>${String(state.dialog.value || '').length} / 2000000 字</small></label></section></div>`;
+if (state.dialog?.kind === 'memory-summary-editor') return `<div class="scrim custom-instructions-scrim"><section class="dialog memory-summary-editor" role="dialog" aria-modal="true" aria-labelledby="memory-summary-editor-title"><header><button data-action="close-dialog">取消</button><h2 id="memory-summary-editor-title">编辑记忆摘要</h2><button class="primary settings-save-action" data-action="save-memory-summary-editor" ${memorySummaryHasChanges(state.dialog) && !(state.memorySummarySavePending && state.memorySummarySavePending.workspaceId === state.current?.summary?.id) ? '' : 'disabled'}>保存</button></header>${renderDomainConflict(state.dialog, escape)}<label><span>完整摘要</span><textarea id="memory-summary-editor" maxlength="2000000" placeholder="输入或粘贴新的记忆摘要">${escape(state.dialog.value || '')}</textarea><small>${String(state.dialog.value || '').length} / 2000000 字</small></label></section></div>`;
   if (state.dialog?.kind === 'memory-summary-delete') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>删除记忆？</h2><p>删除当前记忆摘要；聊天、文件和记忆开关不受影响。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-delete-memory-summary">删除</button></div></section></div>`;
   if (state.dialog?.kind === 'memory-summary-disable') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>关闭记忆摘要生成和应用？</h2><p>停止生成和使用记忆摘要；已保存内容不会删除。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-disable-memory-summary">关闭</button></div></section></div>`;
   if (state.dialog?.kind === 'model-settings-feedback') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="model-feedback-title"><h2 id="model-feedback-title">${state.dialog.failed ? '操作未完成' : '操作完成'}</h2><p>${escape(state.dialog.message)}</p><div class="dialog-actions"><button class="primary" data-action="close-dialog">知道了</button></div></section></div>`;
-  if (state.dialog?.kind === 'custom-instructions-fullscreen') return `<div class="scrim custom-instructions-scrim"><section class="dialog custom-instructions-fullscreen" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><header><button class="icon-button" data-action="close-dialog" aria-label="关闭全屏自定义指令编辑">${icon(icons.close, '关闭')}</button><h2 id="dialog-title">自定义指令</h2><button class="icon-button" data-action="save-custom-instructions-fullscreen" aria-label="保存自定义指令" title="保存">${icon(icons.check, '保存')}</button></header><label class="android-settings-field"><span>自定义指令</span><textarea id="personalization-instructions-fullscreen" data-max-codepoints="${CUSTOM_INSTRUCTIONS_MAX_LENGTH}" placeholder="希望南枫 AI 如何回答你">${escape(state.personalizationDraft.customInstructions || '')}</textarea><small>${Array.from(String(state.personalizationDraft.customInstructions || '')).length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字</small></label></section></div>`;
+  if (state.dialog?.kind === 'custom-instructions-fullscreen') return `<div class="scrim custom-instructions-scrim"><section class="dialog custom-instructions-fullscreen" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><header><button class="icon-button" data-action="close-dialog" aria-label="关闭全屏自定义指令编辑">${icon(icons.close, '关闭')}</button><h2 id="dialog-title">自定义指令</h2><button class="icon-button settings-save-action" data-action="save-custom-instructions-fullscreen" ${canSavePersonalization() ? '' : 'disabled'} aria-label="保存自定义指令" title="保存">${icon(icons.check, '保存')}</button></header><label class="android-settings-field"><span>自定义指令</span><textarea id="personalization-instructions-fullscreen" data-max-codepoints="${CUSTOM_INSTRUCTIONS_MAX_LENGTH}" placeholder="希望南枫 AI 如何回答你">${escape(state.personalizationDraft.customInstructions || '')}</textarea><small>${Array.from(String(state.personalizationDraft.customInstructions || '')).length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字</small></label></section></div>`;
   if (state.dialog?.kind === 'reminder-delete') { const item = state.dialog.item; return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>删除这个提醒计划？</h2><p>将删除“${escape(item.title)}”及其本机执行记录；操作不可撤销，运行中的请求会请求停止。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-delete-reminder-plan" data-id="${escape(item.planId)}">删除计划</button></div></section></div>`; }
   if (state.dialog.kind === 'memory') { const item = state.dialog.item; const draft = state.dialog.draft || {}; return `<div class="scrim"><section class="dialog edit-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="取消">${icon(icons.close, '关闭')}</button><p class="overline">本地 revision 写入</p><h2 id="dialog-title">${item ? '编辑 Memory' : '新建 Memory'}</h2><p>保存只写入本机；普通聊天开启记忆时，会按当前问题选取相关内容。点击发送后，选中的内容才会交给本次显示的模型服务。</p>${workItemScopeField(item, 'memory-project', 'scopeId', draft['memory-project'] || '')}<label>主题<input id="memory-title" maxlength="120" value="${escape(draft['memory-title'] ?? item?.title ?? '概览')}"></label><label>正文<textarea id="memory-body" maxlength="2000000">${escape(draft['memory-body'] ?? item?.body ?? '')}</textarea></label>${renderDomainConflict(state.dialog, escape)}<div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary" data-action="save-memory">保存 ${saveShortcut}</button></div></section></div>`; }
   if (state.dialog.kind === 'relation') { const data = workspace(); const items = active(data, 'knowledge'); const draft = state.dialog.draft || {}; const options = field => items.map(item => `<option value="${escape(item.id)}" ${draft[field] === item.id ? 'selected' : ''}>${escape(item.title)} · r${item.revision}</option>`).join(''); return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="取消">${icon(icons.close, '关闭')}</button><p class="overline">显式本地 relation</p><h2 id="dialog-title">建立 Knowledge 关系</h2><p>仅同一活动 scope 的两条 Knowledge 可建立；不会自动关联或去重。</p><label>来源<select id="relation-from">${options('relation-from')}</select></label><label>目标<select id="relation-to">${options('relation-to')}</select></label><label>类型<select id="relation-kind"><option value="RELATED" ${draft['relation-kind'] === 'RELATED' ? 'selected' : ''}>RELATED（对称）</option><option value="DERIVED_FROM" ${draft['relation-kind'] === 'DERIVED_FROM' ? 'selected' : ''}>DERIVED_FROM</option><option value="REFERENCES" ${draft['relation-kind'] === 'REFERENCES' ? 'selected' : ''}>REFERENCES</option></select></label><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary" data-action="save-relation" ${items.length < 2 ? 'disabled' : ''}>建立关系</button></div></section></div>`; }
@@ -3409,9 +3449,48 @@ function accountSyncProgressDialog() {
 const desktopAppEntry = new DesktopAppEntry(window.localStorage);
 let desktopEntryRouteGeneration = 0;
 let desktopWorkspaceRefreshGeneration = 0;
+async function readDesktopWorkspaceSupplement(owner, { observeSelected, isCurrent }) {
+  const workspaceId = owner.current?.summary?.id;
+  const read = command => workspaceId ? invoke(command, { workspaceId }, owner) : Promise.resolve(null);
+  const [
+    , openrouterRegistryStatus, history, agentRuns, transcription,
+    p6kTask, chatgptTask, claudeTask, knowledgeTask,
+  ] = await Promise.all([
+    loadConversationReadState({ observeSelected, isCurrent }),
+    invoke('read_desktop_openrouter_registry_status', {}, owner),
+    read('read_desktop_workbench_history'),
+    workspaceUiEnabled(owner.runtimeInfo) ? invoke('inspect_p8_agent_runs', {}, owner) : Promise.resolve([]),
+    loadTranscriptionState(),
+    read('read_latest_p6k_zip_import_task'),
+    read('read_latest_chatgpt_import_task'),
+    read('read_latest_claude_import_task'),
+    read('read_latest_nanfeng_knowledge_import_task'),
+  ]);
+  if (!isCurrent()) return false;
+  owner.openrouterRegistryStatus = openrouterRegistryStatus;
+  owner.history = history || { canUndo: false, canRedo: false, recycleBin: [], modelMetadata: [] };
+  owner.agentRuns = agentRuns;
+  owner.transcription = transcription;
+  owner.p6kTask = p6kTask?.workspaceId === workspaceId ? p6kTask : null;
+  owner.chatgptTask = chatgptTask?.workspaceId === workspaceId ? chatgptTask : null;
+  owner.claudeTask = claudeTask?.workspaceId === workspaceId ? claudeTask : null;
+  owner.nanfengKnowledgeTask = knowledgeTask?.workspaceId === workspaceId ? knowledgeTask : null;
+  return true;
+}
+function isCloudMirrorChatSource(workspaceId) {
+  return String(workspaceId || '').startsWith('workspace-cloud-');
+}
+
+function windowsPrimaryLocalChatSource(workspaces = [], runtimeInfo, dataArea) {
+  if (dataArea !== 'CHAT' || workspaceUiEnabled(runtimeInfo || {})) return null;
+  return workspaces.find(item => String(item.id || '').startsWith('workspace-local-'))
+    || workspaces.find(item => !isCloudMirrorChatSource(item.id)) || null;
+}
+
 async function refresh() {
   const runtimeRefresh = arguments[0]?.runtimeRefresh === true;
-  const observeSelected = arguments[0]?.observeSelected ?? !state.runtimeInfo?.automaticWorkSuppressed;
+  const startup = arguments[0]?.startup === true;
+  const observeSelected = arguments[0]?.observeSelected;
   if (!native) {
     const browserWorkspace = c15WorkspacePreview
       ? createC15WorkspacePreview()
@@ -3493,16 +3572,27 @@ async function refresh() {
   const runtimeInfo = await invoke('read_desktop_runtime_info', {}, entryOwner);
   if (!ownsEntryRoute()) return;
   state.runtimeInfo = runtimeInfo;
-  void loadMarkdownKnowledgeTask().catch(() => {});
-  void loadJsonKnowledgeTask().catch(() => {});
-  void pdfKnowledge.load().catch(() => {});
-  void webKnowledge.load().catch(() => {});
-  const workspaces = await invoke('list_desktop_workspaces', {}, entryOwner);
+  const loadKnowledgeTasks = () => {
+    void loadMarkdownKnowledgeTask(entryOwner).catch(() => {});
+    void loadJsonKnowledgeTask(entryOwner).catch(() => {});
+    void pdfKnowledge.load().catch(() => {});
+    void webKnowledge.load().catch(() => {});
+  };
+  if (!startup) loadKnowledgeTasks();
+  const useStartupIndex = startup && entryOwner.dataArea === 'CHAT' && !workspaceUiEnabled(runtimeInfo || {});
+  const workspaces = await invoke(useStartupIndex ? 'read_desktop_startup_workspace_index' : 'list_desktop_workspaces', {}, entryOwner);
   if (!ownsEntryRoute()) return;
   const entry = entryOwner.entryResolved ? null : desktopAppEntry.read(entryOwner.dataArea);
-  const workspaceId = workspaces.find(item => item.id === entryOwner.current?.summary?.id)?.id
-    || workspaces.find(item => item.id === entry?.workspaceId)?.id || workspaces[0]?.id;
-  const current = workspaceId ? await invoke('read_desktop_workspace', { workspaceId }, entryOwner) : null;
+  const localSource = windowsPrimaryLocalChatSource(workspaces, runtimeInfo, entryOwner.dataArea);
+  let workspaceId = workspaces.find(item => item.id === entryOwner.current?.summary?.id)?.id
+    || workspaces.find(item => item.id === entry?.workspaceId)?.id || localSource?.id || workspaces[0]?.id;
+  let current = workspaceId ? await invoke('read_desktop_workspace', { workspaceId }, entryOwner) : null;
+  if (!ownsEntryRoute()) return;
+  if (localSource && workspaceId === entry?.workspaceId && isCloudMirrorChatSource(workspaceId)
+      && !resolveConversation(current, entry.conversationId)) {
+    workspaceId = localSource.id;
+    current = await invoke('read_desktop_workspace', { workspaceId }, entryOwner);
+  }
   if (!ownsEntryRoute()) return;
   state.workspaces = workspaces;
   state.current = current;
@@ -3510,47 +3600,29 @@ async function refresh() {
     state.selectedConversationId = entry && entry.workspaceId === workspaceId && resolveConversation(current, entry.conversationId)
       ? entry.conversationId : null;
     entryOwner.entryResolved = true;
+    if (localSource && isCloudMirrorChatSource(workspaceId)) {
+      entryOwner.sidebarConversationList = 'cloud';
+    }
     if (!state.selectedConversationId) state.newConversationDraftWorkspaceId = workspaceId || null;
   } else if (!resolveConversation(current, state.selectedConversationId)) state.selectedConversationId = null;
-  reloadFavoriteConversationIds({ runtimeRefresh });
+  if (!startup) reloadFavoriteConversationIds({ runtimeRefresh });
   const selectionWorkspaceId = state.current?.summary?.id || null;
   const selectionConversationId = state.selectedConversationId || null;
-  // These are independent read projections after the workspace and selected
-  // conversation are known. Waiting for each IPC receipt serially delayed the
-  // first usable Desktop frame even though no mutation depends on another.
+  const loadSupplement = isCurrent => readDesktopWorkspaceSupplement(entryOwner, {
+    observeSelected: observeSelected ?? !runtimeInfo?.automaticWorkSuppressed, isCurrent,
+  });
   const [
-    ,
-    p6gCatalog,
-    openrouterRegistryStatus,
-    p6gGlobalDefault,
-    p6gSelection,
-    history,
-    agentRuns,
-    p6eAcceptance,
-    transcription,
-    p6kTask,
-    chatgptTask,
-    claudeTask,
-    knowledgeTask,
+    p6gCatalog, p6gGlobalDefault, p6gSelection, p6eAcceptance,
   ] = await Promise.all([
-    loadConversationReadState({ observeSelected }),
     invoke('read_desktop_p6g_catalog'),
-    invoke('read_desktop_openrouter_registry_status'),
     invoke('read_desktop_p6g_global_default'),
     selectionWorkspaceId && selectionConversationId ? invoke('read_desktop_p6g_selection', { workspaceId: selectionWorkspaceId, conversationId: selectionConversationId }) : Promise.resolve(null),
-    state.current ? invoke('read_desktop_workbench_history', { workspaceId: state.current.summary.id }) : Promise.resolve({ canUndo: false, canRedo: false, recycleBin: [], modelMetadata: [] }),
-    workspaceUiEnabled(state.runtimeInfo) ? invoke('inspect_p8_agent_runs') : Promise.resolve([]),
     invoke('read_p6e_temporary_maintenance_acceptance_status'),
-    loadTranscriptionState(),
-    state.current ? invoke('read_latest_p6k_zip_import_task', { workspaceId: state.current.summary.id }) : Promise.resolve(null),
-    state.current ? invoke('read_latest_chatgpt_import_task', { workspaceId: state.current.summary.id }) : Promise.resolve(null),
-    state.current ? invoke('read_latest_claude_import_task', { workspaceId: state.current.summary.id }) : Promise.resolve(null),
-    state.current ? invoke('read_latest_nanfeng_knowledge_import_task', { workspaceId: state.current.summary.id }) : Promise.resolve(null),
+    startup ? null : loadSupplement(ownsEntryRoute),
   ]);
   if (!ownsEntryRoute()) return;
   recomputeConversationFind();
   state.p6gCatalog = p6gCatalog;
-  state.openrouterRegistryStatus = openrouterRegistryStatus;
   state.p6gGlobalDefault = p6gGlobalDefault;
   if (state.current?.summary?.id === selectionWorkspaceId
       && (state.selectedConversationId || null) === selectionConversationId) {
@@ -3565,15 +3637,22 @@ async function refresh() {
       state.conversationPreferences = { revision: 0, toneOverride: null, webSearchOverride: null };
     }
   }
-  state.history = history;
-  state.agentRuns = agentRuns;
   state.p6eAcceptance = p6eAcceptance;
-  state.transcription = transcription;
-  state.p6kTask = p6kTask?.workspaceId === state.current?.summary?.id ? p6kTask : null;
-  state.chatgptTask = chatgptTask?.workspaceId === state.current?.summary?.id ? chatgptTask : null;
-  state.claudeTask = claudeTask?.workspaceId === state.current?.summary?.id ? claudeTask : null;
-  state.nanfengKnowledgeTask = knowledgeTask?.workspaceId === state.current?.summary?.id ? knowledgeTask : null;
   if (state.p6eAcceptance.enabled && state.pane === 'chat') state.pane = 'connections';
+  if (startup) return async () => {
+    const workspaceId = entryOwner.current?.summary?.id;
+    const workspaceIsCurrent = () => state === entryOwner && cloudOpenAreaGeneration === areaGeneration
+      && desktopWorkspaceRefreshGeneration === refreshGeneration && entryOwner.current?.summary?.id === workspaceId;
+    if (!workspaceIsCurrent()) return;
+    reloadFavoriteConversationIds();
+    loadKnowledgeTasks();
+    if (useStartupIndex) {
+      void invoke('list_desktop_workspaces', {}, entryOwner).then(summaries => {
+        if (workspaceIsCurrent() && entryOwner.workspaces === workspaces) entryOwner.workspaces = summaries;
+      }).catch(() => {});
+    }
+    if (await loadSupplement(workspaceIsCurrent)) render();
+  };
   render({ runtimeRefresh });
 }
 
@@ -3669,14 +3748,21 @@ async function pickClaudeExport() {
   catch (error) { if (state === owner) { owner.error = `Claude 导入被拒绝：${String(error)}`; owner.status = owner.error; } }
   if (state === owner) render();
 }
+const pendingConversationZipImports = new WeakSet();
+
 async function pickP6kZip(provider) {
   if (!native) { state.status = 'Web 预览不会请求文件；请在 Tauri Desktop 开发包中使用系统 picker。'; render(); return; }
   const owner = state;
+  if (pendingConversationZipImports.has(owner)) return;
   const workspaceId = owner.current?.summary?.id;
   if (!workspaceId) { owner.error = '先导入或创建一个本地工作区。'; render(); return; }
-  const selectedPath = await dialogInvoke('open', { multiple: false, directory: false, filters: [{ name: `${provider} data export ZIP`, extensions: ['zip'] }] });
-  if (!selectedPath || !importRouteIsCurrent(owner, workspaceId)) return;
+  pendingConversationZipImports.add(owner);
   try {
+    const selectedPath = await dialogInvoke('open', { multiple: false, directory: false, filters: [{ name: `${provider} data export ZIP`, extensions: ['zip'] }] });
+    if (!selectedPath || !importRouteIsCurrent(owner, workspaceId)) return;
+    owner.status = `正在校验并导入 ${provider} ZIP。大文件可能需要几分钟。`;
+    owner.error = '';
+    render();
     const task = await invoke('stage_p6k_zip_import_selected', { args: { workspaceId, provider, selectedPath } });
     if (!importRouteIsCurrent(owner, workspaceId)) return;
     owner.p6kTask = task;
@@ -3684,6 +3770,7 @@ async function pickP6kZip(provider) {
     owner.error = '';
     await refresh();
   } catch (error) { if (state === owner) { owner.error = `ZIP 导入被拒绝：${String(error)}`; owner.status = owner.error; } }
+  finally { pendingConversationZipImports.delete(owner); }
   if (state === owner) render();
 }
 async function pickV2WorkspaceExchange() {
@@ -3878,13 +3965,18 @@ function writeProductSettings(patch) {
   });
 }
 
+const PERSONALIZATION_FIELDS = ['tone', 'nickname', 'occupation', 'customInstructions'];
+function canSavePersonalization() {
+  return Boolean(state.personalizationDirty && state.settingsCapabilities.ordinaryChatPersonalization);
+}
+
 async function savePersonalization() {
-  if (!state.settingsCapabilities.ordinaryChatPersonalization) return;
-  const fields = ['tone', 'nickname', 'occupation', 'customInstructions'];
-  const patch = Object.fromEntries(fields.map(key => [key, state.personalizationDraft[key]]));
+  if (!canSavePersonalization()) return;
+  const patch = Object.fromEntries(PERSONALIZATION_FIELDS.map(key => [key, state.personalizationDraft[key]]));
   try {
     await persistNativeAppSettings({}, patch);
-    if (fields.every(key => state.personalizationDraft[key] === patch[key])) {
+    state.personalizationDirty = PERSONALIZATION_FIELDS.some(key => state.personalizationDraft[key] !== state.productSettings[key]);
+    if (PERSONALIZATION_FIELDS.every(key => state.personalizationDraft[key] === patch[key])) {
       state.personalizationDraft = { ...state.productSettings };
       state.personalizationDirty = false;
       if (state.dialog?.kind === 'custom-instructions-fullscreen') state.dialog = null;
@@ -3901,7 +3993,7 @@ async function savePersonalization() {
 app.addEventListener('click', event => {
   const target = event.target.closest?.('[data-action]');
   const action = target?.dataset.action;
-  if (!['show-settings', 'open-settings-page', 'settings-back', 'return-to-settings-conversation-list', 'open-settings-picker', 'dismiss-settings-picker', 'select-settings-picker-option', 'toggle-product-setting', 'save-personalization', 'open-custom-instructions-fullscreen', 'save-custom-instructions-fullscreen', 'select-model-service-provider', 'toggle-model-service-enabled', 'select-model-service-preset', 'reveal-model-service-credential', 'save-model-service-settings', 'ask-delete-model-service-credential', 'confirm-delete-model-service-credential', 'test-model-service-connection', 'refresh-openrouter-registry', 'select-usage-section'].includes(action)) return;
+  if (!['show-settings', 'open-settings-page', 'settings-back', 'return-to-settings-conversation-list', 'open-settings-picker', 'dismiss-settings-picker', 'select-settings-picker-option', 'toggle-product-setting', 'save-personalization', 'open-custom-instructions-fullscreen', 'save-custom-instructions-fullscreen', 'select-model-service-provider', 'toggle-model-service-enabled', 'select-model-service-preset', 'reveal-model-service-credential', 'save-model-service-settings', 'ask-delete-model-service-credential', 'confirm-delete-model-service-credential', 'test-model-service-connection', 'refresh-openrouter-registry', 'select-usage-section', 'select-usage-page'].includes(action)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   if (action === 'show-settings') {
@@ -4039,6 +4131,13 @@ app.addEventListener('click', event => {
     void refreshOpenrouterRegistry();
   } else if (action === 'select-usage-section') {
     state.usageSection = target.dataset.section || 'conversation';
+    state.usagePages.selected = 0;
+  } else if (action === 'select-usage-page') {
+    const { list, index } = target.dataset;
+    const page = Number(index);
+    if (state.pane !== 'settings' || state.settingsSection !== 'conversation-cost' ||
+        !['selected', 'automatic'].includes(list) || !Number.isSafeInteger(page) || page < 0) return;
+    state.usagePages[list] = page;
   }
   render();
 }, true);
@@ -4493,7 +4592,7 @@ app.addEventListener('input', event => {
   } else if (event.target.id === 'memory-summary-editor' && state.dialog?.kind === 'memory-summary-editor') {
     state.dialog = updateMemorySummaryDraft(state.dialog, event.target.value);
     const save = document.querySelector('[data-action="save-memory-summary-editor"]');
-    if (save) save.disabled = !String(event.target.value || '').trim() || Boolean(state.memorySummarySavePending && state.memorySummarySavePending.workspaceId === state.current?.summary?.id);
+    if (save) save.disabled = !memorySummaryHasChanges(state.dialog) || Boolean(state.memorySummarySavePending && state.memorySummarySavePending.workspaceId === state.current?.summary?.id);
     const counter = event.target.closest('.memory-summary-editor')?.querySelector('small');
     if (counter) counter.textContent = `${event.target.value.length} / 2000000 字`;
   } else if (event.target.id === 'conversation-find-input') {
@@ -4503,9 +4602,10 @@ app.addEventListener('input', event => {
   } else if (event.target.id === 'personalization-nickname' || event.target.id === 'personalization-occupation' || event.target.id === 'personalization-instructions' || event.target.id === 'personalization-instructions-fullscreen') {
     const key = event.target.id === 'personalization-nickname' ? 'nickname' : event.target.id === 'personalization-occupation' ? 'occupation' : 'customInstructions';
     state.personalizationDraft = { ...state.personalizationDraft, [key]: event.target.value };
-    state.personalizationDirty = true;
-    const save = document.querySelector('[data-action="save-personalization"]');
-    if (save) save.disabled = false;
+    state.personalizationDirty = PERSONALIZATION_FIELDS.some(field => state.personalizationDraft[field] !== state.productSettings[field]);
+    for (const save of document.querySelectorAll('[data-action="save-personalization"], [data-action="save-custom-instructions-fullscreen"]')) {
+      save.disabled = !canSavePersonalization();
+    }
     if (key === 'customInstructions') {
       const counter = event.target.closest('.android-settings-field, .custom-instructions-fullscreen')?.querySelector('small');
       if (counter) counter.textContent = `${Array.from(event.target.value).length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字`;
@@ -4743,16 +4843,17 @@ app.addEventListener('click', event => {
   } else if (action === 'edit-memory-summary') {
     const memories = active(workspace(), 'memory').filter(item => (item.status || 'ACTIVE') === 'ACTIVE' && (item.scope || 'GLOBAL') === 'GLOBAL' && !item.scopeId);
     const latest = [...memories].sort((left, right) => String(right.updatedAt || right.createdAt || '').localeCompare(String(left.updatedAt || left.createdAt || '')))[0];
+    const value = memorySummaryEditorValue(memories);
     state.dialog = { kind: 'memory-summary-editor', memoryId: latest?.id, expectedRevision: latest?.revision,
       expectedEntries: memories.map(item => ({ id: item.id, revision: Number(item.revision) })),
       multipleEntries: memories.length > 1,
-      value: memorySummaryEditorValue(memories) };
+      value, originalValue: value };
   } else if (action === 'save-memory-summary-editor') {
     const owner = state;
     const workspaceId = owner.current?.summary?.id;
     const editor = owner.dialog;
     const body = String(editor?.value || '').trim();
-    if (editor?.kind !== 'memory-summary-editor' || !body || !native || !workspaceId || owner.memorySummarySavePending?.workspaceId === workspaceId) return;
+    if (editor?.kind !== 'memory-summary-editor' || !memorySummaryHasChanges(editor) || !native || !workspaceId || owner.memorySummarySavePending?.workspaceId === workspaceId) return;
     const pending = { workspaceId };
     owner.memorySummarySavePending = pending;
     editor.pendingSaveBinding = pending;
@@ -4767,6 +4868,7 @@ app.addEventListener('click', event => {
       current.expectedRevision = receipt.revision;
       current.expectedEntries = [{ id: receipt.objectId, revision: receipt.revision }];
       current.multipleEntries = false;
+      current.originalValue = body;
       current.pendingSaveBinding = null;
     }).finally(() => {
       if (owner.memorySummarySavePending === pending) owner.memorySummarySavePending = null;
@@ -4822,18 +4924,28 @@ function syncTranscriptRailToScroll(scroll) {
   if (!rail) return;
   const bounds = scroll.getBoundingClientRect();
   const centerY = bounds.top + bounds.height / 2;
-  const centerTarget = [0.5, 0.78, 0.22]
-    .map(fraction => document.elementFromPoint(bounds.left + bounds.width * fraction, centerY)?.closest?.('.chat-message'))
-    .find(message => message && scroll.contains(message));
-  let nearestIndex = Number(centerTarget?.dataset.messageIndex);
-  // A date divider or a gap can occupy the center point. That uncommon case
-  // keeps the exact previous fallback, while ordinary scroll frames perform
-  // one hit-test rather than forcing layout on every message in the transcript.
-  if (!Number.isInteger(nearestIndex) || !scroll.contains(centerTarget)) {
-    const messages = [...scroll.querySelectorAll('.chat-message')];
+  let nearestIndex;
+  for (const fraction of [0.5, 0.78, 0.22]) {
+    const message = document.elementFromPoint(bounds.left + bounds.width * fraction, centerY)?.closest('.chat-message');
+    if (!message || !scroll.contains(message)) continue;
+    nearestIndex = Number(message.dataset.messageIndex);
+    if (Number.isInteger(nearestIndex)) break;
+  }
+  if (!Number.isInteger(nearestIndex)) {
+    const messages = scroll.querySelectorAll('.chat-message');
     if (!messages.length) return;
     const viewportCenter = scroll.scrollTop + scroll.clientHeight / 2;
-    nearestIndex = messages.reduce((best, message, index) => Math.abs(message.offsetTop + message.offsetHeight / 2 - viewportCenter) < Math.abs(messages[best].offsetTop + messages[best].offsetHeight / 2 - viewportCenter) ? index : best, 0);
+    const center = index => messages[index].offsetTop + messages[index].offsetHeight / 2;
+    // Date dividers and gaps miss the hit test. Message centers remain ordered
+    // in the scroll column, so layout is needed only near the nearest pair.
+    let first = 0;
+    let last = messages.length - 1;
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2);
+      if (center(middle) < viewportCenter) first = middle + 1;
+      else last = middle;
+    }
+    nearestIndex = first > 0 && viewportCenter - center(first - 1) <= center(first) - viewportCenter ? first - 1 : first;
   }
   const target = [...rail.querySelectorAll('button[data-index]')].reduce((best, item) => !best || Math.abs(Number(item.dataset.index) - nearestIndex) < Math.abs(Number(best.dataset.index) - nearestIndex) ? item : best, null);
   applyTranscriptRailPosition(rail, target);
@@ -5226,11 +5338,14 @@ app.addEventListener('click', async event => {
   const target = event.target.closest('[data-action="select-workspace"], [data-action="select-chat-source"]');
   if (!target || !native) return;
   event.stopImmediatePropagation();
+  await selectDesktopChatSource(target.dataset.id);
+}, true);
+
+async function selectDesktopChatSource(workspaceId, { sidebarList } = {}) {
   const owner = state;
   const selectionPane = owner.pane;
   const selectionSettingsSection = owner.settingsSection;
   const requestId = ++workspaceSelectionRequestId;
-  const workspaceId = target.dataset.id;
   const isCurrent = () => state === owner && requestId === workspaceSelectionRequestId;
   finishConversationBatchEditing();
   if (owner.dialog?.kind === 'conversation-batch-delete') owner.dialog = null;
@@ -5240,6 +5355,10 @@ app.addEventListener('click', async event => {
     const current = await invoke('read_desktop_workspace', { workspaceId }, owner);
     if (!isCurrent()) return;
     owner.current = current;
+    if (sidebarList || (owner.dataArea === 'CHAT' && !workspaceUiEnabled(owner.runtimeInfo || {})
+        && !isCloudMirrorChatSource(workspaceId))) {
+      owner.sidebarConversationList = sidebarList || 'recent';
+    }
     owner.selectedWorkProjectId = null;
     // Keep a page the user opened while the workspace read was pending.
     if (owner.pane === selectionPane && owner.settingsSection === selectionSettingsSection) {
@@ -5301,11 +5420,10 @@ app.addEventListener('click', async event => {
     owner.error = `${workspaceUiEnabled(owner.runtimeInfo) ? '切换工作区' : '切换聊天记录来源'}未完成：${String(error)}`;
     render();
   }
-}, true);
+}
 
 function connectionCanvas() { const item = state.connection || previewConnection; return `<section class="canvas knowledge-canvas"><div class="canvas-header"><div><p class="overline">双路径 · 状态与配置边界</p><h1>连接与数据路径</h1><p>本地离线是安全底座；Provider 与加密同步必须分别配置、分别同意。</p></div></div><section class="knowledge-grid"><section><h2>本地离线</h2><p><b>LOCAL_OFFLINE / LOCAL_ONLY</b></p><p>始终可用。断网、取消或联网失败时，本地工作不丢失。</p></section><section><h2>联网模型</h2><p>配置：<b>${escape(item.providerConfiguration)}</b></p><p>Key presence：<b>${escape(item.credentialPresence)}</b>（仅存在性，不读取或显示 Key）</p><p>目录：${escape(item.catalogFreshness)} · consent：${escape(item.egressConsent)}</p><p>此处只显示双路径安全合同；实际模型设置会按服务商和凭据存在性另行读取。无论设置状态，联网请求仍需逐次确认，未经验证不会标记成功。</p></section><section class="memory-rail"><h2>账号同步</h2><p><b>ENCRYPTED_SYNC</b> · ${escape(item.syncCapability)}</p><p>同步与 Provider 独立；不会因模型设置自动上传本地数据。</p><p>当前原因：${item.degradedReasons.map(escape).join(' · ')}</p></section></section></section>`; }
 
-if (native) invoke('read_dual_path_status').then(value => { state.connection = value; render(); }).catch(() => {});
 
 function workHomeCanvas(data) {
   if (!data) return `<section class="canvas empty-canvas"><p class="overline">本地工作</p><h1>先导入一个工作区</h1><p>工作模式仍在同一浅色外壳中运行；导入不会合并或覆盖既有本地数据。</p><button class="primary" data-action="start-import">选择交换包</button></section>`;
@@ -5373,9 +5491,10 @@ function restoreSidebarScroll() {
 }
 
 function restoreChatScroll() {
-  const conversation = resolveConversation(workspace(), state.selectedConversationId);
   const scroll = document.querySelector('.chat-scroll[data-conversation-id]');
-  if (conversation && scroll?.dataset.conversationId === conversation.id) {
+  if (!scroll) return;
+  const conversation = resolveConversation(workspace(), state.selectedConversationId);
+  if (conversation && scroll.dataset.conversationId === conversation.id) {
     const restoreSubmittedLatest = state.pendingChatSendScrollToLatestId === conversation.id;
     const restoreLatest = state.pendingChatScrollToLatestId === conversation.id;
     if (restoreSubmittedLatest) {
@@ -5402,6 +5521,7 @@ function restoreChatScroll() {
 
 const ordinaryEgressPreviews = new WeakMap();
 function ordinaryEgressPreviewInput(owner = state) {
+  if (['settings', 'reminders', 'transcription'].includes(owner.pane) || owner.searchPanel || owner.p6eAcceptance?.enabled) return null;
   const text = owner.composerDraft?.trim() || '';
   if (!native || !owner.current?.summary?.id || owner.temporaryConversation
       || (!text && !owner.composerAttachments.length)) return null;
@@ -5517,11 +5637,16 @@ function updateOrdinaryEgressDisclosure(owner = state) {
 }
 
 let inlineTitleEditor = null;
+let parkedChatTranscript = null;
+let parkedChatSidebar = null;
+let renderedTranscriptInputs = null;
 function renderUnified() {
   conversationFindInputController.setScope(state, state.pane, state.current?.summary?.id,
     state.selectedConversationId, state.conversationFindOpen, areaSwitchPending);
   if (inlineTitleEditor?.prepareRender()) return;
   if (areaSwitchPending) {
+    parkedChatTranscript = null;
+    parkedChatSidebar = null;
     app.innerHTML = '<main class="desktop-area-switch" role="status" aria-live="polite">正在切换数据区…</main>';
     return;
   }
@@ -5543,7 +5668,7 @@ function renderUnified() {
   if (composerCameraOwner && !isCurrentComposerAttachmentRoute(composerCameraOwner, composerCameraRoute)) stopComposerCamera();
   const runtimeRefresh = arguments[0]?.runtimeRefresh === true;
   clearModelCredentialDraftOutsideEditor();
-  queueMicrotask(() => resizeComposer(document.getElementById('chat-composer')));
+  scheduleComposerSize();
   preserveSearchInputFocus();
   preserveModelSettingsFocus(document, captureModelSettingsFocusScope());
   preserveSettingsPickerFocus(document, captureSettingsPickerFocusScope());
@@ -5593,47 +5718,68 @@ function renderUnified() {
   const standaloneWorkspacePage = (!utilityPane && Boolean(workPanel)) || (data?.dataArea !== 'WORK' && isWorkspaceRoot(data, visiblePane, state.selectedWorkProjectId, state.selectedConversationId));
   const nextTranscriptRetention = currentTranscriptRetention(data);
   const existingTranscript = document.querySelector('.chat-scroll[data-conversation-id]');
+  const transcriptInputs = [state, data, state.usageLedger.records, state.imageThumbnails, state.videoThumbnails, state.searchAttachmentPreviews];
+  const secondaryPage = state.searchPanel || visiblePane === 'settings' || utilityPane;
+  if (secondaryPage && existingTranscript && renderedTranscriptInputs && renderedTranscriptRetention?.pane === 'chat') {
+    parkedChatTranscript = { retention: renderedTranscriptRetention, inputs: renderedTranscriptInputs,
+      node: existingTranscript, top: existingTranscript.scrollTop };
+  }
+  const restoredTranscript = !runtimeRefresh && !existingTranscript && !secondaryPage && parkedChatTranscript
+    && canRetainTranscript(parkedChatTranscript.retention, nextTranscriptRetention)
+    && parkedChatTranscript.inputs.every((input, index) => input === transcriptInputs[index]) ? parkedChatTranscript : null;
+  if (!secondaryPage) parkedChatTranscript = null;
   const preserveTranscript = !runtimeRefresh && canRetainTranscript(renderedTranscriptRetention, nextTranscriptRetention)
     && existingTranscript?.dataset.conversationId === nextTranscriptRetention.conversation.id;
   // Most shell interactions do not change the transcript. Patch around the
   // connected scroll owner so opening a menu also preserves text selection.
-  const retainedTranscript = preserveTranscript ? existingTranscript : null;
-  const retainedTranscriptTop = retainedTranscript?.scrollTop;
+  const retainedTranscript = preserveTranscript ? existingTranscript : restoredTranscript?.node || null;
+  const retainedTranscriptTop = restoredTranscript?.top ?? retainedTranscript?.scrollTop;
   const nextSidebarRetention = currentSidebarRetention(data);
   const existingSidebar = document.querySelector('.chat-sidebar');
+  if (!nextSidebarRetention && secondaryPage && existingSidebar && renderedSidebarRetention) {
+    parkedChatSidebar = { node: existingSidebar, retention: renderedSidebarRetention, owner: state };
+  }
+  const restoredSidebar = !runtimeRefresh && !existingSidebar && parkedChatSidebar?.owner === state
+    && canRetainSidebar(parkedChatSidebar.retention, nextSidebarRetention) ? parkedChatSidebar : null;
+  if (nextSidebarRetention || !secondaryPage) parkedChatSidebar = null;
   const preserveSidebar = !runtimeRefresh && canRetainSidebar(renderedSidebarRetention, nextSidebarRetention) && Boolean(existingSidebar);
   // A long imported history can contain hundreds of sidebar rows. Menus,
   // Composer sheets and dialogs do not alter those rows, so keep this owner in
   // place instead of serializing and parsing the whole list on every overlay.
-  const retainedSidebar = preserveSidebar ? existingSidebar : null;
+  const retainedSidebar = preserveSidebar ? existingSidebar : restoredSidebar?.node || null;
   const previewIdentity = state.imagePreview || state.pdfPreview || state.videoPreview || state.audioPreview || state.textPreview || state.archivePreview;
   const retainedPreview = !state.dialog && !state.cameraCaptureOpen && previewIdentity && previewIdentity === renderedAttachmentPreview
     ? app.querySelector('.attachment-preview-overlay') : null;
-  const previewScrolls = retainedPreview ? [retainedPreview, ...retainedPreview.querySelectorAll('*')]
-    .filter(node => node.scrollTop || node.scrollLeft)
-    .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft })) : [];
+  let previewScrolls = [];
   app.className = `app-shell chat-first ${standaloneWorkspacePage ? 'workspace-standalone-shell' : ''} ${visiblePane === 'settings' ? 'settings-mode' : ''} ${sidebarWorkMode ? 'work-mode' : ''} ${state.sidebarOpen ? 'fallback-sidebar-open' : ''} ${state.searchPanel ? 'search-mode' : ''}`;
-  const nextShellHtml = renderChatFirstShell({ data, native, inlineRename: state.inlineConversationRename, selectedConversationId: state.selectedConversationId, settingsConversationReturn: state.settingsConversationReturn, composerDraft: state.composerDraft, composerAttachments: state.composerAttachments, temporaryConversation: state.temporaryConversation, chatSearch: state.chatSearch, searchResults: state.searchResults, searchPanel: state.searchPanel, searchCategory: state.searchCategory, searchHistory: state.searchHistory, searchHistoryOpen: state.searchHistoryOpen, searchLoadingMore: state.searchLoadingMore, profileOpen: state.profileOpen, sidebarOpen: state.sidebarOpen, railCollapsed: state.railCollapsed, sidebarWidth: state.sidebarWidth, settingsSection: state.settingsSection, settingsSearch: state.settingsSearch, settingsPicker: state.settingsPicker, productSettings: state.productSettings, conversationPreferences: state.conversationPreferences, personalizationDraft: state.personalizationDraft, personalizationDirty: state.personalizationDirty, memorySummaryNotice: state.memorySummaryNotice, modelServiceSettings: state.modelServiceSettings, modelProviderId: state.modelProviderId, modelServiceDraft: state.modelServiceDraft, modelCredentialDraft: state.modelCredentialDraft, modelCredentialVisible: state.modelCredentialVisible, modelCredentialEdited: state.modelCredentialEdited, modelSettingsSaving: state.modelSettingsSaving, modelSettingsTesting: state.modelSettingsTesting, modelSettingsNotice: state.modelSettingsNotice, modelSettingsError: state.modelSettingsError, openrouterRegistryStatus: state.openrouterRegistryStatus, openrouterRegistryRefreshing: state.openrouterRegistryRefreshing, openrouterRegistryNotice: state.openrouterRegistryNotice, openrouterRegistryError: state.openrouterRegistryError, usageLedger: state.usageLedger, usageSection: state.usageSection, contextSelectionRecords: state.contextSelectionRecords, diagnosticRecords: state.diagnosticRecords, invocationRecords: state.invocationRecords, privacyInventory: state.privacyInventory, localBackup: selectedBackupAreaState().localBackup, localBackupArea: selectedBackupAreaState().dataArea, backupAreaBusy: [...dataAreaStates.values()].some(owner => owner.localBackup?.working), accountSync: { ...state.accountSync, signInPending: accountSignInPending }, accountRecovery: state.accountRecovery, settingsCapabilities: state.settingsCapabilities, reminders: state.reminders, reminderNotificationPermission: state.reminderNotificationPermission, reminderNotificationBridge: state.reminderNotificationBridge, backgroundRuntime: state.backgroundRuntime, showArchived: state.showArchived, showDeleted: state.showDeleted, contextMenu: state.contextMenu, assistantMessageMenu: state.assistantMessageMenu, composerAddOpen: state.composerAddOpen, composerAddPage: state.composerAddPage, temporaryModelOpen: state.temporaryModelOpen, p6gModelPickerOpen: state.p6gModelPickerOpen, p6gCatalog: state.p6gCatalog, p6gGlobalDefault: state.p6gGlobalDefault, p6gSelection: state.p6gSelection, pendingNewConversationModelId: newConversationModelId(), chatgptTask: state.chatgptTask, claudeTask: state.claudeTask, nanfengKnowledgeTask: state.nanfengKnowledgeTask, p6kTask: state.p6kTask, workMode: sidebarWorkMode, workspaces: state.workspaces, workPanel, pane: visiblePane, status: state.status, error: state.error, connection: state.connection, p6eAcceptance: state.p6eAcceptance, imageThumbnails: state.imageThumbnails, videoThumbnails: state.videoThumbnails, searchAttachmentPreviews: state.searchAttachmentPreviews, assistantImageSelections: state.assistantImageSelections, showScrollToLatest: !state.chatAtLatest, appearance: state.appearance, favoriteConversationIds: state.favoriteConversationIds, unreadConversationIds: state.unreadConversationIds, manualUnreadAtMs: state.manualUnreadAtMs, syncedConversationKeys: new Set(state.accountSync?.syncedConversationKeys || []), conversationFindOpen: state.conversationFindOpen, conversationFindQuery: state.conversationFindQuery, conversationFindMatches: state.conversationFindMatches, conversationFindIndex: state.conversationFindIndex, runtimeInfo: state.runtimeInfo, preserveTranscript: Boolean(retainedTranscript), preserveSidebar: Boolean(retainedSidebar) });
-  const runtimePatched = runtimeRefresh && commitRuntimeChatShell(app, nextShellHtml, retainedPreview);
+  const nextShellHtml = renderChatFirstShell({ data, native, inlineRename: state.inlineConversationRename, selectedConversationId: state.selectedConversationId, settingsConversationReturn: state.settingsConversationReturn, composerDraft: state.composerDraft, composerAttachments: state.composerAttachments, temporaryConversation: state.temporaryConversation, chatSearch: state.chatSearch, searchResults: state.searchResults, searchPanel: state.searchPanel, searchCategory: state.searchCategory, searchHistory: state.searchHistory, searchHistoryOpen: state.searchHistoryOpen, searchLoadingMore: state.searchLoadingMore, profileOpen: state.profileOpen, sidebarOpen: state.sidebarOpen, railCollapsed: state.railCollapsed, sidebarWidth: state.sidebarWidth, settingsSection: state.settingsSection, settingsSearch: state.settingsSearch, settingsPicker: state.settingsPicker, productSettings: state.productSettings, conversationPreferences: state.conversationPreferences, personalizationDraft: state.personalizationDraft, personalizationDirty: state.personalizationDirty, memorySummaryNotice: state.memorySummaryNotice, modelServiceSettings: state.modelServiceSettings, modelProviderId: state.modelProviderId, modelServiceDraft: state.modelServiceDraft, modelCredentialDraft: state.modelCredentialDraft, modelCredentialVisible: state.modelCredentialVisible, modelCredentialEdited: state.modelCredentialEdited, modelSettingsSaving: state.modelSettingsSaving, modelSettingsTesting: state.modelSettingsTesting, modelSettingsNotice: state.modelSettingsNotice, modelSettingsError: state.modelSettingsError, openrouterRegistryStatus: state.openrouterRegistryStatus, openrouterRegistryRefreshing: state.openrouterRegistryRefreshing, openrouterRegistryNotice: state.openrouterRegistryNotice, openrouterRegistryError: state.openrouterRegistryError, usageLedger: state.usageLedger, usageSection: state.usageSection, usagePages: state.usagePages, contextSelectionRecords: state.contextSelectionRecords, diagnosticRecords: state.diagnosticRecords, invocationRecords: state.invocationRecords, privacyInventory: state.privacyInventory, localBackup: selectedBackupAreaState().localBackup, localBackupArea: selectedBackupAreaState().dataArea, backupAreaBusy: [...dataAreaStates.values()].some(owner => owner.localBackup?.working), accountSync: { ...state.accountSync, signInPending: accountSignInPending }, accountRecovery: state.accountRecovery, settingsCapabilities: state.settingsCapabilities, reminders: state.reminders, reminderNotificationPermission: state.reminderNotificationPermission, reminderNotificationBridge: state.reminderNotificationBridge, backgroundRuntime: state.backgroundRuntime, showArchived: state.showArchived, showDeleted: state.showDeleted, contextMenu: state.contextMenu, assistantMessageMenu: state.assistantMessageMenu, composerAddOpen: state.composerAddOpen, composerAddPage: state.composerAddPage, temporaryModelOpen: state.temporaryModelOpen, p6gModelPickerOpen: state.p6gModelPickerOpen, p6gCatalog: state.p6gCatalog, p6gGlobalDefault: state.p6gGlobalDefault, p6gSelection: state.p6gSelection, pendingNewConversationModelId: newConversationModelId(), chatgptTask: state.chatgptTask, claudeTask: state.claudeTask, nanfengKnowledgeTask: state.nanfengKnowledgeTask, p6kTask: state.p6kTask, workMode: sidebarWorkMode, workspaces: state.workspaces, workPanel, pane: visiblePane, status: state.status, error: state.error, connection: state.connection, p6eAcceptance: state.p6eAcceptance, imageThumbnails: state.imageThumbnails, videoThumbnails: state.videoThumbnails, searchAttachmentPreviews: state.searchAttachmentPreviews, assistantImageSelections: state.assistantImageSelections, showScrollToLatest: !state.chatAtLatest, appearance: state.appearance, favoriteConversationIds: state.favoriteConversationIds, unreadConversationIds: state.unreadConversationIds, manualUnreadAtMs: state.manualUnreadAtMs, syncedConversationKeys: new Set(state.accountSync?.syncedConversationKeys || []), conversationFindOpen: state.conversationFindOpen, conversationFindQuery: state.conversationFindQuery, conversationFindMatches: state.conversationFindMatches, conversationFindIndex: state.conversationFindIndex, runtimeInfo: state.runtimeInfo, preserveTranscript: Boolean(retainedTranscript), preserveSidebar: Boolean(retainedSidebar) });
+  const runtimePatched = visiblePane !== 'settings' && runtimeRefresh && commitRuntimeChatShell(app, nextShellHtml, retainedPreview);
   const shellPatched = !runtimePatched && (!runtimeRefresh || retainedPreview)
     && commitRetainedChatShell(app, nextShellHtml, retainedTranscript, retainedSidebar, retainedPreview);
   if (!runtimePatched && !shellPatched) {
-    if (retainedPreview) retainedPreview.remove();
-    if (retainedTranscript) retainedTranscript.replaceWith(document.createComment('retained-transcript'));
-    if (retainedSidebar) retainedSidebar.replaceWith(document.createComment('retained-sidebar'));
+    if (retainedPreview) {
+      previewScrolls = [retainedPreview, ...retainedPreview.querySelectorAll('*')]
+        .filter(node => node.scrollTop || node.scrollLeft)
+        .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
+      retainedPreview.remove();
+    }
+    if (retainedTranscript?.isConnected) retainedTranscript.replaceWith(document.createComment('retained-transcript'));
+    if (retainedSidebar?.isConnected) retainedSidebar.replaceWith(document.createComment('retained-sidebar'));
     app.innerHTML = nextShellHtml;
   }
   if (retainedTranscript && !shellPatched) {
     const slot = app.querySelector('[data-preserved-transcript-slot]');
     if (slot) slot.replaceWith(retainedTranscript);
-    retainedTranscript.scrollTop = retainedTranscriptTop;
+    if (!restoredTranscript) retainedTranscript.scrollTop = retainedTranscriptTop;
   }
   if (retainedSidebar) {
     if (!shellPatched) app.querySelector('[data-preserved-sidebar-slot]')?.replaceWith(retainedSidebar);
-    patchRetainedSidebarRows();
+    patchRetainedSidebarRows(retainedSidebar, restoredSidebar?.retention || renderedSidebarRetention, nextSidebarRetention);
   }
   if (!retainedTranscript) bindAssistantMessageMenuTriggers();
   renderedTranscriptRetention = nextTranscriptRetention;
+  if (!retainedTranscript) renderedTranscriptInputs = nextTranscriptRetention ? transcriptInputs : null;
+  else if (restoredTranscript) renderedTranscriptInputs = restoredTranscript.inputs;
   renderedSidebarRetention = nextSidebarRetention;
   app.style.setProperty('--chat-sidebar-width', `${state.sidebarWidth}px`);
   positionConversationContextMenu();
@@ -5663,8 +5809,9 @@ function renderUnified() {
     // Fallback reinsertion restores its offset above. Fresh nodes use the
     // conversation owner; runtime patches keep the live viewport themselves.
     // Explicit bottom navigation still runs after the shell commit.
+    if (restoredTranscript) retainedTranscript.scrollTop = retainedTranscriptTop;
     if ((!retainedTranscript && !runtimePatched) || state.pendingChatScrollToLatestId || state.pendingChatSendScrollToLatestId) restoreChatScroll();
-    restoreSidebarScroll();
+    if (!retainedSidebar || !shellPatched) restoreSidebarScroll();
     restoreSettingsScroll();
     if (state.searchPanel) restoreFullSearchScroll();
     if (state.dialog) {
@@ -5682,11 +5829,12 @@ function renderUnified() {
     // DOM position even though the visible menu itself is fixed.
     // The message-menu owner restores the exact control after late renders.
     attachComposerCameraStream();
-    scheduleImageThumbnailReads({ composerOnly: Boolean(retainedTranscript), retainObserved: Boolean(retainedTranscript) });
+    const retainedInPlace = Boolean(retainedTranscript && !restoredTranscript);
+    scheduleImageThumbnailReads({ composerOnly: retainedInPlace, retainObserved: retainedInPlace });
     // Retained transcript cards already belong to the active observers. The
     // Composer only has image cards; re-querying all video/document cards here
     // made opening a menu or sheet scale with the entire conversation length.
-    if (!retainedTranscript) {
+    if (!retainedInPlace) {
       scheduleVideoThumbnailReads();
       scheduleAttachmentCardPreviewReads();
     }
@@ -8462,6 +8610,38 @@ function finishConversationBatchEditing() {
   state.batchSelectedConversationKeys = new Set();
 }
 
+function updateConversationBatchSelection(selected, changedRow = null) {
+  state.batchSelectedConversationKeys = selected;
+  const sidebar = app.querySelector('.chat-sidebar');
+  const controls = sidebar?.querySelector('.chat-sidebar-batch-controls');
+  if (!controls) { render(); return; }
+
+  const rows = changedRow ? [changedRow] : sidebar.querySelectorAll('.chat-history-row.batch-editing');
+  let count = Number(controls.dataset.batchSelected);
+  for (const row of rows) {
+    const checkbox = row.querySelector('.chat-batch-select');
+    const select = row.querySelector('.chat-history-select');
+    const checked = selected.has(row.dataset.batchKey);
+    if (checkbox.getAttribute('aria-checked') === String(checked)) continue;
+    count += checked ? 1 : -1;
+    const title = select.querySelector('.chat-history-title').textContent;
+    checkbox.setAttribute('aria-checked', String(checked));
+    checkbox.setAttribute('aria-label', `${checked ? '取消选择' : '选择'}${title}`);
+    checkbox.innerHTML = checked ? sharedIcon(sharedIcons.check, '已选择') : '';
+    select.setAttribute('aria-pressed', String(checked));
+  }
+
+  controls.dataset.batchSelected = String(count);
+  const selectAll = controls.querySelector('[data-action="toggle-batch-select-all"]');
+  const selectAllLabel = count > 0 && count === Number(controls.dataset.batchTotal) ? '取消全选' : '全选';
+  selectAll.querySelector('span').textContent = selectAllLabel;
+  selectAll.querySelector('title').textContent = selectAllLabel;
+  const remove = controls.querySelector('[data-action="request-batch-conversation-delete"]');
+  remove.disabled = count === 0;
+  remove.querySelector('span').textContent = `${state.sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${count}`;
+  if (renderedSidebarRetention) renderedSidebarRetention.batchSelectedConversationKeys = selected;
+}
+
 const cloudUnlinkPending = new WeakMap();
 function invalidateCloudReadForCancellation(owner) {
   advanceCloudListRead(owner);
@@ -9424,11 +9604,51 @@ app.addEventListener('click', async event => {
     }
     return;
   }
+  if (action === 'resolve-imported-citation') {
+    event.preventDefault();
+    if (!native) return;
+    const owner = state;
+    const workspaceId = owner.current?.summary?.id;
+    const conversationId = target.closest('[data-conversation-id]')?.dataset.conversationId;
+    const messageId = target.closest('article[data-message-id]')?.dataset.messageId;
+    let references;
+    let knownSources;
+    try {
+      references = JSON.parse(target.dataset.references || '[]');
+      knownSources = JSON.parse(target.dataset.sources || '[]');
+    } catch { return; }
+    if (!workspaceId || !conversationId || !messageId || !Array.isArray(references) || !references.length) return;
+    const dialog = { kind: 'source-links', sources: Array.isArray(knownSources) ? knownSources.slice(0, 48) : [], loading: true };
+    owner.dialog = dialog;
+    render();
+    const ownsResponse = () => state === owner && owner.dialog === dialog
+      && owner.current?.summary?.id === workspaceId && owner.selectedConversationId === conversationId;
+    try {
+      const resolved = await invoke('read_desktop_imported_citation_sources',
+        { args: { workspaceId, conversationId, messageId, references } }, owner);
+      if (!ownsResponse()) return;
+      const knownHrefs = new Set(dialog.sources.map(source => source.href));
+      for (const source of Array.isArray(resolved?.sources) ? resolved.sources : []) {
+        if (dialog.sources.length >= 48) break;
+        if (!source?.href || knownHrefs.has(source.href)) continue;
+        knownHrefs.add(source.href);
+        dialog.sources.push(source);
+      }
+      dialog.replyWide = Boolean(resolved?.replyWide);
+      if (!dialog.sources.length) dialog.notice = '原始回复没有保存这处引用的可打开地址。';
+    } catch (error) {
+      if (!ownsResponse() || error?.code === 'STALE_DATA_AREA') return;
+      dialog.failure = String(error);
+    }
+    if (ownsResponse()) { dialog.loading = false; render(); }
+    return;
+  }
+
   if (action === 'open-source-links') {
     event.preventDefault();
     let sources = [];
     try { sources = JSON.parse(target.dataset.sources || '[]'); } catch { /* malformed imported metadata remains inert */ }
-    state.dialog = { kind: 'source-links', sources: Array.isArray(sources) ? sources.slice(0, 32) : [] };
+    state.dialog = { kind: 'source-links', sources: Array.isArray(sources) ? sources.slice(0, 48) : [] };
     state.error = '';
     render();
     return;
@@ -9455,7 +9675,7 @@ app.addEventListener('click', async event => {
     } catch (error) {
       if (!ownsFeedback() || error?.code === 'STALE_DATA_AREA') return;
       owner.error = `无法打开链接，请检查默认浏览器设置后重试：${String(error)}`;
-      owner.sourceLinkFailure = { message: owner.error };
+      owner.sourceLinkFailure = { message: owner.error, dialog };
       render();
     }
     return;
@@ -9702,16 +9922,14 @@ app.addEventListener('click', async event => {
     if (!key) return;
     const selected = new Set(state.batchSelectedConversationKeys);
     if (selected.has(key)) selected.delete(key); else selected.add(key);
-    state.batchSelectedConversationKeys = selected;
-    render();
+    updateConversationBatchSelection(selected, target.closest('[data-conversation-row]'));
     return;
   }
   if (action === 'toggle-batch-select-all') {
     const candidates = currentBatchCandidates();
     const keys = candidates.map(batchConversationKey);
     const allSelected = keys.length > 0 && keys.every(key => state.batchSelectedConversationKeys.has(key));
-    state.batchSelectedConversationKeys = allSelected ? new Set() : new Set(keys);
-    render();
+    updateConversationBatchSelection(allSelected ? new Set() : new Set(keys));
     return;
   }
   if (action === 'request-batch-conversation-delete') {
@@ -10053,9 +10271,22 @@ app.addEventListener('click', event => {
       }
       if (action === 'show-recent-conversation-list') {
         finishConversationBatchEditing();
+        const localSource = windowsPrimaryLocalChatSource(owner.workspaces, owner.runtimeInfo, owner.dataArea);
+        if (localSource && owner.cloudConversationOpening) {
+          openCloudConversationRoute.cancel();
+          owner.cloudConversationOpening = null;
+        }
+        if (localSource && isCloudMirrorChatSource(owner.current?.summary?.id)) {
+          desktopAppEntry.enter(true);
+          desktopEntryRouteGeneration += 1;
+          searchLocateGeneration += 1;
+          await selectDesktopChatSource(localSource.id, { sidebarList: 'recent' });
+          return;
+        }
         state.sidebarConversationList = 'recent';
         state.status = '';
       } else if (action === 'show-cloud-conversation-list') {
+        workspaceSelectionRequestId += 1;
         finishConversationBatchEditing();
         state.sidebarConversationList = 'cloud';
         state.status = '';
@@ -10221,6 +10452,66 @@ app.addEventListener('click', event => {
   })();
 }, true);
 
+async function presentDesktopStartup() {
+  if (workspaceUiEnabled(state.runtimeInfo || {})) return;
+  // Let the normal shell commit its scroll and focus before Windows can expose it.
+  await Promise.resolve();
+  app.getBoundingClientRect();
+  await invoke('present_desktop_main_content');
+}
+
+function scheduleDesktopStartupFollowups(owner, loadWorkspaceSupplement) {
+  const read = async (stage, operation) => {
+    if (state !== owner) return false;
+    try {
+      await operation();
+      return state === owner;
+    } catch (error) {
+      if (error?.code !== 'STALE_DATA_AREA') console.error('Desktop background readback failed', stage);
+      return false;
+    }
+  };
+  const run = async () => {
+    void read('CONNECTION_READBACK', async () => {
+      owner.connection = await invoke('read_dual_path_status', {}, owner);
+      if (state === owner && owner.pane === 'connections') render();
+    });
+    void read('WORKSPACE_SUPPLEMENT', loadWorkspaceSupplement);
+    void read('MODEL_SETTINGS_READBACK', async () => {
+      await loadModelServiceSettings({ preserveUnsavedDraft: true });
+      if (state === owner && owner.pane === 'settings') render();
+    });
+    void read('ACCOUNT_SYNC_READBACK', async () => {
+      await loadDesktopAccountSync();
+      if (state !== owner) return;
+      await restoreCachedCloudConversationList();
+      if (state === owner) render();
+    });
+    void read('V2_EXCHANGE_READBACK', async () => {
+      const exchanges = await invoke('list_desktop_workspace_exchange_v2_committed', {}, owner);
+      if (state !== owner) return;
+      owner.v2CommittedExchanges = exchanges;
+      globalThis.__nanfengV2CommittedExchanges = exchanges;
+    });
+    if (await read('HISTORY_KNOWLEDGE_READBACK', loadDesktopHistoryKnowledge)) {
+      if (owner.pane === 'settings') render();
+      void historyKnowledgeWakeup.wake();
+    }
+  };
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    void run();
+  };
+  // A hidden or minimized WebView can suspend animation frames.
+  const fallback = window.setTimeout(start, 250);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.clearTimeout(fallback);
+    start();
+  }));
+}
+
 async function bootDesktopShell() {
   let startupStage = 'WORKSPACE_READBACK';
   const initialDraftGeneration = composerDraftRouteGeneration;
@@ -10255,7 +10546,7 @@ async function bootDesktopShell() {
     startupStage = 'DRAFT_CLOSE_GUARD';
     await installComposerDraftCloseGuard();
     startupStage = 'WORKSPACE_READBACK';
-    await refresh();
+    const loadWorkspaceSupplement = await refresh({ startup: native });
     if (native && !state.current && !state.runtimeInfo?.automaticWorkSuppressed) {
       startupStage = 'LOCAL_WORKSPACE_INITIALIZATION';
       state.current = await invoke('ensure_desktop_local_workspace');
@@ -10267,67 +10558,55 @@ async function bootDesktopShell() {
       startupStage = 'C16_VISUAL_ACCEPTANCE_GATE';
       c16ThemePreview = await invoke('read_desktop_c16_visual_acceptance_state') || '';
       c16PreviewState = parseC16Preview(c16ThemePreview);
-    }
-    if (native) {
-      startupStage = 'LOCAL_BACKUP_READBACK';
-      await loadDesktopLocalBackupStatus();
       startupStage = 'APP_SETTINGS_READBACK';
       await loadDesktopAppSettings({ preserveUnsavedDraft: true });
-      startupStage = 'REMINDER_READBACK';
-      await loadDesktopReminders();
-      startupStage = 'BACKGROUND_RUNTIME_READBACK';
-      await loadDesktopBackgroundRuntime();
-      if (!state.runtimeInfo?.automaticWorkSuppressed) {
-        startupStage = 'REMINDER_NOTIFICATION_PERMISSION';
-        await readReminderNotificationPermission();
-        startupStage = 'REMINDER_NOTIFICATION_LISTENER';
-        await installReminderNotificationActionListener();
-        startupStage = 'REMINDER_NOTIFICATION_FLUSH';
-        await flushReminderNotifications();
-      }
-      startupStage = 'MODEL_SETTINGS_READBACK';
-      await loadModelServiceSettings({ preserveUnsavedDraft: true });
-      startupStage = 'HISTORY_KNOWLEDGE_READBACK';
-      await loadDesktopHistoryKnowledge();
-      if (state.productSettings.historyLibraryEnabled && !state.runtimeInfo?.automaticWorkSuppressed) {
-        // The SQLite owner enforces the global 12-hour window and eligibility gate. Startup
-        // merely wakes it; a missing Provider is reported without changing the saved switch.
-        try { await loadDesktopHistoryKnowledge({ runDue: true }); } catch { /* visible on the knowledge page after the next explicit action */ }
-      }
-      startupStage = 'USAGE_READBACK';
-      await loadDesktopUsageLedger();
-      startupStage = 'CONTEXT_READBACK';
-      await loadDesktopContextRecords();
-      startupStage = 'DIAGNOSTIC_READBACK';
-      await loadDesktopDiagnosticRecords();
-      startupStage = 'PRIVACY_READBACK';
-      await loadDesktopPrivacyInventory();
-      startupStage = 'ACCOUNT_SYNC_READBACK';
-      await loadDesktopAccountSync();
-      startupStage = 'CLOUD_LIST_CACHE_READBACK';
-      await restoreCachedCloudConversationList();
-      startupStage = 'V2_EXCHANGE_READBACK';
-      state.v2CommittedExchanges = await invoke('list_desktop_workspace_exchange_v2_committed');
-      globalThis.__nanfengV2CommittedExchanges = state.v2CommittedExchanges;
+      startupStage = 'LOCAL_BACKUP_READBACK';
+      await loadDesktopLocalBackupStatus();
       applyC16Preview('Tauri 原生');
-      render();
-      historyKnowledgeWakeup.start();
     }
     startupUiStage = 'ready';
     const queuedRoute = queuedStartupAreaRoute;
     queuedStartupAreaRoute = null;
+    if (native) {
+      startupStage = 'WINDOW_PRESENTATION';
+      render();
+      await presentDesktopStartup();
+      historyKnowledgeWakeup.start();
+      scheduleDesktopStartupFollowups(state, loadWorkspaceSupplement);
+    }
     if (queuedRoute) void switchDataArea(queuedRoute.area, queuedRoute.pane).catch(error => {
       if (error?.code === 'STALE_DATA_AREA') return;
       state.error = `切换数据区失败：${String(error)}`;
       render();
     });
+    if (native) {
+      const owner = state;
+      startupStage = 'REMINDER_READBACK';
+      await loadDesktopReminders(owner);
+      startupStage = 'BACKGROUND_RUNTIME_READBACK';
+      await loadDesktopBackgroundRuntime(owner);
+      if (state === owner && !owner.runtimeInfo?.automaticWorkSuppressed) {
+        startupStage = 'REMINDER_NOTIFICATION_PERMISSION';
+        await readReminderNotificationPermission(owner);
+        startupStage = 'REMINDER_NOTIFICATION_LISTENER';
+        await installReminderNotificationActionListener();
+        startupStage = 'REMINDER_NOTIFICATION_FLUSH';
+        await flushReminderNotifications();
+      }
+      if (state === owner && (owner.pane === 'settings' || owner.pane === 'reminders')) render();
+    }
   } catch (error) {
+    if (startupUiStage === 'ready' && startupStage !== 'WINDOW_PRESENTATION') {
+      if (error?.code !== 'STALE_DATA_AREA') console.error('Desktop reminder startup readback failed', startupStage);
+      return;
+    }
     startupUiStage = 'failed';
     queuedStartupAreaRoute = null;
     console.error('Desktop startup readback failed', startupStage, error);
     state.error = `本地工作区启动读取未完成（${startupStage}）；请重新打开应用后再试。`;
     state.status = `启动未完成（${startupStage}）；已提交的本机数据保留。`;
     render();
+    if (native) await presentDesktopStartup().catch(() => {});
   }
 }
 
@@ -10366,8 +10645,31 @@ document.addEventListener('keydown', event => {
   menu.querySelector('summary')?.focus();
 }, true);
 
-// Reflow wrapped drafts when the window or sidebar changes the available width.
-const composerResizeObserver = new ResizeObserver(entries => {
-  if (entries.length) resizeComposer(document.getElementById("chat-composer"));
+let sizedComposer = null;
+let sizedComposerValue = '';
+let sizedComposerWidth;
+let composerSizeQueued = false;
+// Watch the wrapping width. A height change caused by our own measurement
+// should not force a second layout on every menu or streaming refresh.
+const composerResizeObserver = new ResizeObserver(([entry]) => {
+  if (entry?.target !== sizedComposer || entry.contentRect.width === sizedComposerWidth) return;
+  sizedComposerWidth = entry.contentRect.width;
+  resizeComposer(sizedComposer);
 });
-composerResizeObserver.observe(app);
+function scheduleComposerSize() {
+  if (composerSizeQueued) return;
+  composerSizeQueued = true;
+  queueMicrotask(() => {
+    composerSizeQueued = false;
+    const input = document.getElementById('chat-composer');
+    if (input === sizedComposer && input?.value === sizedComposerValue) return;
+    if (input !== sizedComposer) {
+      composerResizeObserver.disconnect();
+      sizedComposer = input;
+      sizedComposerWidth = undefined;
+      if (input) composerResizeObserver.observe(input);
+    }
+    sizedComposerValue = input?.value ?? '';
+    resizeComposer(input);
+  });
+}

@@ -16,7 +16,7 @@ test('P8-C inspect page is reachable and only calls the read-only command', asyn
   const settings = renderAndroidSettingsShell({ page: 'development', native: true });
   assert.match(settings, /data-action="show-p8-inspect"/);
   assert.match(settings, /离线评测/);
-  assert.match(app, /invoke\('inspect_p8_agent_runs'\)/);
+  assert.match(app, /invoke\('inspect_p8_agent_runs'(?:, \{\}, owner)?\)/);
   assert.match(page, /READ_ONLY · LOCAL_READ · NONE/);
   assert.match(page, /未连接模型与外部工具/);
   assert.match(page, /不会创建计划、批准、执行、暂停、恢复、取消或调用工具/);

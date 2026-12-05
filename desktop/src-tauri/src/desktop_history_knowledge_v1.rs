@@ -511,6 +511,9 @@ fn source_from_conversation(
     workspace_id: &str,
     conversation: &Value,
 ) -> Result<Option<Source>, String> {
+    if conversation.get("importedFrom").and_then(Value::as_str) == Some("CHATGPT_ZIP") {
+        return Ok(None);
+    }
     let conversation_id = match conversation.get("id").and_then(Value::as_str) {
         Some(value) if !value.is_empty() => value,
         _ => return Ok(None),
@@ -1171,6 +1174,19 @@ mod tests {
                 [serde_json::to_string(&exchange).unwrap()],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn automatic_history_extraction_excludes_local_chatgpt_zip_imports() {
+        let connection = database();
+        set_enabled(&connection, true, 1).unwrap();
+        install_conversation(&connection, "COMPLETE", "COMPLETED");
+        assert!(matches!(select_next(&connection, 10).unwrap(), Selection::Ready(_)));
+        let raw: String = connection.query_row("SELECT exchange_json FROM workspace_exchange", [], |row| row.get(0)).unwrap();
+        let mut imported: Value = serde_json::from_str(&raw).unwrap();
+        imported["conversations"][0]["importedFrom"] = json!("CHATGPT_ZIP");
+        connection.execute("UPDATE workspace_exchange SET exchange_json=?1", [imported.to_string()]).unwrap();
+        assert_eq!(select_next(&connection, 10).unwrap(), Selection::NoneEligible);
     }
 
     #[test]

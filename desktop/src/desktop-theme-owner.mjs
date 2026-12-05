@@ -38,14 +38,15 @@ const CONTROL_SURFACES = Object.freeze({
   dark: Object.freeze({ selected: '#505050', hover: '#575757', pressed: '#616161', focus: '#656565' }),
 });
 
+const colorChannels = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+
 function readableControlAccent(accent, backgrounds, dark) {
-  const rgb = value => value.slice(1).match(/../g).map(channel => parseInt(channel, 16));
   const luminance = channels => channels.map(channel => {
     const value = channel / 255;
     return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
   }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
-  const original = rgb(accent);
-  const surfaces = Object.values(backgrounds).map(color => luminance(rgb(color)));
+  const original = colorChannels(accent);
+  const surfaces = Object.values(backgrounds).map(color => luminance(colorChannels(color)));
   for (let step = 0; step <= 100; step++) {
     const channels = original.map(channel => Math.round(channel + ((dark ? 255 : 0) - channel) * step / 100));
     const text = luminance(channels);
@@ -54,6 +55,14 @@ function readableControlAccent(accent, backgrounds, dark) {
     }
   }
   return dark ? '#ffffff' : '#000000';
+}
+
+function searchCardColors(foreground, accent) {
+  const base = colorChannels(foreground);
+  const tint = colorChannels(accent);
+  const mix = amount => '#' + base.map((channel, index) =>
+    Math.round(channel + (tint[index] - channel) * amount).toString(16).padStart(2, '0')).join('');
+  return { highlight: mix(.04), pressed: mix(.07), 'highlight-border': mix(.24) };
 }
 
 export function desktopThemeProjection(value = {}, prefersDark = false) {
@@ -69,17 +78,21 @@ export function desktopThemeProjection(value = {}, prefersDark = false) {
     userBubble: projection.dark ? darkAccent.bubble : projection.theme.bubble,
     controls,
     controlAccentText: readableControlAccent(projection.theme.accent, controls, projection.dark),
+    // Project opaque colors for WebView2 versions without CSS color-mix().
+    searchCards: searchCardColors(SURFACES[resolvedMode].foreground, projection.theme.accent),
   };
 }
 
 export function applyDesktopThemeToRoot(root, value = {}, prefersDark = false) {
   const projection = desktopThemeProjection(value, prefersDark);
+  const windows = /^win/i.test(root.ownerDocument?.defaultView?.navigator?.platform ?? '');
   root.dataset.appearanceMode = projection.resolvedMode;
   root.dataset.appearancePreference = projection.appearance.mode;
   root.dataset.fontSize = projection.appearance.fontSize;
   root.dataset.themeColor = projection.appearance.themeColor;
+  root.dataset.desktopTypography = windows ? 'windows' : 'default';
   root.style.colorScheme = projection.resolvedMode;
-  root.style.setProperty('--app-font-scale', String(projection.fontScale));
+  root.style.setProperty('--app-font-scale', String(projection.fontScale * (windows ? 1.08 : 1)));
   root.style.setProperty('--accent-orange', projection.theme.accent);
   root.style.setProperty('--accent-orange-hover', projection.theme.hover);
   root.style.setProperty('--accent-orange-pressed', projection.theme.pressed);
@@ -88,6 +101,7 @@ export function applyDesktopThemeToRoot(root, value = {}, prefersDark = false) {
   root.style.setProperty('--user-message-bubble', projection.userBubble);
   root.style.setProperty('--control-accent-text', projection.controlAccentText);
   for (const [state, surface] of Object.entries(projection.controls)) root.style.setProperty(`--control-${state}-surface`, surface);
+  for (const [state, color] of Object.entries(projection.searchCards)) root.style.setProperty(`--search-card-${state}`, color);
   for (const [key, cssName] of Object.entries(CSS_VARIABLES)) root.style.setProperty(cssName, projection.surfaces[key]);
   root.style.setProperty('--chat-text', projection.surfaces.body);
   root.style.setProperty('--chat-muted', projection.surfaces.secondary);

@@ -26,12 +26,12 @@ commands.allow = ["list_desktop_workspace_exchange_v2_committed", "reexport_desk
 [[permission]]
 identifier = "allow-list-desktop-workspaces"
 description = "Allows read-only workspace summaries from Rust-owned SQLite."
-commands.allow = ["list_desktop_workspaces"]
+commands.allow = ["list_desktop_workspaces", "read_desktop_startup_workspace_index"]
 
 [[permission]]
 identifier = "allow-read-desktop-workspace"
 description = "Allows one typed workspace ID, or up to 10000 explicit cloud-list workspace IDs with their local favorites, to be projected through the same read-only Rust-owned SQLite owner. No credentials, transport, write or other-area fallback."
-commands.allow = ["read_desktop_workspace", "read_desktop_cloud_workspace_projections"]
+commands.allow = ["read_desktop_workspace", "read_desktop_search_conversation", "read_desktop_cloud_workspace_projections"]
 
 [[permission]]
 identifier = "allow-ensure-desktop-local-workspace"
@@ -220,6 +220,11 @@ description = "Allows an explicit user gesture to hand off a validated hosted HT
 commands.allow = ["open_desktop_source_link"]
 
 [[permission]]
+identifier = "allow-read-desktop-imported-citation-sources"
+description = "Resolves only explicitly selected citation references in a workspace-owned imported assistant message. Returns validated browser addresses and source titles from the hash-verified retained ChatGPT export. No path projection, arbitrary file read, data write or external access."
+commands.allow = ["read_desktop_imported_citation_sources"]
+
+[[permission]]
 identifier = "allow-export-desktop-attachment-to-selected-path"
 description = "Allows one explicit native-save-picker action to copy only a workspace-owned, hash-verified attachment to that selected absolute file and verify the written bytes. It grants no path discovery, arbitrary source read, directory export, transport, credential or automatic share access."
 commands.allow = ["export_desktop_attachment_to_selected_path"]
@@ -337,7 +342,7 @@ commands.allow = ["read_desktop_knowledge_duplicates"]
 [[permission]]
 identifier = "allow-desktop-window-lifecycle"
 description = "Allows the local main window to close only after the frontend write barrier, preserving active CHAT/WORK workers in a hidden window until an owned exit drain completes. No arbitrary window, path, provider, credentials or external action."
-commands.allow = ["close_desktop_window_after_flush"]
+commands.allow = ["close_desktop_window_after_flush", "present_desktop_main_content"]
 
 [[permission]]
 identifier = "allow-generation-island"

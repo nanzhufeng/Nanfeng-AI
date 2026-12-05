@@ -388,7 +388,7 @@
 }
 .attachment-preview-overlay .preview-volume-range::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: 0; margin-left: -6px; }
 .attachment-preview-overlay .preview-volume-range::-moz-range-thumb { width: 16px; height: 16px; }
-.preview-volume-value { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+.preview-volume-value { color: #fff; font-size: calc(12px * var(--windows-typography-scale, 1)); font-variant-numeric: tabular-nums; }
 .attachment-preview-overlay .preview-playback-controls time,
 .attachment-preview-overlay .audio-preview-times time {
   flex: 0 0 auto;
@@ -651,7 +651,7 @@
 .text-preview-menu > summary:focus-visible,
 .text-preview-overlay .text-preview-header > .file-preview-action:focus-visible { outline: none; background: #e8e8e8; box-shadow: none; }
 .text-preview-menu-item:disabled { color: #8b8b8b; cursor: default; }
-.text-preview-overlay .text-preview-menu-items .text-preview-facts { margin: 6px 10px; padding: 0; color: #667782; font-size: 11px; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+.text-preview-overlay .text-preview-menu-items .text-preview-facts { margin: 6px 10px; padding: 0; color: #667782; font-size: calc(11px * var(--windows-typography-scale, 1)); line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
 .text-preview-overlay .local-text-preview > h1,
 .text-preview-overlay .local-text-preview > h2:first-child { font-size: 1.8em; font-weight: 700; }
 

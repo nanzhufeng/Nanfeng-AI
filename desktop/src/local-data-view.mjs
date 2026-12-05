@@ -55,6 +55,15 @@ function localBackupGroup(context) {
   </section>${backup.notice ? `<p class="android-settings-helper success" role="status">${escapeHtml(backup.notice)}</p>` : ''}${backup.error ? `<p class="android-settings-helper error" role="alert">${escapeHtml(backup.error)}</p>` : ''}`;
 }
 
+function chatHistorySourceGroup(data, sources = []) {
+  if (sources.length < 2) return '';
+  return actionGroup('聊天记录来源', sources.map(({ id, title }) => {
+    const current = id === data?.summary?.id;
+    const label = String(id).startsWith('workspace-local-') && title === '本机工作区' ? '本机聊天' : title;
+    return `<button type="button" class="android-settings-action-row" data-action="select-chat-source" data-id="${escapeHtml(id)}" aria-current="${current}"><span>${escapeHtml(label)}</span>${current ? icon(icons.check, '当前来源') : ''}</button>`;
+  }));
+}
+
 export function renderLocalDataImportExportPage(context) {
   const { data, native } = context;
   const titledMemory = data?.exchange?.memory?.some(item => Object.prototype.hasOwnProperty.call(item, 'title')) || false;
@@ -67,6 +76,7 @@ export function renderLocalDataImportExportPage(context) {
       actionRow({ title: '导出工作区', action: 'start-export', disabled: !native || !data || titledMemory }),
     ]) : ''}
     ${workspaceUiEnabled(context.runtimeInfo) && titledMemory ? '<p class="android-settings-helper" role="status">当前工作区含有记忆主题，工作区导出暂不能完整保留；请使用下方本机备份。</p>' : ''}
+    ${native && !workspaceUiEnabled(context.runtimeInfo) ? chatHistorySourceGroup(data, context.chatSources) : ''}
     ${localBackupGroup(context)}
   </div>`;
 }

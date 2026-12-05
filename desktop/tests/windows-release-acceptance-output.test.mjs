@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,copyFile,utimes,access} from 'node:fs/promises'
 import {spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve,dirname,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {pruneWindowsReleaseAcceptanceOutput} from '../scripts/prune-windows-acceptance-output.mjs';
 
 test('Release acceptance uses its own immutable receipt and leaves Debug and daily entries intact',async()=>{
@@ -19,7 +19,15 @@ test('Release acceptance uses its own immutable receipt and leaves Debug and dai
  const media=join(app,'src-tauri/resources/media-tools/windows-x86_64');await mkdir(media,{recursive:true});await writeFile(join(media,'fixture.bin'),'fixture');
  const output=join(root,'output');
  for(const name of ['windows-user','windows-acceptance']){await mkdir(join(output,name),{recursive:true});await writeFile(join(output,name,'current.json'),JSON.stringify({preserved:name}));}
- const result=spawnSync(process.execPath,['--max-old-space-size=2048',join(scripts,'build-windows.mjs'),'--acceptance','--no-bundle','--preserve-output','--target=x86_64-pc-windows-msvc'],{cwd:app,windowsHide:true,encoding:'utf8',timeout:30000,env:{...process.env,NODE_OPTIONS:'--max-old-space-size=2048',CARGO_TARGET_DIR:target,NANFENG_AI_WINDOWS_OUTPUT_DIR:output}});
+ // The stub compiler stages synthetic bytes. Keep this child independent of
+ // the developer's machine-wide Rust build cache policy and public config.
+ const preload=join(root,'fixture-home.mjs');
+ await writeFile(preload, `import os from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+os.homedir = () => ${JSON.stringify(join(root,'fixture-home'))};
+syncBuiltinESMExports();
+`);
+ const result=spawnSync(process.execPath,['--max-old-space-size=2048','--import',pathToFileURL(preload).href,join(scripts,'build-windows.mjs'),'--acceptance','--no-bundle','--preserve-output','--target=x86_64-pc-windows-msvc'],{cwd:app,windowsHide:true,encoding:'utf8',timeout:30000,env:{...process.env,NODE_OPTIONS:'--max-old-space-size=2048',CARGO_TARGET_DIR:target,NANFENG_AI_WINDOWS_OUTPUT_DIR:output}});
  assert.equal(result.status,0,result.stderr);
  const receipt=JSON.parse(await readFile(join(output,'windows-acceptance-release/current.json'),'utf8'));
  assert.equal(receipt.buildProfile,'release');assert.equal(receipt.identifier,'com.nanzhufeng.ai.desktop.windowsacceptance');

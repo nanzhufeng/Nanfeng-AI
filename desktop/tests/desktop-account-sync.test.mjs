@@ -310,7 +310,6 @@ test('cloud empty state has no duplicate read button and the read list survives 
     'cloudConversationCacheKey',
     'function persistCloudConversationCache',
     'async function restoreCachedCloudConversationList',
-    "startupStage = 'CLOUD_LIST_CACHE_READBACK'",
     'await restoreCachedCloudConversationList()',
   ]) assert.ok(app.includes(token));
   assert.match(app, /cloudRowsFromLocalEntries[\s\S]*read_desktop_cloud_workspace_projections/);

@@ -27,6 +27,34 @@ const data = { summary: { id: 'performance' }, exchange: { conversations: [{
   })),
 }] } };
 
+test('settings pages do not read the hidden chat history or transcript', () => {
+  const guardedData = { summary: { id: 'performance' }, exchange: {
+    get conversations() { throw new Error('Settings must not read the hidden history'); },
+  } };
+  for (const settingsSection of ['personalization', 'model-configuration', 'account', 'data', 'about']) {
+    const html = renderChatFirstShell({ data: guardedData, native: true, selectedConversationId: 'long-chat',
+      runtimeInfo: { platform: 'windows' }, pane: 'settings', settingsSection, status: '', error: '', connection: {} });
+    assert.ok(html.includes(`data-settings-scroll-key="settings-page-${settingsSection}"`));
+    assert.doesNotMatch(html, /class="chat-sidebar|data-conversation-row|chat-scroll data-conversation-id/);
+  }
+});
+
+test('reminders and transcription keep the sidebar without preparing the hidden chat body', () => {
+  let bodyReads = 0;
+  const conversation = { id: 'long-chat', title: '长对话', messages: [{
+    id: 'message-1', role: 'assistant', get blocks() { bodyReads += 1; return [{ kind: 'TEXT', text: '历史正文' }]; },
+  }] };
+  const workspace = { summary: { id: 'performance' }, exchange: { conversations: [conversation] } };
+  for (const pane of ['reminders', 'transcription']) {
+    const html = renderChatFirstShell({ data: workspace, native: true, selectedConversationId: conversation.id,
+      runtimeInfo: { platform: 'windows' }, pane, workPanel: `<p>${pane}-content</p>` });
+    assert.match(html, new RegExp(`${pane}-content`));
+    assert.match(html, /data-conversation-row/);
+    assert.doesNotMatch(html, /data-scroll-owner="message-list"/);
+  }
+  assert.equal(bodyReads, 0);
+});
+
 test('steady shell interactions retain an unchanged transcript instead of serializing it again', () => {
   const normal = renderChatFirstShell({ data, native: true, selectedConversationId: 'long-chat', pane: 'chat', status: '', error: '', connection: {} });
   const retained = renderChatFirstShell({ data, native: true, selectedConversationId: 'long-chat', pane: 'chat', status: '', error: '', connection: {}, preserveTranscript: true });
@@ -67,8 +95,8 @@ test('high-frequency inputs and transcript tracking avoid a full render per nati
   assert.match(app, /function canRetainTranscript/);
   assert.match(app, /retained-transcript/);
   assert.match(app, /preserveTranscript: Boolean\(retainedTranscript\)/);
-  assert.match(app, /scheduleImageThumbnailReads\(\{ composerOnly: Boolean\(retainedTranscript\), retainObserved: Boolean\(retainedTranscript\) \}\)/);
-  assert.match(app, /if \(!retainedTranscript\) \{\s*scheduleVideoThumbnailReads\(\);\s*scheduleAttachmentCardPreviewReads\(\);/);
+  assert.match(app, /scheduleImageThumbnailReads\(\{ composerOnly: retainedInPlace, retainObserved: retainedInPlace \}\)/);
+  assert.match(app, /if \(!retainedInPlace\) \{\s*scheduleVideoThumbnailReads\(\);\s*scheduleAttachmentCardPreviewReads\(\);/);
   assert.match(app, /function scheduleTranscriptRailSync/);
   const retentionOwner = app.slice(app.indexOf('function currentTranscriptRetention'), app.indexOf('function canRetainTranscript'));
   assert.doesNotMatch(retentionOwner, /imageThumbnails/);
@@ -199,7 +227,7 @@ test('assistant answer menu opens on primary pointerdown while click is keyboard
 test('search, startup projections and preview reads never run blocking work on the AppKit thread', () => {
   assert.match(rust, /async fn run_desktop_store_blocking/);
   assert.match(rust, /tauri::async_runtime::spawn_blocking/);
-  for (const name of ['list_desktop_workspaces', 'read_desktop_workspace']) {
+  for (const name of ['list_desktop_workspaces', 'read_desktop_workspace', 'read_desktop_search_conversation']) {
     const command = rustCommand(name);
     assert.match(command, new RegExp(`async fn ${name}`));
     assert.match(command, /run_desktop_(?:area_)?store_paths_blocking/);
@@ -234,6 +262,8 @@ test('search, startup projections and preview reads never run blocking work on t
     'read_desktop_conversation_draft',
     'read_desktop_workbench_history',
     'read_desktop_p6g_selection',
+    'read_desktop_conversation_read_state',
+    'read_latest_p6k_zip_import_task',
   ]) {
     const command = rustCommand(name);
     assert.match(command, new RegExp(`async fn ${name}`));
@@ -253,11 +283,6 @@ test('search, startup projections and preview reads never run blocking work on t
   assert.doesNotMatch(videoThumbnail, /run_desktop_store_blocking\(/);
   const searchOwner = app.slice(app.indexOf('async function runFullSearch('), app.indexOf('function scheduleFullSearch()'));
   assert.match(searchOwner, /withFullSearchDeadline\(pending, requestId\)/);
-  const refreshOwner = app.slice(app.indexOf('async function refresh()'), app.indexOf('async function runP6eTemporaryMaintenanceAcceptance'));
-  assert.match(refreshOwner, /const \[\s*,\s*p6gCatalog,\s*openrouterRegistryStatus,\s*p6gGlobalDefault,/);
-  assert.match(refreshOwner, /await Promise\.all\(\[/);
-  assert.match(refreshOwner, /loadConversationReadState\(/);
-  assert.match(refreshOwner, /loadTranscriptionState\(\)/);
 });
 
 test('video thumbnail hydration is bounded so background previews cannot starve imported chat actions', () => {

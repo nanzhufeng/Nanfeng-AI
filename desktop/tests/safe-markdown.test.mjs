@@ -42,6 +42,17 @@ test('Chinese Markdown headings remain headings when an imported answer omits th
   assert.match(renderSafeMarkdown('#hash 不是标题'), /<p>#hash 不是标题<\/p>/);
 });
 
+test('Assistant reading layout distinguishes isolated section labels without changing authored text', () => {
+  const markdown = '一、**主要发现**（背景）\n\n二、正文第一行\n续写正文。\n\n三、这是一句普通正文。\n\n- 四、列表正文\n\n```text\n五、原始内容\n```';
+  const rendered = renderSafeMarkdown(markdown, { sectionLabels: true });
+  assert.match(rendered, /<p class="chat-markdown-section-label">一、<strong>主要发现<\/strong>（背景）<\/p>/);
+  assert.equal((rendered.match(/class="chat-markdown-section-label"/g) || []).length, 1);
+  assert.match(rendered, /<p>二、正文第一行<br>续写正文。<\/p>/);
+  assert.match(rendered, /<p>三、这是一句普通正文。<\/p>/);
+  assert.match(rendered, /<code>五、原始内容<\/code>/);
+  assert.doesNotMatch(renderSafeMarkdown(markdown, { inert: true }), /chat-markdown-section-label/);
+});
+
 test('LaTex display and inline math become readable math rather than escaped transcript debris', () => {
   const html = renderSafeMarkdown('也就是说：\n\n\\[\nAI_n \\rightarrow AI开发 \\rightarrow AI_{n+1}\n\\]\n\n然后：\\(AI_{n+1} > AI_n\\)');
   assert.match(html, /chat-markdown-math-display/);
@@ -123,11 +134,12 @@ test('restored Android local estimates retain their estimate disclosure instead 
 test('only Assistant text is rendered as Markdown in the conversation', () => {
   const data = { summary: { id: 'w', title: 'w' }, exchange: { projects: [], knowledge: [], memory: [], relations: [], conversations: [{ id: 'c', title: '格式', revision: 1, messages: [
     { id: 'u', role: 'user', createdAt: '2026-09-01T00:00:00Z', blocks: [{ kind: 'TEXT', text: '# 用户原文' }] },
-    { id: 'a', role: 'assistant', createdAt: '2026-09-01T00:00:01Z', modelSnapshot: { displayName: 'GPT-5.6 Sol' }, chargeMicros: 1_000_000, currencyCode: 'USD', blocks: [{ kind: 'TEXT', text: '# 助手标题\n\n- 条目' }] },
+    { id: 'a', role: 'assistant', createdAt: '2026-09-01T00:00:01Z', modelSnapshot: { displayName: 'GPT-5.6 Sol' }, chargeMicros: 1_000_000, currencyCode: 'USD', blocks: [{ kind: 'TEXT', text: '# 助手标题\n\n一、已核验\n\n- 条目' }] },
   ] }] } };
   const html = renderChatFirstShell({ data, native: true, selectedConversationId: 'c', pane: 'chat', status: '', error: '', connection: {} });
   assert.match(html, /<p># 用户原文<\/p>/);
   assert.match(html, /<h2>助手标题<\/h2>/);
+  assert.match(html, /<p class="chat-markdown-section-label">一、已核验<\/p>/);
   assert.match(html, /5\.6 Sol/);
   assert.match(html, /¥6\.7203/);
 });
@@ -138,4 +150,233 @@ test('imported uppercase assistant roles use the same Markdown projection', () =
   ] }] } };
   const html = renderChatFirstShell({ data, native: true, selectedConversationId: 'c', pane: 'chat', status: '', error: '', connection: {} });
   for (const token of ['chat-message assistant', 'chat-markdown-body', 'chat-markdown-table-wrap', '<strong>已同步</strong>']) assert.ok(html.includes(token), token);
+});
+
+test('assistant layout, references and Markdown render together without exposing provider tags', () => {
+  const source = [
+    '比较四项指标：',
+    '<box border radius="lg" gap={3} padding={3}>',
+    '<title size="lg">四个核心变量</title>',
+    '<grid columns={2} gap={3}>',
+    '<grid-item><box><badge color="secondary">距离</badge><title size="2xl">多远</title><text>实际**步行**距离</text></box></grid-item>',
+    '<grid-item><row><icon name="clock" /><title>何时能用</title></row></grid-item>',
+    '</grid><divider color="subtle"/><caption>同一来源 <Cite ref="turn1search0"/></caption></box>',
+    '另见 <Cite refs={["turn1search0","turn2search1"]}/>',
+    '<table><table-row><table-cell>条目</table-cell><table-cell>数值</table-cell></table-row><table-row><table-cell>样本</table-cell><table-cell>42</table-cell></table-row></table>',
+    '<chart content={{"chartType":"bar","meta":{"title":"测试图表"},"xKey":"item","series":[{"dataKey":"value","label":"记录","valueSuffix":"%"}],"data":[{"item":"样本项","value":24}]}} />',
+    '<box><link url="https://example.com" title="可核对资料"/><link url="javascript:alert(1)" title="危险协议"/><button onClick={run()}>曾有某个操作</button></box>',
+  ].join('\n');
+  const html = renderSafeMarkdown(source, { assistantRichText: new Map(), query: '步行' });
+
+  assert.match(html, /<p>比较四项指标：<\/p>/);
+  assert.match(html, /chat-rich-grid[^>]+style="--rich-columns:2"/);
+  assert.match(html, /chat-rich-title[^>]*>四个核心变量/);
+  assert.match(html, /<strong><mark[^>]*>步行<\/mark><\/strong>/);
+  assert.equal((html.match(/>来源 1</g) || []).length, 2);
+  assert.match(html, />来源 2</);
+  assert.match(html, /<tr[^>]*><td[^>]*>样本<\/td><td[^>]*>42<\/td><\/tr>/);
+  assert.match(html, /测试图表[\s\S]*?<th[^>]*>记录<\/th>[\s\S]*?<td>24%<\/td>/);
+  assert.match(html, /href="https:\/\/example\.com\/" data-action="open-source-link" data-href="https:\/\/example\.com\/">可核对资料<\/a>/);
+  assert.match(html, /曾有某个操作/);
+  assert.doesNotMatch(html, /&lt;\/?(?:box|grid|table-row|Cite|chart)\b|<button[^>]*>曾有某个操作|href="javascript:|turn1search0/);
+});
+
+test('assistant structured content uses readable metrics, flow steps, and honest chart scales', () => {
+  const chart = (chartType, series, data, units = {}) => '<chart content={' + JSON.stringify({
+    chartType, xKey: 'quarter', series, data, yAxisMin: 0, yAxisMax: 100, ...units,
+  }) + '} />';
+  const amount = [{ dataKey: 'amount', label: '自由现金流', valueSuffix: ' 亿' }];
+  const html = renderSafeMarkdown([
+    '<box border><row align=start><title size="2xl" tabularNums color="success">+68.7%</title></row>',
+    '<text color="secondary" size="xs">对比上一季</text>',
+    '<row justify="center"><icon name="arrow-down"/></row>',
+    '<box height="8px" background="#eeeeee"><box width="68%" background="#087c6f"/></box></box>',
+    '<radio-group value="8"><radio value="3">3年</radio><radio value="8">8年</radio></radio-group>',
+    '留存位置 <slider min={0} max={4} value={3} onChange={setValue}/>',
+    chart('bar', amount, [{ quarter: 'Q1', amount: -25 }, { quarter: 'Q2', amount: 100 }]),
+    chart('line', amount, [{ quarter: 'Q1', amount: 70 }, { quarter: 'Q2', amount: -25 }]),
+  ].join('\n'), { assistantRichText: new Map() });
+  assert.match(html, /class="chat-rich-title[^"]*chat-rich-number[^"]*chat-rich-tone-success[^"]*"/);
+  assert.match(html, /chat-rich-flow-arrow[^>]*>↓/);
+  assert.match(html, /role="meter"[^>]*aria-valuenow="68"/);
+  assert.match(html, /aria-current="true">8年/);
+  assert.match(html, /chat-rich-slider[\s\S]*aria-valuenow="3" style="--rich-progress:75\.000%"/);
+  assert.doesNotMatch(html, /setValue/);
+  assert.match(html, /--chart-zero:20%/);
+  assert.match(html, /--chart-start:0%;--chart-length:20%/);
+  assert.match(html, /chat-chart-line[\s\S]*?<polyline/);
+  assert.equal((html.match(/<summary>查看数据<\/summary>/g) || []).length, 2);
+  assert.match(html, /<td>-25 亿<\/td>/);
+
+  const missing = renderSafeMarkdown(chart('line', amount, [{ quarter: 'Q1', amount: 70 }, { quarter: 'Q2', amount: null }]), { assistantRichText: new Map() });
+  assert.match(missing, /<td><\/td>/);
+  assert.doesNotMatch(missing, /<polyline|查看数据/);
+  const mixed = renderSafeMarkdown(chart('bar', [...amount, { dataKey: 'share', valueSuffix: '%' }],
+    [{ quarter: 'Q1', amount: 70, share: 30 }]), { assistantRichText: new Map() });
+  assert.match(mixed, /<td>30%<\/td>/);
+  assert.doesNotMatch(mixed, /chat-chart-bar-fill/);
+  const sharedUnits = renderSafeMarkdown(chart('bar', [{ dataKey: 'amount' }], [{ quarter: 'Q1', amount: 23 }],
+    { valueSuffix: ' 件' }), { assistantRichText: new Map() });
+  assert.match(sharedUnits, /chat-chart-bar-value">23 件/);
+  assert.match(sharedUnits, /<td>23 件<\/td>/);
+});
+
+test('assistant rich-text opt-in preserves code, unknown markup and text after incomplete blocks', () => {
+  const source = [
+    '示例：',
+    '`<Cite ref="turn1search0"/>` 和 \\<Cite ref="turn2search0"/>',
+    '',
+    '```jsx', '<box><title>示例代码</title></box>', '```',
+    '',
+    '<box onmouseover="alert(1)"><text>保留 <script>alert(1)</script> 以及符号 &lt;</text>',
+    '<svg viewBox="0 0 16 16" onload="alert(1)"><rect width="16" height="16" fill="url(https://example.com)"/><text x="1" y="12">示意</text></svg></box>',
+    '<box border>',
+    '未闭合之后的正文',
+    '',
+    '## 后续标题',
+  ].join('\n');
+  const html = renderSafeMarkdown(source, { assistantRichText: new Map() });
+
+  assert.match(html, /<code>&lt;Cite/);
+  assert.match(html, /\\&lt;Cite/);
+  assert.match(html, /<pre[\s\S]*?示例代码[\s\S]*?<\/pre>/);
+  assert.match(html, /保留 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /<svg[^>]*viewBox="0 0 16 16"[^>]*><rect width="16" height="16"\/><text x="1" y="12">示意<\/text><\/svg>/);
+  assert.doesNotMatch(html, /<script|onmouseover=|onload=|url\(/);
+  assert.match(html, /未闭合之后的正文/);
+  assert.match(html, /<h3>后续标题<\/h3>/);
+  assert.match(renderSafeMarkdown('<box><title>示例</title></box>'), /&lt;box&gt;/);
+  const authoredTable = renderSafeMarkdown('<table><tr><td>HTML 示例</td></tr></table>', { assistantRichText: new Map() });
+  assert.match(authoredTable, /&lt;table&gt;/);
+  assert.doesNotMatch(authoredTable, /<table/);
+});
+
+test('assistant rich text recovers truncated cards and file cites while preserving authored code', () => {
+  const source = [
+    '<box gap={2}>',
+    '<row align=start gap={1}><text>保留内容</text></row>',
+    '',
+    '示例 <text weight="bold">请看 `<Cite ref="turn2search1"/>`</text>。',
+    '',
+    '<codeblock language="text"><row align=start>完整示例</row></codeblock>',
+    '<writingblock id="report" variant="draft">',
+    '## 已保存的草稿标题',
+    '',
+    '草稿正文',
+    '</writingblock>',
+    '附件 <FileCite ref="turn1file0" line_range_start={12}',
+  ].join('\n');
+  const html = renderSafeMarkdown(source, { assistantRichText: new Map() });
+
+  assert.match(html, /class="chat-rich-row(?:[\s"])/);
+  assert.match(html, /保留内容/);
+  assert.match(html, /<code>&lt;Cite ref=/);
+  assert.match(html, /<pre[\s\S]*?&lt;row align=start&gt;完整示例&lt;\/row&gt;[\s\S]*?<\/pre>/);
+  assert.match(html, /<h3>已保存的草稿标题<\/h3><p>草稿正文<\/p>/);
+  assert.match(html, />附件来源 1</);
+  assert.doesNotMatch(html, /&lt;box|NFMARKDOWNTOKEN/);
+});
+
+test('assistant bare URLs share the existing compact source shortcut and preserve destinations', () => {
+  const text = '参考：https://prices.example/stocks/a/、https://docs.example/wiki/Item_(test)?from=a&to=b、[公告](https://docs.example/official)、https://prices.example/stocks/a/。';
+  const html = renderSafeMarkdown(text);
+  assert.match(html, /^<p>参考：<button[^>]*data-action="open-source-links"/);
+  assert.match(html, /<\/button>。<\/p>$/);
+  assert.match(html, /aria-label="查看3个来源网站"/);
+  assert.match(html, /<span>来源<\/span>/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /https?:\/\/|、/);
+  const payload = html.match(/data-sources="([^"]+)"/)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  assert.deepEqual(JSON.parse(payload).map(source => source.href), [
+    'https://prices.example/stocks/a/', 'https://docs.example/wiki/Item_(test)?from=a&to=b', 'https://docs.example/official',
+  ]);
+});
+
+test('bare URL formatting respects punctuation, code, inert readers and browser link rules', () => {
+  const markdown = [
+    '见（https://docs.example/路径?q=a#section）、以及 <https://video.example/info?id=3>。',
+    '另见 (https://docs.example/a_(b)).',
+    '',
+    '\x60https://raw.example/inline\x60',
+    '\x60\x60\x60text', 'https://raw.example/fence', '\x60\x60\x60',
+    'https://user:pass@bad.example/page 与 \\https://raw.example/escaped',
+    '<a href="https://raw.example/attribute">原始 HTML</a>',
+  ].join('\n');
+  const html = renderSafeMarkdown(markdown);
+  assert.match(html, /https:\/\/docs\.example\/%E8%B7%AF%E5%BE%84\?q=a#section/);
+  assert.match(html, /https:\/\/video\.example\/info\?id=3/);
+  assert.match(html, /https:\/\/docs\.example\/a_\(b\)&quot;/);
+  assert.match(html, /<code>https:\/\/raw\.example\/inline<\/code>/);
+  assert.match(html, /&lt;a href=&quot;https:\/\/raw\.example\/attribute/);
+  for (const attrs of html.matchAll(/data-sources="([^"]+)"/g)) {
+    assert.doesNotMatch(attrs[1], /raw\.example|bad\.example/);
+  }
+  const inert = renderSafeMarkdown('保留 https://raw.example/inert', { inert: true });
+  assert.match(inert, /https:\/\/raw\.example\/inert/);
+  assert.doesNotMatch(inert, /data-action="open-source-links"/);
+});
+
+test('consecutive bare reference lines collect in one compact source shortcut', () => {
+  const html = renderSafeMarkdown('正文结束。\n参考：\n- https://a.example/data\n- https://b.example/report。\n\n后续正文。');
+  assert.equal((html.match(/data-action="open-source-links"/g) || []).length, 1);
+  assert.match(html, /aria-label="查看2个来源网站"/);
+  assert.match(html, /后续正文。/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /https?:\/\//);
+});
+
+test('imported ChatGPT cite controls recover exact reference ids without exposing raw widget markup', () => {
+  const marker = '\uE200genui\uE202{"citation":{"ref":"turn7view0"}}\uE201';
+  const line = '来自原文 ' + marker + ' 与 <Cite refs={["turn4search4","turn12search1"]}/>。';
+  const options = { assistantRichText: new Map(), recoverImportedCitations: true };
+  const html = renderSafeMarkdown(line, options);
+  assert.equal((html.match(/data-action="resolve-imported-citation"/g) || []).length, 3);
+  for (const ref of ['turn7view0', 'turn4search4', 'turn12search1']) {
+    assert.ok(html.includes('data-references="[&quot;' + ref + '&quot;]"'), ref);
+  }
+  assert.match(html, />来源 1<\/button>/);
+  assert.doesNotMatch(renderSafeMarkdown(line, { ...options, inert: true }), /resolve-imported-citation/);
+  assert.doesNotMatch(renderSafeMarkdown('\x60' + marker + '\x60', options), /resolve-imported-citation/);
+});
+
+test('assistant reply combines naked, labeled, widget and retained citations into one footer', async () => {
+  const { renderReplySourcesFooter } = await import('../src/safe-markdown.mjs');
+  const replySources = { links: [], references: new Set() };
+  const options = { assistantRichText: new Map(), recoverImportedCitations: true, replySources };
+  const first = renderSafeMarkdown(
+    '核对过的正文 [公告](https://docs.example/a)\n\n参考：\n- https://source.example/one\n- https://docs.example/a',
+    options);
+  const second = renderSafeMarkdown(
+    '仍保留标签 <Link url="https://extras.example/two" title="公开说明"/>，引用 <Cite ref="turn7view0"/>。\n\n' +
+    '\uE200genui\uE202{"citation":{"ref":"turn4search4"}}\uE201', options);
+  assert.doesNotMatch(first + second, /data-action="(?:resolve-imported-citation|open-source-links|open-source-link)"|chat-rich-cite/);
+  assert.match(second, /公开说明/);
+  const footer = renderReplySourcesFooter(replySources);
+  assert.equal((footer.match(/class="chat-source-shortcut chat-reply-source-trigger"/g) || []).length, 1);
+  assert.match(footer, /data-references="\[&quot;turn7view0&quot;,&quot;turn4search4&quot;\]"/);
+  assert.match(footer, /<span>来源<\/span>/);
+  assert.equal((footer.match(/https:\/\/docs\.example\/a/g) || []).length, 1);
+  assert.match(footer, /source\.example\/one/);
+  assert.match(footer, /extras\.example\/two/);
+  assert.equal(renderReplySourcesFooter({ links: [], references: new Set() }), '');
+});
+
+test('ChatGPT URL and navigation markers use the one reply source footer', async () => {
+  const { renderReplySourcesFooter } = await import('../src/safe-markdown.mjs');
+  const marker = (kind, label, value) => '\uE200' + kind + '\uE202' + label + '\uE202' + value + '\uE201';
+  const direct = marker('url', '原帖', 'https://forum.example/posts/42?start=1&view=all');
+  const referenced = marker('url', '官方说明', 'turn93search4');
+  const list = marker('navlist', '更多报道', 'turn93search4,turn94news0\uE205附注');
+  const unsafe = marker('url', '外部资料', 'https://user:secret@unsafe.example/');
+  const replySources = { links: [], references: new Set() };
+  const opts = { assistantRichText: new Map(), recoverImportedCitations: true, replySources };
+  const html = renderSafeMarkdown(['保留引用前的原文', '', direct, '', referenced + list, '', unsafe,
+    '\x60' + direct + '\x60'].join('\n'), opts);
+  assert.doesNotMatch(html, /访问链接|相关链接|data-action="open-source-links"/);
+  assert.match(html, /<p>保留引用前的原文<\/p>/);
+  assert.match(html, /<code>[\s\S]*forum\.example\/posts\/42/);
+  assert.deepEqual(replySources.links, [{ href: 'https://forum.example/posts/42?start=1&view=all', label: '原帖' }]);
+  assert.deepEqual([...replySources.references], ['turn93search4', 'turn94news0']);
+  const footer = renderReplySourcesFooter(replySources);
+  assert.equal((footer.match(/chat-reply-source-trigger/g) || []).length, 1);
+  assert.match(footer, />来源<\/span>/);
+  assert.doesNotMatch(footer, /unsafe\.example|user:secret/);
 });

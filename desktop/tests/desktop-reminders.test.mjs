@@ -46,6 +46,13 @@ test('reminder settings disclose when background scheduling was requested but re
     backgroundRuntime: { desiredEnabled: true, installed: false, safeCode: 'INSTALL_FAILED' } });
   assert.match(failed, /系统后台任务未注册/);
   assert.match(failed, /关闭应用后提醒不会按计划执行/);
+  const denied = renderAndroidSettingsShell({ ...base,
+    backgroundRuntime: { desiredEnabled: true, installed: false, safeCode: 'INSTALL_ACCESS_DENIED' } });
+  assert.match(denied, /Windows 拒绝注册后台任务/);
+  assert.doesNotMatch(denied, /系统后台任务已注册/);
+  const unsupported = renderAndroidSettingsShell({ ...base,
+    backgroundRuntime: { desiredEnabled: true, installed: false, safeCode: 'INSTALL_UNSUPPORTED_ACCOUNT' } });
+  assert.match(unsupported, /Windows 内置账户无法以普通权限运行后台提醒/);
   const installed = renderAndroidSettingsShell({ ...base,
     backgroundRuntime: { desiredEnabled: true, installed: true, safeCode: 'INSTALLED' } });
   assert.match(installed, /系统后台任务已注册/);
@@ -58,12 +65,18 @@ test('confirming a reminder reports persistence separately from background regis
   assert.ok(start >= 0);
   const end = source.indexOf('}, true);', start) + '}, true);'.length;
   assert.ok(end > start);
-  for (const installed of [false, true]) {
+  for (const [safeCode, expected] of [
+    ['INSTALLED', /系统后台任务已注册/],
+    ['INSTALL_FAILED', /系统后台任务未注册；关闭应用后不会按计划执行/],
+    ['INSTALL_ACCESS_DENIED', /Windows 拒绝注册后台任务/],
+    ['INSTALL_UNSUPPORTED_ACCOUNT', /Windows 内置账户无法以普通权限运行后台提醒/],
+  ]) {
+    const installed = safeCode === 'INSTALLED';
     let handler;
     let resolveRendered;
     const rendered = new Promise(resolveRender => { resolveRendered = resolveRender; });
     const state = { reminderEditor: { item: { draftId: 'draft-1' } }, reminders: {}, status: '', error: '',
-      backgroundRuntime: { desiredEnabled: true, installed, safeCode: installed ? 'INSTALLED' : 'INSTALL_FAILED' } };
+      backgroundRuntime: { desiredEnabled: true, installed, safeCode } };
     vm.runInNewContext(source.slice(start, end), {
       app: { addEventListener(_type, callback) { handler = callback; } },
       state, native: true, render() { resolveRendered(); },
@@ -75,7 +88,7 @@ test('confirming a reminder reports persistence separately from background regis
       preventDefault() {}, stopImmediatePropagation() {} });
     await rendered;
     assert.match(state.status, /提醒计划已确认并持久化/);
-    assert.match(state.status, installed ? /系统后台任务已注册/ : /系统后台任务未注册；关闭应用后不会按计划执行/);
+    assert.match(state.status, expected);
     assert.equal(state.error, '');
   }
 });
