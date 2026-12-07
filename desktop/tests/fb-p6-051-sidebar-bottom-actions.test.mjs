@@ -8,28 +8,22 @@ const [shell, css] = await Promise.all([
   readFile(new URL('src/chat-shell.css', root), 'utf8'),
 ]);
 
-test('FB-P6-051 keeps settings and new chat as independent bottom actions at opposite sides', () => {
+test('FB-P6-051 keeps new chat separate from the bottom search and settings group', () => {
   const footer = shell.slice(shell.indexOf('<footer class="chat-sidebar-footer">'), shell.indexOf('</footer>', shell.indexOf('<footer class="chat-sidebar-footer">')));
   assert.match(footer, /chat-sidebar-bottom-actions/);
-  assert.match(footer, /class="chat-profile chat-sidebar-settings" data-action="show-settings" aria-label="设置"/);
-  assert.match(footer, /class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"/);
-  assert.doesNotMatch(footer, /chat-sidebar-bottom-actions[^>]*chat-profile[^>]*chat-sidebar-function/);
-  for (const token of ['justify-content: space-between', 'background: transparent', 'width: 96px', 'border-radius: 22px', 'border: 0', 'data-action="new-chat"] { flex: 0 0 auto; min-height: 44px; margin-left: auto', 'box-shadow: 0 6px 16px']) assert.ok(css.includes(token));
+  assert.match(footer, /data-action="new-chat" aria-label="新对话"[\s\S]*class="chat-sidebar-utilities" role="group"[\s\S]*data-action="open-full-search" aria-label="搜索"[\s\S]*data-action="show-settings" aria-label="设置"/);
+  assert.match(css, /\.chat-sidebar-bottom-actions \{[^}]*justify-content: space-between/);
+  assert.match(css, /\.chat-sidebar-utilities \{[^}]*border-radius: 999px;[^}]*background: var\(--foreground-surface\)/);
 });
 
-test('FB-P6-051 collapsed sidebar keeps settings and new chat as separate circular actions that fit the rail', () => {
+test('FB-P6-051 collapsed sidebar stacks the shared search/settings group under new chat', () => {
   for (const token of [
     'grid-template-columns: 72px 2px minmax(0, 1fr);',
-    '.chat-sidebar.rail-collapsed .chat-profile:not(.chat-sidebar-settings),',
-    'flex-direction: column; justify-content: flex-end; gap: 10px; padding: 0;',
+    'flex-flow: column nowrap; justify-content: flex-end; gap: 10px; padding: 0;',
     'flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px;',
     'border-radius: 50%;',
-    '.chat-sidebar.rail-collapsed .chat-sidebar-bottom-actions .chat-profile.chat-sidebar-settings { display: inline-flex; background: var(--foreground-surface, #fff); box-shadow: 0 6px 16px #1f2e2426; }',
+    '.chat-sidebar.rail-collapsed .chat-sidebar-utilities { flex: 0 0 auto; width: 44px; min-width: 44px; flex-direction: column; margin: 0; padding: 0; }',
   ]) assert.ok(css.includes(token), token);
-  const newChatOrder = css.match(/\.chat-sidebar\.rail-collapsed \.chat-sidebar-bottom-actions \.chat-sidebar-function\[data-action="new-chat"\] \{ order:\s*(\d+);/)?.[1];
-  const settingsOrder = css.match(/\.chat-sidebar\.rail-collapsed \.chat-sidebar-bottom-actions \.chat-profile\.chat-sidebar-settings \{ order:\s*(\d+);/)?.[1];
-  assert.ok(newChatOrder !== undefined && settingsOrder !== undefined);
-  assert.ok(Number(newChatOrder) < Number(settingsOrder), 'new chat stays above settings, independently of the numeric order values');
 });
 
 test('FB-P6-051 collapsed brand icon is the only expand control', () => {

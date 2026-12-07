@@ -126,7 +126,7 @@ const script=`try {
  await measure('设置返回聊天', () => press('show-chat'));
  const keptAfterSettings = document.querySelector('.chat-scroll') === beforeSettings;
  if(document.querySelector('#chat-composer').value !== '性能验证草稿') throw Error('draft lost after settings');
- await measure('打开搜索', () => document.querySelector('#chat-search').dispatchEvent(new FocusEvent('focusin',{bubbles:true})));
+ await measure('打开搜索', () => press('open-full-search'));
  if(!document.querySelector('#full-search-input')) throw Error('search page not visible');
  await measure('搜索返回聊天', () => press('close-search'));
  await measure('打开定时任务', () => press('show-reminders'));

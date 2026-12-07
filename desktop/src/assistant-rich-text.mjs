@@ -252,6 +252,34 @@ function progressTrack(node) {
     + Number(width[1]) + '" style="--rich-progress:' + Number(width[1]) + '%"><i></i></div>';
 }
 
+function shareTrack(node) {
+  const children = contentChildren(node.children);
+  const row = children.length === 1 ? children[0] : null;
+  const height = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(node.attributes.height || '');
+  if (row?.name !== 'row' || row.attributes.height !== '100%' || row.attributes.gap !== '0'
+      || !node.attributes.background || !height || Number(height[1]) <= 0 || Number(height[1]) > 24) return '';
+  const boxes = contentChildren(row.children);
+  if (boxes.length < 2 || boxes.length > 4) return '';
+  const segments = [];
+  for (const box of boxes) {
+    if (box.name !== 'box' || contentChildren(box.children).length) return '';
+    const { background, width, flex } = box.attributes;
+    const tint = color(background);
+    if (!tint || !(tint.startsWith('#') || rgb.test(tint))) return '';
+    const percent = /^(\d{1,3}(?:\.\d{1,4})?)%$/.exec(width || '');
+    if (percent && !flex && Number(percent[1]) <= 100) segments.push({ tint, share: Number(percent[1]) });
+    else if (width === undefined && flex === '1') segments.push({ tint, share: null });
+    else return '';
+  }
+  const remainder = segments.filter(segment => segment.share === null);
+  const assigned = Number(segments.reduce((sum, segment) => sum + (segment.share ?? 0), 0).toFixed(4));
+  if (remainder.length > 1 || assigned > 100 || (!remainder.length && assigned !== 100)) return '';
+  if (remainder.length) remainder[0].share = Number((100 - assigned).toFixed(4));
+  const label = segments.map(segment => segment.share + '%').join('、');
+  const fills = segments.map(segment => '<i style="--rich-share:' + segment.share + '%;--rich-share-color:' + segment.tint + '"></i>');
+  return '<div class="chat-rich-share-track" role="img" aria-label="比例分布 ' + label + '">' + fills.join('') + '</div>';
+}
+
 function choice(value, label, current) {
   const selected = current !== undefined && String(value) === String(current);
   return '<span class="chat-rich-choice"' + (selected ? ' aria-current="true"' : '') + '>' + label + '</span>';
@@ -368,7 +396,7 @@ export function renderAssistantRichNode(node, options, raw, inlineContext = fals
   if (name === 'svg') return renderSvg(node, escape);
   if (name === 'chart') return renderAssistantChart(jsonValue(attributes.content), options) ?? escape(raw || attributes.content || '');
   if (name === 'box') {
-    const progress = progressTrack(node);
+    const progress = progressTrack(node) || shareTrack(node);
     if (progress) return progress;
   }
   const renderChild = child => {

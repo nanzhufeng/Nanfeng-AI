@@ -84,7 +84,7 @@ test('sidebar distinguishes pinned and recent conversations while keeping them i
   assert.ok(!active.includes('data-action="toggle-deleted-conversations"'));
   assert.ok(!active.includes('>归档</button>'));
   assert.ok(!active.includes('>置顶</button>'));
-  assert.ok(active.indexOf('chat-search-wrap') < active.indexOf('chat-sidebar-functions'));
+  assert.ok(active.indexOf('chat-sidebar-footer') < active.indexOf('data-action="open-full-search"'));
   const settings = renderChatFirstShell({ data: sidebarFixture, native: true, selectedConversationId: null, composerDraft: '', chatSearch: '', profileOpen: false, sidebarOpen: false, railCollapsed: false, showArchived: false, pane: 'settings', settingsSection: 'archived', status: '', error: '', connection: {} });
   for (const token of ['android-settings-main', 'aria-label="返回应用"', '对话管理', '已归档', 'data-lifecycle-action-disclosure="archived"', 'restore-conversation', '<title>恢复</title>']) assert.ok(settings.includes(token));
   for (const token of ['chat-row-actions', ':focus-within', 'toggle-rail', 'rail-collapsed', "'setPinned'", "'archive'", 'mutateConversationLifecycle']) assert.ok(`${shell}\n${css}\n${source}`.includes(token));
@@ -879,8 +879,8 @@ test('P6-F2-A renders a local-only history overlay, shared result panel and stab
   const hit = { entryId: 'search-ordinary-message-1', workspaceId: 'workspace-local', conversationId: 'ordinary', messageId: 'message-1', branchLeafId: 'message-1', title: '普通会话', snippet: '本地 fixture', contentKind: 'TEXT', timestamp: '2026-08-14T01:02:00Z', byteCount: 12, conversationRevision: 1 };
   const html = renderChatFirstShell({ data: fixture, native: true, selectedConversationId: 'ordinary', composerDraft: '', chatSearch: 'fixture', searchHistory: ['fixture'], searchHistoryOpen: true, searchHistoryHighlighted: 'fixture', searchPage: { hits: [hit], textCount: 1, attachmentCount: 0, truncated: false }, searchPanel: true, profileOpen: false, sidebarOpen: false, pane: 'chat', status: '', error: '', connection: {} });
   for (const token of ['最近搜索', 'clear-search-history', '全屏搜索', 'open-search-result', 'read_desktop_local_search_history', 'clear_desktop_local_search_history', 'query_desktop_local_index', 'searchHistoryOpen']) assert.ok(`${html}\n${source}`.includes(token));
-  assert.match(source, /document\.querySelector\('#full-search-input, #chat-search'\)/);
-  assert.match(source, /state\.searchHistory = \[\]; state\.searchHistoryHighlighted = null; focusSearchAfterHistoryClear\(\);/);
+  assert.match(source, /document\.querySelector\('#full-search-input'\)/);
+  assert.match(source, /operation === 'clear'\) focusSearchAfterHistoryClear\(\)/);
   assert.equal(conversationLocalDate({ updatedAt: '2026-08-14T01:02:00Z' }, new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' })), '2026/08/14');
   for (const forbidden of ['content://', 'storageKey']) assert.ok(!html.includes(forbidden));
 });
@@ -898,13 +898,12 @@ test('P6-F2-B renders a lazy local image thumbnail and keeps original reads behi
   for (const token of ['chat-attachment-info-overlay', 'opacity:0', 'chat-image-attachment:hover .chat-attachment-info-overlay']) assert.ok(`${html}\n${await readFile(resolve(root, 'src/image-preview.css'), 'utf8')}`.includes(token));
 });
 
-test('FB-P6-030 separates attachment disclosure from message tools and shows the actual file format', async () => {
+test('FB-P6-030 places text attachment metadata after the preview and shows the actual file format', () => {
   const localFile = { id: 'file-one', displayName: 'private-notes.txt', mimeType: 'application/octet-stream', byteCount: 9 };
   const rendered = renderChatFirstShell({ data: { summary: { id: 'workspace-one' }, exchange: { conversations: [{ id: 'one', title: '附件', messages: [{ id: 'message-file', role: 'user', blocks: [{ kind: 'ASSET_REF', asset: localFile }] }] }] } }, native: true, selectedConversationId: 'one', composerDraft: '', chatSearch: '', profileOpen: false, sidebarOpen: false, pane: 'chat', status: '', error: '', connection: {} });
-  assert.match(rendered, /chat-document-attachment[\s\S]*chat-text-content-preview[\s\S]*chat-file-format-label[\s\S]*>TXT<[\s\S]*chat-attachment-info-overlay/);
+  assert.match(rendered, /class="chat-document-attachment chat-text-attachment" data-action="open-text-preview"[\s\S]*chat-text-content-preview[\s\S]*>TXT<\/b><\/span><\/span><span class="chat-text-attachment-info"><b>private-notes\.txt<\/b><small>application\/octet-stream<\/small><\/span>/);
   assert.ok(!rendered.includes('private-notes.txt · application/octet-stream'));
   assert.ok(!rendered.includes('chat-attachment-preview-glyph'));
-  for (const token of ['chat-file-format-label', 'chat-attachment-info-overlay{position:absolute', 'opacity:0', 'chat-sidebar-divider::after']) assert.ok(`${shell}\n${css}\n${await readFile(resolve(root, 'src/image-preview.css'), 'utf8')}`.includes(token));
 });
 
 test('FB-P6-031 gives each main attachment type its phone-reference content surface', async () => {
@@ -1250,7 +1249,7 @@ test('utility pages retain the chat sidebar and render in the right work pane', 
     assert.ok(html.includes('utility-content'));
     assert.ok(html.includes('class="chat-sidebar'));
     assert.ok(html.includes('aria-label="对话导航"'));
-    assert.ok(html.includes('id="chat-search"'));
+    assert.ok(html.includes('data-action="open-full-search"'));
     assert.ok(html.includes('utility-pane-main'));
     assert.ok(html.includes('utility-pane-panel'));
     for (const forbidden of ['utility-standalone', 'workspace-sidebar', 'aria-label="工作导航"']) assert.ok(!html.includes(forbidden), forbidden);

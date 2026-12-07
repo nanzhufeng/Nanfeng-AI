@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { renderChatFirstShell } from '../src/chat-shell.mjs';
 
 const root = new URL('../', import.meta.url);
 const [shell, css, app] = await Promise.all([
@@ -9,19 +10,37 @@ const [shell, css, app] = await Promise.all([
   readFile(new URL('src/app.mjs', root), 'utf8'),
 ]);
 
-test('sidebar search has no static title or duplicate button while preserving its accessible input', () => {
+test('sidebar has one accessible footer search button and the search page handles text input', () => {
   const navigation = shell.slice(shell.indexOf('const chatNavigation'), shell.indexOf('return `', shell.indexOf('const chatNavigation')));
-  assert.match(navigation, /<div class="chat-search-wrap"><label><span class="chat-search-glyph"[^>]*>.*<\/span><input id="chat-search" class="chat-search" type="search" placeholder="搜索" aria-label="搜索"/);
-  assert.doesNotMatch(navigation, /<button data-action="submit-search"/);
-  assert.doesNotMatch(navigation, /chat-search-wrap"><span/);
-  assert.doesNotMatch(css, /\.chat-search-wrap > span/);
+  assert.equal((navigation.match(/data-action="open-full-search"/g) || []).length, 1);
+  assert.match(navigation, /<footer class="chat-sidebar-footer">[\s\S]*data-action="open-full-search" aria-label="搜索"/);
+  assert.doesNotMatch(navigation, /<input[^>]*type="search"/);
+  assert.match(app, /action === 'open-full-search'\) \{ event\.preventDefault\(\); openFullSearch\(\); return; \}/);
 });
 
-test('located conversation header puts its title before the optional return-to-search action', () => {
-  const header = shell.slice(shell.indexOf('const header = `'), shell.indexOf('const workspacePageHeader'));
-  assert.ok(header.indexOf('<div class="chat-title">') < header.indexOf('data-action="return-to-search"'));
-  assert.doesNotMatch(header, /<div class="chat-title"><p>南枫 AI<\/p>/);
-  assert.match(header, /inlineTitleInput\(inlineRename\) : escapeHtml\(title\)/);
+test('search drill-down shows the keyword next to its return in the title slot', () => {
+  const conversation = { id: 'chat-result', title: '对话原标题', revision: 1, messages: [] };
+  const header = extra => renderChatFirstShell({
+    data: { summary: { id: 'workspace-search' },
+      exchange: { conversations: [conversation], projects: [], knowledge: [], memory: [], relations: [] } },
+    native: true, pane: 'chat', selectedConversationId: conversation.id, composerDraft: '', connection: {}, ...extra,
+  }).match(/<header class="chat-main-header[^"]*">([\s\S]*?)<\/header>/)?.[1];
+  const ordinary = header();
+  assert.match(ordinary, /<div class="chat-title"><h1>对话原标题<\/h1>/);
+  assert.doesNotMatch(ordinary, /return-to-search/);
+
+  const searchSelectedHit = { workspaceId: 'workspace-search', conversationId: conversation.id, query: '原<标题' };
+  const located = header({ searchReturnActive: true, searchSelectedHit });
+  assert.match(located, /<div class="chat-title chat-title-search">\s*<button[^>]*data-action="return-to-search"/);
+  assert.equal((located.match(/data-action="return-to-search"/g) || []).length, 1);
+  assert.match(located, /<h1[^>]*class="sr-only"[^>]*>对话原标题<\/h1>/);
+  assert.doesNotMatch(located, /<h1>对话原标题<\/h1>/);
+  assert.match(located, /<button type="button" class="chat-search-keyword" data-action="jump-to-search-keyword" aria-label="定位关键词：原&lt;标题"[^>]*>原&lt;标题<\/button>/);
+  assert.doesNotMatch(header({ searchReturnActive: true, searchSelectedHit: { ...searchSelectedHit, workspaceId: 'elsewhere' } }), /chat-search-keyword/);
+
+  const editing = header({ searchReturnActive: true, inlineRename: { id: conversation.id, surface: 'header', draft: '改名' } });
+  assert.match(editing, /<h1><[^>]+class="chat-inline-title-editor"/);
+  assert.match(editing, /data-action="return-to-search"/);
 });
 
 test('selecting a left-sidebar conversation exits search drill-down instead of preserving its return route', () => {
@@ -31,8 +50,7 @@ test('selecting a left-sidebar conversation exits search drill-down instead of p
     'state.searchPanel = false',
     'state.searchReturnActive = false',
     'state.searchLocatedArchivedConversationId = null',
-    'state.searchAnchorMessageId = null',
-    'state.searchAnchorAttachmentId = null',
+    'state.searchSelectedHit = null',
   ]) assert.ok(owner.includes(token), token);
 });
 

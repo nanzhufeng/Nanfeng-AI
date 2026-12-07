@@ -10081,7 +10081,16 @@ impl DesktopWorkspaceStore {
         // Rich result cards carry highlights, previews and action targets. Keep
         // the first paint small; later rows are explicitly loaded on demand.
         const PAGE_SIZE: u64 = 48;
-        let sql = format!("SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,snippet,content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match FROM desktop_local_search_index WHERE {FILTER} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC LIMIT ?6 OFFSET ?7");
+        // Use the original opening preview when it contains the query. For a
+        // later hit, take a small window from the existing normalized index.
+        // No workspace reparse or index rebuild is needed to read old rows.
+        const SNIPPET: &str = "CASE
+            WHEN content_kind='TEXT' AND ?1<>'' AND instr(lower(snippet),?1)=0 THEN
+                CASE WHEN instr(normalized_text,?1)>33 THEN '…' ELSE '' END
+                || substr(normalized_text,max(1,instr(normalized_text,?1)-32),240)
+                || CASE WHEN substr(normalized_text,max(1,instr(normalized_text,?1)-32)+240,1)<>'' THEN '…' ELSE '' END
+            ELSE snippet END";
+        let sql = format!("SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,{SNIPPET},content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match FROM desktop_local_search_index WHERE {FILTER} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC LIMIT ?6 OFFSET ?7");
         let mut statement = connection
             .prepare(&sql)
             .map_err(|_| cancellation_error(json_error("无法读取统一本机搜索索引")))?;
@@ -10343,6 +10352,53 @@ impl DesktopWorkspaceStore {
         }
     }
 
+    #[cfg(windows)]
+    fn merge_legacy_webview_search_history(&self, entries: &[(String, i64)]) -> Result<(), String> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection()?;
+        Self::merge_legacy_webview_search_history_at(&mut connection, entries)
+            .map_err(|_| json_error("无法合并旧版 Windows 搜索历史"))
+    }
+
+    #[cfg(windows)]
+    fn merge_legacy_webview_search_history_at(connection: &mut Connection, entries: &[(String, i64)]) -> rusqlite::Result<()> {
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // Use the same primary source as Windows chat startup. Old browser
+        // history has no workspace ID, so never distribute it across sources.
+        let workspace_id: Option<String> = transaction.query_row(
+            "SELECT w.id FROM workspaces w JOIN workspace_exchange x ON x.workspace_id=w.id
+             WHERE w.id NOT GLOB 'workspace-cloud-*'
+             ORDER BY (w.id GLOB 'workspace-local-*') DESC, w.title COLLATE NOCASE,w.id LIMIT 1",
+            [], |row| row.get(0),
+        ).optional()?;
+        let Some(workspace_id) = workspace_id else { return Ok(()); };
+        let claimed = transaction.execute(
+            "INSERT OR IGNORE INTO desktop_local_search_history(workspace_id,scope,normalized_query,last_used_ms)
+             SELECT ?1,'WEBVIEW_SEARCH_MIGRATION_V1','',0 WHERE NOT EXISTS
+             (SELECT 1 FROM desktop_local_search_history WHERE scope='WEBVIEW_SEARCH_MIGRATION_V1')",
+            [&workspace_id],
+        )?;
+        if claimed == 0 {
+            return Ok(());
+        }
+        for (query, last_used_ms) in entries {
+            transaction.execute(
+                "INSERT OR IGNORE INTO desktop_local_search_history(workspace_id,scope,normalized_query,last_used_ms)
+                 VALUES(?1,'CHAT',?2,?3)",
+                params![workspace_id, query, last_used_ms],
+            )?;
+        }
+        transaction.execute(
+            "DELETE FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT'
+             AND normalized_query NOT IN (SELECT normalized_query FROM desktop_local_search_history
+               WHERE workspace_id=?1 AND scope='CHAT' ORDER BY last_used_ms DESC, normalized_query ASC LIMIT 10)",
+            [&workspace_id],
+        )?;
+        transaction.commit()
+    }
+
     fn local_search_history(&self, workspace_id: &str) -> Result<Vec<String>, String> {
         let connection = self.connection()?;
         let mut statement = connection.prepare("SELECT normalized_query FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT' ORDER BY last_used_ms DESC, normalized_query ASC LIMIT 10").map_err(|_| json_error("无法读取本地搜索历史"))?;
@@ -10358,11 +10414,7 @@ impl DesktopWorkspaceStore {
         workspace_id: &str,
         query: &str,
     ) -> Result<Vec<String>, String> {
-        let normalized = query
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
+        let normalized = Self::normalize_search_history_query(query);
         if normalized.is_empty() {
             return self.local_search_history(workspace_id);
         }
@@ -10374,6 +10426,28 @@ impl DesktopWorkspaceStore {
         connection.execute("DELETE FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT' AND normalized_query NOT IN (SELECT normalized_query FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT' ORDER BY last_used_ms DESC,normalized_query ASC LIMIT 10)", [workspace_id]).map_err(|_| json_error("无法裁剪本地搜索历史"))?;
         self.local_search_history(workspace_id)
     }
+    fn normalize_search_history_query(query: &str) -> String {
+        query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    }
+
+    fn delete_local_search_history_entry(
+        &self,
+        workspace_id: &str,
+        query: &str,
+    ) -> Result<Vec<String>, String> {
+        let normalized = Self::normalize_search_history_query(query);
+        if !is_stable_id(workspace_id) || normalized.is_empty() {
+            return Err(json_error("搜索历史条目无效"));
+        }
+        self.connection()?
+            .execute(
+                "DELETE FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT' AND normalized_query=?2",
+                params![workspace_id, normalized],
+            )
+            .map_err(|_| json_error("无法删除本地搜索记录"))?;
+        self.local_search_history(workspace_id)
+    }
+
     fn clear_local_search_history(&self, workspace_id: &str) -> Result<(), String> {
         self.connection()?
             .execute(
@@ -23380,6 +23454,20 @@ async fn read_desktop_local_search_history(
     .await
 }
 #[tauri::command]
+async fn delete_desktop_local_search_history_entry(
+    app: AreaAppHandle,
+    workspace_id: String,
+    query: String,
+) -> Result<Vec<String>, String> {
+    run_desktop_store_blocking(
+        app,
+        "Desktop store 被锁定",
+        "单条搜索历史后台删除线程异常",
+        move |store| store.delete_local_search_history_entry(&workspace_id, &query),
+    )
+    .await
+}
+#[tauri::command]
 fn clear_desktop_local_search_history(
     state: AreaState<'_>,
     workspace_id: String,
@@ -28736,6 +28824,32 @@ fn wait_for_full_delete_parent_exit() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn read_legacy_webview_search_history(profile: &Path) -> Option<Vec<(String, i64)>> {
+    use std::os::windows::fs::MetadataExt;
+
+    if fs::symlink_metadata(profile).ok()?.file_attributes() & 0x400 != 0 {
+        return None;
+    }
+    let root = profile.canonicalize().ok()?;
+    let data = root.join("EBWebView").join("Default").join("Web Data").canonicalize().ok()?;
+    if !data.starts_with(&root) || fs::metadata(&data).ok()?.len() > 16 * 1024 * 1024 {
+        return None;
+    }
+    let connection = Connection::open_with_flags(data, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    connection.busy_timeout(std::time::Duration::from_millis(40)).ok()?;
+    let mut statement = connection.prepare(
+        "SELECT value, date_last_used FROM autofill WHERE name IN ('full-search-input','chat-search')
+         AND length(value) BETWEEN 1 AND 1024 ORDER BY date_last_used DESC,value LIMIT 30",
+    ).ok()?;
+    let values = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))).ok()?
+        .collect::<rusqlite::Result<Vec<_>>>().ok()?;
+    Some(values.into_iter().filter_map(|(query, seconds)| {
+        let query = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        (!query.is_empty()).then_some((query, seconds.saturating_mul(1000)))
+    }).collect())
+}
+
 pub fn run() {
     if let Err(error) = wait_for_full_delete_parent_exit() {
         eprintln!("{error}");
@@ -28773,6 +28887,8 @@ pub fn run() {
         disable_macos_native_window_restoration();
     }
     let mut context = desktop_context_for_startup(startup_mode);
+    #[cfg(windows)]
+    let mut legacy_webview_searches = None;
     // Decide focus before the native window is created, not after a hide call.
     #[cfg(windows)]
     if context.config().identifier == desktop_windows_acceptance::IDENTIFIER {
@@ -28782,6 +28898,16 @@ pub fn run() {
         );
         for window in &mut context.config_mut().app.windows {
             if window.label == "main" { window.focus = allow_focus; window.focusable = allow_focus; }
+        }
+        if startup_mode == DesktopStartupMode::Normal {
+            let requested = std::env::var_os(desktop_windows_acceptance::ROOT_ENV).map(PathBuf::from);
+            if let Ok(Some(root)) = desktop_windows_acceptance::resolve_startup(
+                requested.as_deref(), startup_mode,
+                std::env::args().any(|arg| arg == desktop_windows_acceptance::NORMAL_STARTUP_ARGUMENT),
+                true, &context.config().identifier, &std::env::temp_dir(),
+            ) {
+                legacy_webview_searches = read_legacy_webview_search_history(&root.join("webview2"));
+            }
         }
     }
     #[cfg(windows)]
@@ -28793,6 +28919,11 @@ pub fn run() {
         let profile = PathBuf::from(local_data)
             .join("com.nanzhufeng.ai.desktop")
             .join("webview2");
+        if startup_mode == DesktopStartupMode::Normal {
+            // WebView may take an exclusive lock immediately after the window
+            // is created, so read the bounded legacy projection before that.
+            legacy_webview_searches = read_legacy_webview_search_history(&profile);
+        }
         // Direct EXE, installer and the daily launcher share the same browser
         // preferences. Never derive this location from the executable version.
         for window in &mut context.config_mut().app.windows {
@@ -29242,6 +29373,12 @@ pub fn run() {
                     .map_err(|_| "desktop WORK local restore state unavailable")?;
             let (store, work_store) = open_desktop_area_stores_for_startup(root.clone(), startup_mode)
                 .map_err(|error| format!("desktop SQLite unavailable: {error}"))?;
+            #[cfg(windows)]
+            if let Some(entries) = legacy_webview_searches.as_deref() {
+                if store.merge_legacy_webview_search_history(entries).is_err() {
+                    eprintln!("Windows legacy search history merge unavailable.");
+                }
+            }
             if pending_fresh_work_restore && work_store.is_none() {
                 return Err("desktop WORK restore reopened without WORK store".into());
             }
@@ -29583,6 +29720,7 @@ pub fn run() {
             catalog_desktop_local_index,
             read_desktop_local_search_history,
             record_desktop_local_search_history,
+            delete_desktop_local_search_history_entry,
             clear_desktop_local_search_history,
             read_desktop_image_preview,
             read_desktop_pdf_preview,

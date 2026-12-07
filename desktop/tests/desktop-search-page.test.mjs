@@ -56,8 +56,26 @@ test('history matching is deterministic: exact, prefix, then contains', () => {
   assert.equal(bestSearchHistoryMatch('', history), null);
 });
 
+test('app history distinguishes loading from an empty history and owns search form suggestions', () => {
+  const loading = renderDesktopSearchPage({ query: '关键词', historyOpen: true, historyStatus: 'loading' });
+  assert.match(loading, /id="full-search-input" type="search" autocomplete="off"/);
+  assert.match(loading, /正在读取最近搜索/);
+  assert.doesNotMatch(loading, /暂无最近搜索/);
+  const ready = renderDesktopSearchPage({ query: '关键词', historyOpen: true, history: ['关键词'] });
+  assert.match(ready, /data-action="fill-search-history" data-query="关键词"/);
+  assert.equal((ready.match(/data-action="clear-full-search"/g) || []).length, 1);
+});
+
+test('selected history offers an independently clickable delete action for the same escaped entry', () => {
+  const query = '搜索 "报告"';
+  const html = renderDesktopSearchPage({ query, historyOpen: true, history: [query], historyHighlighted: query });
+  assert.match(html, /desktop-search-history-entry selected[^>]*>\s*<button[^>]*data-action="fill-search-history" data-query="搜索 &quot;报告&quot;"[^>]*>[\s\S]*?<\/button>\s*<button[^>]*data-action="delete-search-history-entry" data-query="搜索 &quot;报告&quot;" aria-label="删除搜索记录 搜索 &quot;报告&quot;"/);
+});
+
 test('highlight escapes source text while marking literal query', () => {
   assert.equal(highlightSearchText('<script>Needle</script>', 'needle'), '&lt;script&gt;<mark>Needle</mark>&lt;/script&gt;');
+  assert.equal(highlightSearchText('…İ A+B 过去…', 'a+b   过去'), '…İ <mark>A+B 过去</mark>…');
+  assert.equal(highlightSearchText('…i\u0307 过去…', 'İ'), '…<mark>i\u0307</mark> 过去…');
 });
 
 test('full-screen search renders six categories, counts, stable facts and actions', () => {
@@ -274,7 +292,7 @@ test('category selection renders immediately while its next local-index page is 
   assert.match(searchOwner, /state\.searchLoading = !append && !cachedPage;[\s\S]*render\(\);/);
   assert.match(searchOwner, /render\(\);[\s\S]*query_desktop_local_index/);
   assert.match(source, /if \(generation !== fullSearchGeneration\) return;[\s\S]{0,520}state\.searchPage = append/);
-  assert.match(source, /function openFullSearch\(category = 'all'\)[\s\S]*void runFullSearch\(\);[\s\S]*read_desktop_local_search_history/);
+  assert.match(source, /function openFullSearch\(category = 'all'\)[\s\S]*?updateFullSearchHistory\('read'\);\s*void runFullSearch\(\);/);
 });
 
 test('category click paints the selected pill before scheduling its local-index query', async () => {
@@ -282,7 +300,7 @@ test('category click paints the selected pill before scheduling its local-index 
   const categoryOwner = source.slice(source.indexOf('function selectFullSearchCategory('), source.indexOf('function paintSearchLoadingState('));
   assert.match(categoryOwner, /paintSearchCategorySelection\(category\);/);
   assert.match(categoryOwner, /requestAnimationFrame\(\(\) => \{[\s\S]*runFullSearch\(\{ inPlace: true \}\)/);
-  const closeOwner = source.slice(source.indexOf("if (action === 'close-search')"), source.indexOf("if (action === 'return-to-search')"));
+  const closeOwner = source.slice(source.indexOf('function closeFullSearch()'), source.indexOf('function rememberFullSearchScroll('));
   assert.match(closeOwner, /cancelAnimationFrame\(fullSearchCategoryFrame\)/);
 });
 

@@ -206,7 +206,7 @@ test('assistant structured content uses readable metrics, flow steps, and honest
   assert.match(html, /--chart-start:0%;--chart-length:20%/);
   assert.match(html, /chat-chart-line[\s\S]*?<polyline/);
   assert.equal((html.match(/<summary>查看数据<\/summary>/g) || []).length, 2);
-  assert.match(html, /<td>-25 亿<\/td>/);
+  assert.match(html, /<td data-chart-sign="negative">-25 亿<\/td>/);
 
   const missing = renderSafeMarkdown(chart('line', amount, [{ quarter: 'Q1', amount: 70 }, { quarter: 'Q2', amount: null }]), { assistantRichText: new Map() });
   assert.match(missing, /<td><\/td>/);
@@ -219,6 +219,25 @@ test('assistant structured content uses readable metrics, flow steps, and honest
     { valueSuffix: ' 件' }), { assistantRichText: new Map() });
   assert.match(sharedUnits, /chat-chart-bar-value">23 件/);
   assert.match(sharedUnits, /<td>23 件<\/td>/);
+});
+
+test('assistant preserves proportional segments only when their widths describe a complete track', () => {
+  const render = fills => renderSafeMarkdown(
+    '<box height="13px" background="surface-secondary"><row height="100%" gap={0}>' + fills + '</row></box>',
+    { assistantRichText: new Map() },
+  );
+  const first = '<box width="35.8%" background="#7D85DA"/>';
+  const second = '<box flex="1" background="#48A9A6"/>';
+  const shared = render(first + second);
+  assert.match(shared, /role="img" aria-label="比例分布 35\.8%、64\.2%"/);
+  assert.match(shared, /--rich-share:35\.8%;--rich-share-color:#7D85DA/);
+  assert.match(shared, /--rich-share:64\.2%;--rich-share-color:#48A9A6/);
+  assert.match(render(first + second.replace('flex="1"', 'width="64.2%"')), /比例分布 35\.8%、64\.2%/);
+  assert.doesNotMatch(render(first + second + second), /chat-rich-share-track/);
+  assert.doesNotMatch(render(first + second.replace('flex="1"', 'width="80%"')), /chat-rich-share-track/);
+  assert.doesNotMatch(render(first + second.replace('#48A9A6', 'url(https://example.com/fill)')),
+    /chat-rich-share-track|url\(/);
+  assert.doesNotMatch(render(first + second.replace('/>', '>文字</box>')), /chat-rich-share-track/);
 });
 
 test('assistant rich-text opt-in preserves code, unknown markup and text after incomplete blocks', () => {
@@ -379,4 +398,27 @@ test('ChatGPT URL and navigation markers use the one reply source footer', async
   assert.equal((footer.match(/chat-reply-source-trigger/g) || []).length, 1);
   assert.match(footer, />来源<\/span>/);
   assert.doesNotMatch(footer, /unsafe\.example|user:secret/);
+});
+test('signed chart marks and exact values share the sign, while ordinary data keeps its series colors', () => {
+  const renderChart = (chartType, values, bounds = {}) => renderSafeMarkdown('<chart content={' + JSON.stringify({
+    chartType, xKey: 'quarter', series: [{ dataKey: 'value', valueSuffix: ' 亿' }],
+    data: values.map((value, index) => ({ quarter: 'Q' + index, value })), ...bounds,
+  }) + '} />', { assistantRichText: new Map() });
+
+  const cashFlow = renderChart('bar', [147.88, '-76.04', 0], { yAxisMin: -450, yAxisMax: 200 });
+  assert.match(cashFlow, /class="chat-chart-bar-row chat-chart-series-0" data-chart-sign="positive"[^>]*>.*?147\.88 亿/);
+  assert.match(cashFlow, /class="chat-chart-bar-row chat-chart-series-0" data-chart-sign="negative"[^>]*>.*?-76\.04 亿/);
+  assert.match(cashFlow, /class="chat-chart-bar-row chat-chart-series-0" data-chart-sign="zero"[^>]*>.*?>0 亿/);
+  assert.match(cashFlow, /<td data-chart-sign="negative">-76\.04 亿<\/td>/);
+  assert.match(cashFlow, /<span data-chart-sign="positive">200 亿<\/span>/);
+  assert.doesNotMatch(renderChart('bar', [0, 12, 64]), /data-chart-sign/);
+  assert.match(renderChart('bar', [-5, -3]), /data-chart-sign="negative"/);
+  assert.match(renderChart('bar', ['+5', '−2']), /<td data-chart-sign="negative">−2 亿<\/td>/);
+  assert.match(renderChart('bar', [3, 12], { yAxisMin: -20 }), /data-chart-sign="positive"/);
+
+  const trend = renderChart('line', [10, -10, 0]);
+  assert.match(trend, /<polyline data-chart-sign="positive" points="10,10 165,108"/);
+  assert.match(trend, /<polyline data-chart-sign="negative" points="165,108 320,206 630,108"/);
+  assert.match(trend, /<circle data-chart-sign="zero"/);
+  assert.doesNotMatch(renderChart('line', [40, 60]), /data-chart-sign/);
 });

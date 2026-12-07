@@ -92,26 +92,27 @@ test('C02 content conversation keeps one header, message scroll owner, transcrip
   assert.ok(html.indexOf('data-scroll-owner="message-list"') < html.indexOf('data-composer-dock="fixed"'));
 });
 
-test('C03 sidebar preserves Android information order and uses floating settings/new-chat capsules', () => {
+test('C03 sidebar follows the mobile footer order with new chat and a shared search/settings capsule', () => {
   const html = render({ data: activeData, selectedConversationId: 'conversation-c02' });
   const order = [
     'class="chat-brand"',
     'class="chat-sidebar-fixed-tools"',
-    'class="chat-search-wrap"',
     'data-action="show-reminders"',
     'data-action="show-transcription"',
     'class="chat-history"',
     'class="chat-sidebar-footer"',
+    'data-action="new-chat"',
+    'data-action="open-full-search"',
+    'data-action="show-settings"',
   ].map(token => token.startsWith('class="') ? classIndex(html, token.slice(7, -1)) : html.indexOf(token));
 
   assert.ok(order.every(index => index >= 0), order);
   assert.deepEqual(order, [...order].sort((left, right) => left - right));
   for (const token of [
-    'class="chat-search-glyph"',
+    'class="chat-sidebar-utilities"',
     'aria-label="搜索"',
     'aria-label="定时任务"',
     'aria-label="南枫转写"',
-    'chat-sidebar-settings',
     'aria-label="设置"',
     'data-action="new-chat"',
   ]) assert.ok(html.includes(token), token);
@@ -124,7 +125,9 @@ test('C03 keeps search, reminders, and transcription outside the conversation sc
   const scrollStart = classIndex(html, 'chat-sidebar-scroll');
   assert.ok(fixedStart >= 0 && fixedEnd > fixedStart && scrollStart > fixedEnd);
   const fixedTools = html.slice(fixedStart, fixedEnd);
-  for (const token of ['id="chat-search"', 'data-action="show-reminders"', 'data-action="show-transcription"']) assert.ok(fixedTools.includes(token), token);
+  for (const token of ['data-action="show-reminders"', 'data-action="show-transcription"']) assert.ok(fixedTools.includes(token), token);
+  assert.doesNotMatch(fixedTools, /open-full-search|id="chat-search"/);
+  assert.match(html.slice(classIndex(html, 'chat-sidebar-footer')), /data-action="open-full-search"/);
   assert.equal(classIndex(fixedTools, 'chat-history'), -1);
   assert.ok(classIndex(html, 'chat-history') > scrollStart);
   const css = await readFile(resolve(import.meta.dirname, '../src/chat-shell.css'), 'utf8');
@@ -136,9 +139,9 @@ test('C01-C03 CSS keeps one floating shell geometry owner without bottom trays',
   const css = await readFile(resolve(import.meta.dirname, '../src/chat-shell.css'), 'utf8');
 
   for (const token of [
-    '.chat-sidebar-bottom-actions .chat-profile.chat-sidebar-settings {',
+    '.chat-sidebar-utilities {',
     '.chat-first .chat-sidebar-function {',
-    'width: 96px;',
+    'min-width: 96px;',
     '.chat-sidebar-footer { position: absolute;',
     'background: transparent;',
     '.chat-composer-controls {',

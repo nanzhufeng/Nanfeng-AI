@@ -509,7 +509,8 @@ function localAttachmentDisplay(asset, imageThumbnails = {}, videoThumbnails = {
   const mime = escapeHtml(assetMimeType);
   const format = escapeHtml(attachmentFormatLabel(asset));
   const preview = attachmentPreviews[attachmentPreviewKey(workspaceId, id)];
-  const info = `<span class="chat-attachment-info-overlay"><b>${name}</b>${mime ? `<small>${mime}</small>` : ''}</span>`;
+  const fileInfo = `<b>${name}</b>${mime ? `<small>${mime}</small>` : ''}`;
+  const info = `<span class="chat-attachment-info-overlay">${fileInfo}</span>`;
   if (id && capability.kind === 'pdf') {
     const content = preview?.dataUrl
       ? `<img src="${escapeHtml(preview.dataUrl)}" alt="${name} 首页预览" loading="lazy">`
@@ -534,7 +535,7 @@ function localAttachmentDisplay(asset, imageThumbnails = {}, videoThumbnails = {
     const content = preview?.text
       ? `<b class="chat-file-format-label">${format}</b><pre>${escapeHtml(preview.text)}</pre>`
       : `<span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.fileText, '文本')}<b class="chat-file-format-label">${format}</b></span>`;
-    return `<button class="chat-document-attachment" data-action="open-text-preview" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" data-thumbnail-workspace-id="${escapeHtml(workspaceId)}" aria-label="预览文本：${name}" title="预览文本"><span class="chat-attachment-visual chat-text-content-preview">${content}</span>${info}</button>`;
+    return `<button class="chat-document-attachment chat-text-attachment" data-action="open-text-preview" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" data-thumbnail-workspace-id="${escapeHtml(workspaceId)}" aria-label="预览文本：${name}" title="预览文本"><span class="chat-attachment-visual chat-text-content-preview">${content}</span><span class="chat-text-attachment-info">${fileInfo}</span></button>`;
   }
   if (!id || capability.kind !== 'image') return id
     ? `<button class="chat-document-attachment" data-action="open-preview-boundary" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" data-thumbnail-workspace-id="${escapeHtml(workspaceId)}" data-attachment-name="${name}" data-attachment-mime="${mime}" aria-label="${capability.label}：${name}" title="${capability.label}"><span class="chat-attachment-visual chat-file-format-preview"><span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.file, '文件')}<b class="chat-file-format-label">${format}</b></span></span>${info}</button>`
@@ -864,6 +865,8 @@ export function renderChatFirstShell({
   chatSearch,
   searchResults = [],
   searchPanel = false,
+  searchReturnActive = Boolean(globalThis.__nanfengDesktopSearchState?.searchReturnActive),
+  searchSelectedHit = globalThis.__nanfengDesktopSearchState?.searchSelectedHit,
   searchCategory = null,
   searchHistory = [],
   searchHistoryOpen = false,
@@ -993,6 +996,7 @@ export function renderChatFirstShell({
     history: searchHistory,
     historyOpen: searchHistoryOpen,
     historyHighlighted: searchHistoryHighlighted,
+    historyStatus: globalThis.__nanfengDesktopSearchState?.searchHistoryStatus,
     thumbnails: imageThumbnails,
     videoThumbnails,
     attachmentPreviews: searchAttachmentPreviews,
@@ -1271,12 +1275,29 @@ export function renderChatFirstShell({
       ? ordinaryChatContent
       : data?.dataArea === 'WORK' ? ordinaryChatContent : `${renderWorkConversationState({ project: workState.project })}${workState.project ? composerDock : ''}`
     : ordinaryChatContent;
+  const showSearchReturn = searchReturnActive && pane === 'chat' && !searchPanel && conversation && !temporaryConversation;
+  const editingHeaderTitle = !lifecycleReadOnly && inlineRename?.surface === 'header' && conversation?.id === inlineRename.id;
+  const searchKeyword = showSearchReturn && searchSelectedHit?.conversationId === conversation.id
+    && searchSelectedHit.workspaceId === data?.summary?.id ? String(searchSelectedHit.query ?? '').trim() : '';
+  const searchReturn = showSearchReturn
+    ? `<button class="chat-search-return" data-action="return-to-search" aria-label="返回搜索"${editingHeaderTitle ? '' : ' aria-describedby="chat-search-origin-title"'}>${icon(icons.chevronLeft, '返回搜索')}<span>搜索</span></button>`
+    : '';
+  const searchKeywordButton = searchKeyword
+    ? `<button type="button" class="chat-search-keyword" data-action="jump-to-search-keyword" aria-label="定位关键词：${escapeHtml(searchKeyword)}" title="定位关键词 · ${escapeHtml(searchKeyword)}">${escapeHtml(searchKeyword)}</button>`
+    : '';
+  const searchHitNav = searchKeyword && !workspaceUiEnabled(runtimeInfo)
+    ? `<div class="chat-search-hit-navigation" data-search-hit-navigation role="group" aria-label="关键词命中导航" hidden>
+        <span data-search-hit-count role="status" aria-label="当前命中位置／总数"></span>
+        <button type="button" data-action="previous-search-keyword" aria-label="上一处命中" title="上一处命中">${icon(icons.chevronUp, '上一处命中')}</button>
+        <button type="button" data-action="next-search-keyword" aria-label="下一处命中" title="下一处命中">${icon(icons.chevronDown, '下一处命中')}</button>
+      </div>`
+    : '';
+  const titleMarkup = `<h1${showSearchReturn && !editingHeaderTitle ? ' class="sr-only" id="chat-search-origin-title"' : ''}>${editingHeaderTitle ? inlineTitleInput(inlineRename) : escapeHtml(title)}</h1>`;
   const header = `
-      <header class="chat-main-header">
+      <header class="chat-main-header${showSearchReturn ? ' chat-main-header-search' : ''}">
         <button class="chat-sidebar-toggle" data-action="toggle-chat-sidebar" aria-label="${sidebarOpen ? '关闭导航' : '打开导航'}" title="${sidebarOpen ? '关闭导航' : '打开导航'}" aria-expanded="${sidebarOpen}">${icon(icons.menu, '打开导航')}</button>
-        <div class="chat-title"><h1>${!lifecycleReadOnly && inlineRename?.surface==='header' && conversation?.id===inlineRename.id ? inlineTitleInput(inlineRename) : escapeHtml(title)}</h1></div>
+        <div class="chat-title${showSearchReturn ? ' chat-title-search' : ''}">${searchReturn}${searchKeywordButton}${searchHitNav}${titleMarkup}</div>
         ${settingsConversationReturn ? `<button class="chat-search-return" data-action="return-to-settings-conversation-list" aria-label="返回${escapeHtml(settingsConversationReturn.label)}">${icon(icons.chevronLeft, `返回${settingsConversationReturn.label}`)}<span>${escapeHtml(settingsConversationReturn.label)}</span></button>` : ''}
-        ${globalThis.__nanfengDesktopSearchState?.searchReturnActive ? `<button class="chat-search-return" data-action="return-to-search" aria-label="返回搜索">${icon(icons.chevronLeft, '返回搜索')}<span>搜索</span></button>` : ''}
         ${workspaceUiEnabled(runtimeInfo) && !searchPanel && (pane === 'chat' || pane === 'work') ? `<div class="chat-mode-switch" aria-label="产品模式">
           <button class="${activeWorkMode ? '' : 'selected'}" data-action="show-chat" aria-pressed="${!activeWorkMode}">对话</button>
           <button class="${activeWorkMode ? 'selected' : ''}" data-action="show-work" aria-pressed="${activeWorkMode}">工作</button>
@@ -1332,16 +1353,24 @@ export function renderChatFirstShell({
         ${railCollapsed ? '' : `<button class="chat-rail-toggle" data-action="toggle-rail" aria-label="折叠导航栏" aria-expanded="true">${icon(icons.chevronLeft, '折叠导航栏')}</button>`}
         ${sidebarOpen ? `<button class="chat-sidebar-close" data-action="toggle-chat-sidebar" aria-label="关闭导航">${icon(icons.close, '关闭导航')}</button>` : ''}
       </header>
-      <section class="chat-sidebar-fixed-tools" aria-label="固定侧栏功能">
-        <div class="chat-search-wrap"><label><span class="chat-search-glyph" aria-hidden="true">${icon(icons.search, '搜索')}</span><input id="chat-search" class="chat-search" type="search" placeholder="搜索" aria-label="搜索" value="${escapeHtml(chatSearch)}"></label>${searchHistoryOpen ? `<div class="chat-search-history" role="dialog" aria-label="最近搜索"><div><strong>最近搜索</strong><button data-action="clear-search-history" ${searchHistory.length ? '' : 'disabled'}>清空</button><button data-action="close-search-history">关闭</button></div>${searchHistory.length ? searchHistory.map(query => `<button data-action="fill-search-history" data-query="${escapeHtml(query)}">${escapeHtml(query)}</button>`).join('') : '<p>暂无已提交的本地搜索。</p>'}</div>` : ''}</div>
-        ${activeWorkMode ? '' : sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn, reminders })}
-      </section>
+      ${activeWorkMode ? '' : `<section class="chat-sidebar-fixed-tools" aria-label="固定侧栏功能">
+        ${sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn, reminders })}
+      </section>`}
       <div class="chat-sidebar-scroll">
         ${activeWorkMode ? sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn, reminders }) : ''}
         ${!activeWorkMode && workspaceUiEnabled(runtimeInfo) ? renderWorkspaceChoices(data, workspaces) : ''}
         <section class="chat-history ${batchEditing ? 'batch-editing' : ''}" aria-label="会话列表">${sidebarListTabs}${conversationList}</section>
       </div>
-      <footer class="chat-sidebar-footer">${sidebarBatchControls}<div class="chat-sidebar-bottom-actions"><button class="chat-profile chat-sidebar-settings" data-action="show-settings" aria-label="设置" title="设置"><span aria-hidden="true">${icon(icons.settings, '设置')}</span></button><button class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"><span aria-hidden="true">${icon(icons.edit, '新对话')}</span><span class="rail-label">新对话</span></button></div></footer>
+      <footer class="chat-sidebar-footer">
+        ${sidebarBatchControls}
+        <div class="chat-sidebar-bottom-actions">
+          <button type="button" class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"><span aria-hidden="true">${icon(icons.edit, '新对话')}</span><span class="rail-label">新对话</span></button>
+          <div class="chat-sidebar-utilities" role="group" aria-label="搜索和设置">
+            <button type="button" class="chat-sidebar-utility" data-action="open-full-search" aria-label="搜索" title="搜索">${icon(icons.search, '搜索')}</button>
+            <button type="button" class="chat-sidebar-utility" data-action="show-settings" aria-label="设置" title="设置">${icon(icons.settings, '设置')}</button>
+          </div>
+        </div>
+      </footer>
     </aside>`}
     <button type="button" class="chat-sidebar-divider" role="separator" aria-label="调整对话导航宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow="${Math.max(220, Math.min(440, Number(sidebarWidth) || 256))}" title="拖拽调整导航宽度；双击恢复默认"></button>
     <button class="chat-sidebar-scrim" data-action="toggle-chat-sidebar" aria-label="关闭导航"></button>`;

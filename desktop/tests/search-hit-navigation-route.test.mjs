@@ -15,6 +15,7 @@ function harness() {
   } }, selectedConversationId: null, searchPanel: true, pane: 'search', assistantImageSelections: new Map() };
   const context = vm.createContext({ state: chat, searchLocateGeneration: 0, cloudOpenAreaGeneration: 0,
     rememberFullSearchScroll() {},
+    paintSearchPageSelection() {}, paintConversationSearch() {},
     fullSearchResultCache: new Map(), runFullSearch: async () => {},
     loadSearchWorkspace: workspaceId => new Promise(resolve => pending.push({ workspaceId, resolve })),
     invoke: async (_command, args) => chat.current.exchange.conversations.find(item => item.id === args.conversationId),

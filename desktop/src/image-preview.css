@@ -482,8 +482,7 @@
   .audio-preview-overlay .file-preview-share-action { width: auto; min-width: 68px; padding-inline: 14px; }
 }
 
-/* Main-thread attachment cards reuse the phone/search preview language: the file's
-   content is primary and the name/type disclosure stays secondary on hover/focus. */
+/* Main-thread attachment cards keep the preview primary and file metadata secondary. */
 .chat-image-attachment,
 .chat-document-attachment,
 .chat-video-attachment,
@@ -554,24 +553,6 @@
   font-weight: 650;
   letter-spacing: .04em;
 }
-.chat-text-content-preview {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 6px;
-  padding: 12px;
-  text-align: left;
-}
-.chat-text-content-preview pre {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: #2f3933;
-  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  -webkit-mask-image: linear-gradient(#000 72%, transparent 100%);
-  mask-image: linear-gradient(#000 72%, transparent 100%);
-}
 .chat-audio-attachment .chat-attachment-visual {
   aspect-ratio: auto;
   height: 92px;
@@ -630,9 +611,56 @@
 :root[data-appearance-mode="dark"] .chat-image-attachment img,
 :root[data-appearance-mode="dark"] .chat-video-frame > img,
 :root[data-appearance-mode="dark"] .chat-pdf-content-preview > img { background: #171a18; }
-:root[data-appearance-mode="dark"] .chat-text-content-preview pre { color: #e3e9e4; }
 :root[data-appearance-mode="dark"] .chat-file-format-label,
 :root[data-appearance-mode="dark"] .chat-file-preview-fallback { color: #b8c3bb; }
+
+:root .app-shell.chat-first .chat-text-attachment {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 0;
+  min-width: 0;
+  max-width: min(240px, 100%);
+  border: 1px solid var(--chat-border);
+  background: var(--foreground-surface);
+  color: var(--body-text);
+}
+:root .app-shell.chat-first .chat-text-attachment:hover { border-color: var(--secondary-text); }
+:root .app-shell.chat-first .chat-text-attachment:active { background: var(--system-surface); }
+:root .app-shell.chat-first .chat-text-attachment:focus-visible { border-color: var(--control-accent-text); }
+:root .chat-text-attachment .chat-text-content-preview {
+  display: grid;
+  width: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  aspect-ratio: 2 / 1;
+  min-height: calc(90px * var(--app-font-scale, 1));
+  padding: 11px 12px;
+  background: var(--assistant-surface);
+  text-align: left;
+}
+.chat-text-attachment .chat-file-format-label { color: var(--secondary-text); }
+.chat-text-content-preview > .chat-file-preview-fallback { grid-row: 1 / -1; }
+.chat-text-content-preview pre {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--body-text);
+  font: calc(11px * var(--app-font-scale, 1))/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(#000 88%, transparent 100%);
+}
+.chat-text-attachment-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 7px 4px 3px;
+  line-height: 1.35;
+}
+.chat-text-attachment-info > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-text-attachment-info b { flex: 1 1 5em; font-size: calc(12px * var(--app-font-scale, 1)); font-weight: 600; }
+.chat-text-attachment-info small { color: var(--secondary-text); font-size: calc(10px * var(--app-font-scale, 1)); }
 
 /* Reader parity: symmetric header, inert title and explicit text actions.
    Preserve the Windows white reading surface and original preview owner. */

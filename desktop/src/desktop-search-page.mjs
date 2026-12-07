@@ -1,6 +1,7 @@
 import { icon, icons } from './icon-source.mjs';
 import { attachmentPreviewCapability } from './desktop-attachment-preview-owner.mjs';
 import { attachmentPreviewKey } from './attachment-preview-key.mjs';
+import { searchPhrasePattern } from './search-result-anchor.mjs';
 
 const escapeHtml = value => String(value ?? '').replace(
   /[&<>"']/g,
@@ -26,19 +27,16 @@ export function bestSearchHistoryMatch(query, history = []) {
 
 export function highlightSearchText(value, query) {
   const source = String(value || '');
-  const needle = String(query || '').trim();
-  if (!needle) return escapeHtml(source);
-  const lower = source.toLocaleLowerCase();
-  const target = needle.toLocaleLowerCase();
+  const pattern = searchPhrasePattern(query);
+  if (!pattern) return escapeHtml(source);
+  const matches = source.matchAll(new RegExp(pattern, 'giu'));
   let cursor = 0;
   let result = '';
-  while (cursor < source.length) {
-    const index = lower.indexOf(target, cursor);
-    if (index < 0) return result + escapeHtml(source.slice(cursor));
-    result += `${escapeHtml(source.slice(cursor, index))}<mark>${escapeHtml(source.slice(index, index + needle.length))}</mark>`;
-    cursor = index + needle.length;
+  for (const match of matches) {
+    result += `${escapeHtml(source.slice(cursor, match.index))}<mark>${escapeHtml(match[0])}</mark>`;
+    cursor = match.index + match[0].length;
   }
-  return result;
+  return result + escapeHtml(source.slice(cursor));
 }
 
 export function formatSearchBytes(value) {
@@ -182,11 +180,20 @@ function sortButton(label, column, selected) {
   return `<button class="${active ? 'selected' : ''}" data-action="set-search-sort" data-sort-column="${column}" aria-label="${label}${active ? `，当前${descending ? '倒序' : '正序'}，点击切换` : '，点击按倒序排序'}"><span>${label}</span>${icon(active ? (descending ? icons.chevronDown : icons.chevronUp) : icons.sort, label)}</button>`;
 }
 
-function historyPanel(history, highlighted) {
-  return `<section class="desktop-search-history-panel" role="dialog" aria-label="最近搜索"><header><strong>最近搜索</strong><button data-action="clear-search-history" ${history.length ? '' : 'disabled'}>清空</button><button data-action="close-search-history" aria-label="关闭历史">${icon(icons.close, '关闭')}</button></header>${history.length ? history.map(query => `<button class="${query === highlighted ? 'selected' : ''}" data-action="fill-search-history" data-query="${escapeHtml(query)}">${icon(icons.history, '历史')}<span>${escapeHtml(query)}</span></button>`).join('') : '<p>暂无已提交的本地搜索。</p>'}</section>`;
+function historyPanel(history, highlighted, status) {
+  const entries = history.map(query => {
+    const label = escapeHtml(query);
+    return `<div class="desktop-search-history-entry${query === highlighted ? ' selected' : ''}">
+      <button type="button" class="desktop-search-history-query" data-action="fill-search-history" data-query="${label}">${icon(icons.history, '历史')}<span>${label}</span></button>
+      <button type="button" class="desktop-search-history-delete" data-action="delete-search-history-entry" data-query="${label}" aria-label="删除搜索记录 ${label}" title="删除这条记录" ${status === 'loading' ? 'disabled' : ''}>${icon(icons.trash, '')}</button>
+    </div>`;
+  }).join('');
+  const feedback = status === 'error' ? '<p role="status">历史暂时无法更新，请重新打开后再试。</p>'
+    : entries ? '' : status === 'loading' ? '<p role="status">正在读取最近搜索…</p>' : '<p>暂无最近搜索。</p>';
+  return `<section class="desktop-search-history-panel" role="dialog" aria-label="最近搜索"><header><strong>最近搜索</strong><button data-action="clear-search-history" ${history.length && status !== 'loading' ? '' : 'disabled'}>清空</button><button data-action="close-search-history" aria-label="关闭历史">${icon(icons.close, '关闭')}</button></header>${entries}${feedback}</section>`;
 }
 
-export function renderDesktopSearchPage({ query = '', category = 'all', sortMode = 'default', fileType = 'all', fileTypeOpen = false, page = { hits: [], textCount: 0, attachmentCount: 0, totalCount: 0, hasMore: false }, loading = false, loadingMore = false, error = '', evidenceLabel = '', history = [], historyOpen = false, historyHighlighted = null, thumbnails = {}, videoThumbnails = {}, attachmentPreviews = {} } = {}) {
+export function renderDesktopSearchPage({ query = '', category = 'all', sortMode = 'default', fileType = 'all', fileTypeOpen = false, page = { hits: [], textCount: 0, attachmentCount: 0, totalCount: 0, hasMore: false }, loading = false, loadingMore = false, error = '', evidenceLabel = '', history = [], historyOpen = false, historyHighlighted = null, historyStatus = '', thumbnails = {}, videoThumbnails = {}, attachmentPreviews = {} } = {}) {
   const hits = page?.hits || [];
   const textHits = hits.filter(hit => hit.contentKind === 'TEXT' || hit.contentKind === 'TITLE');
   const attachmentHits = hits.filter(hit => ['IMAGE', 'VIDEO', 'AUDIO', 'FILE'].includes(hit.contentKind));
@@ -202,7 +209,7 @@ export function renderDesktopSearchPage({ query = '', category = 'all', sortMode
     <div class="desktop-search-sortbar">${category === 'file' ? `<div class="desktop-search-file-type"><button class="${fileType !== 'all' ? 'selected' : ''}" data-action="toggle-search-file-types" aria-expanded="${fileTypeOpen}" aria-pressed="${fileType !== 'all'}"><span>${escapeHtml(SEARCH_FILE_TYPES.find(([id]) => id === fileType)?.[1] || '全部类型')}</span>${icon(icons.chevronDown, '展开')}</button>${fileTypeOpen ? `<div role="menu">${SEARCH_FILE_TYPES.map(([id, label]) => `<button data-action="set-search-file-type" data-file-type="${id}" class="${id === fileType ? 'selected' : ''}">${label}${id === fileType ? icon(icons.check, '当前类型') : ''}</button>`).join('')}</div>` : ''}</div>` : '<span></span>'}<div class="desktop-search-sort-controls">${sortButton('时间', 'time', sortMode)}${sortButton('大小', 'size', sortMode)}<button class="${sortMode === 'default' ? 'selected' : ''}" data-action="set-search-sort" data-sort-column="default">还原</button></div></div>
     <div class="desktop-search-results" data-search-scroll-owner tabindex="0">${evidenceLabel ? `<p class="desktop-search-evidence" role="status">${escapeHtml(evidenceLabel)}</p>` : ''}${results}</div>
     <div class="desktop-search-bottom-fade" aria-hidden="true"></div>
-    ${historyOpen ? `<button class="desktop-search-history-backdrop" data-action="close-search-history" aria-label="关闭历史"></button>${historyPanel(history, historyHighlighted)}` : ''}
-    <footer class="desktop-search-dock"><label>${icon(icons.search, '搜索')}<input id="full-search-input" type="search" value="${escapeHtml(query)}" placeholder="${escapeHtml(placeholder)}" aria-label="搜索${categoryLabel}"><button data-action="clear-full-search" aria-label="清空搜索" ${query ? '' : 'disabled'}>${icon(icons.close, '清空')}</button></label><button data-action="open-search-history" aria-expanded="${historyOpen}">${icon(icons.history, '历史')}<span>历史</span></button></footer>
+    ${historyOpen ? `<button class="desktop-search-history-backdrop" data-action="close-search-history" aria-label="关闭历史"></button>${historyPanel(history, historyHighlighted, historyStatus)}` : ''}
+    <footer class="desktop-search-dock"><label>${icon(icons.search, '搜索')}<input id="full-search-input" type="search" autocomplete="off" value="${escapeHtml(query)}" placeholder="${escapeHtml(placeholder)}" aria-label="搜索${categoryLabel}"><button data-action="clear-full-search" aria-label="清空搜索" ${query ? '' : 'disabled'}>${icon(icons.close, '清空')}</button></label><button data-action="open-search-history" aria-expanded="${historyOpen}">${icon(icons.history, '历史')}<span>历史</span></button></footer>
   </main>`;
 }

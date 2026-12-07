@@ -40,7 +40,7 @@ import { MODEL_SERVICE_PREVIEW_SETTINGS } from './android-settings-shell.mjs';
 import { bestSearchHistoryMatch } from './desktop-search-page.mjs';
 import { attachmentPreviewCapability } from './desktop-attachment-preview-owner.mjs';
 import { imagePreviewNavigation, imagePreviewTargetId, relatedImageIds } from './image-preview-navigation.mjs';
-import { resolveSearchResultAnchor } from './search-result-anchor.mjs';
+import { collectConversationSearchPositions, findSearchPhraseRange, markSearchPhrase, resolveSearchPageButton, resolveSearchResultAnchor, searchPhraseRange } from './search-result-anchor.mjs';
 import { createC08BrowserSearchPage } from './c08-search-preview-fixture.mjs';
 import { createC09ReminderPreviewDraft, createC09ReminderPreviewProjection } from './c09-reminder-preview-fixture.mjs';
 import { createC10ImportedPreviewTask, createC10TranscriptionPreviewProjection } from './c10-transcription-preview-fixture.mjs';
@@ -2787,9 +2787,6 @@ function currentSidebarRetention(data) {
     inlineTitleError: state.inlineConversationRename?.error,
     batchEditing: state.batchEditing,
     batchSelectedConversationKeys: state.batchSelectedConversationKeys,
-    chatSearch: state.chatSearch,
-    searchHistory: state.searchHistory,
-    searchHistoryOpen: state.searchHistoryOpen,
     favoriteConversationIds: state.favoriteConversationIds,
     syncedConversationKeys: state.accountSync?.syncedConversationKeys || [],
     showAutomaticUnread: state.productSettings.unreadIndicators !== false,
@@ -2972,7 +2969,70 @@ function withFullSearchDeadline(promise, requestId, timeoutMillis = 8_000) {
 let fullSearchRepairPending = false;
 const fullSearchResultCache = createSearchResultCache();
 let fullSearchCacheScope = '';
-async function runFullSearch({ recordHistory = false, restoreScroll = false, inPlace = false, append = false } = {}) {
+let searchHistoryQueue = Promise.resolve();
+let searchHistoryRequest = 0;
+
+function updateFullSearchHistory(operation, query = '') {
+  const owner = state;
+  const workspaceId = owner.current?.summary?.id;
+  if (!native || !workspaceId) return;
+  if (owner.searchHistoryWorkspaceId !== workspaceId) {
+    owner.searchHistoryWorkspaceId = workspaceId;
+    owner.searchHistory = [];
+  }
+  const focusAfterDelete = operation === 'delete' && document.activeElement?.matches('[data-action="delete-search-history-entry"]');
+  const deletedIndex = focusAfterDelete ? owner.searchHistory.indexOf(query) : -1;
+  owner.searchHistoryStatus = 'loading';
+  const request = ++searchHistoryRequest;
+  const currentWorkspace = () => state === owner && state.current?.summary?.id === workspaceId;
+  const currentRequest = () => request === searchHistoryRequest && currentWorkspace();
+  searchHistoryQueue = searchHistoryQueue.then(async () => {
+    if (!currentWorkspace()) return;
+    let history;
+    if (operation === 'clear') {
+      await invoke('clear_desktop_local_search_history', { workspaceId }, owner);
+      history = [];
+    } else if (operation === 'record') {
+      history = await invoke('record_desktop_local_search_history', { workspaceId, query }, owner);
+    } else if (operation === 'delete') {
+      history = await invoke('delete_desktop_local_search_history_entry', { workspaceId, query }, owner);
+    } else {
+      history = await invoke('read_desktop_local_search_history', { workspaceId }, owner);
+    }
+    if (!currentRequest()) return;
+    owner.searchHistory = history;
+    owner.searchHistoryHighlighted = bestSearchHistoryMatch(owner.chatSearch, history);
+    owner.searchHistoryStatus = '';
+    if (owner.searchPanel && owner.searchHistoryOpen) {
+      if (operation === 'clear') focusSearchAfterHistoryClear();
+      else {
+        render();
+        if (focusAfterDelete) queueMicrotask(() => {
+          if (!currentRequest() || !owner.searchHistoryOpen || document.activeElement !== document.body) return;
+          const entries = document.querySelectorAll('.desktop-search-history-panel [data-action="fill-search-history"]');
+          const next = entries[Math.max(0, Math.min(deletedIndex, entries.length - 1))]
+            || document.querySelector('.desktop-search-dock [data-action="open-search-history"]');
+          next?.focus();
+        });
+      }
+    }
+  }).catch(() => {
+    if (!currentRequest()) return;
+    owner.searchHistoryStatus = 'error';
+    if (operation === 'record' && owner.chatSearch.trim() === query) owner.searchHistoryDraftDirty = true;
+    if (owner.searchPanel && owner.searchHistoryOpen) render();
+  });
+}
+
+function recordVisibleSearch() {
+  const query = state.chatSearch.trim();
+  if (!query || !state.searchHistoryDraftDirty || query !== state.searchCompletedQuery
+      || (searchImeTarget && searchImeOwner === state)) return;
+  state.searchHistoryDraftDirty = false;
+  updateFullSearchHistory('record', query);
+}
+
+async function runFullSearch({ restoreScroll = false, inPlace = false, append = false } = {}) {
   const generation = ++fullSearchGeneration;
   const requestId = ++fullSearchRequestId;
   // This command may arrive after the query command. Cancel only older
@@ -2990,6 +3050,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
   if (cachedPage) {
     state.searchPage = append ? { ...cachedPage, hits: [...appendBaseHits, ...(cachedPage.hits || [])] } : cachedPage;
     state.searchResults = state.searchPage.hits;
+    state.searchCompletedQuery = searchArgs.query.trim();
   }
   state.searchError = '';
   state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, state.searchHistory);
@@ -3007,6 +3068,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
       fileType: state.searchFileType,
     });
     state.searchResults = state.searchPage.hits;
+    state.searchCompletedQuery = searchArgs.query.trim();
     state.searchError = '';
     state.searchEvidenceLabel = '只读视觉样本 · 不代表 Desktop SQLite 实值';
     render();
@@ -3036,6 +3098,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
     if (cachedPage || append) rememberFullSearchScroll();
     state.searchPage = append ? { ...page, hits: [...appendBaseHits, ...(page.hits || [])] } : page;
     state.searchResults = state.searchPage.hits || [];
+    state.searchCompletedQuery = searchArgs.query.trim();
     state.searchLoading = false;
     state.searchLoadingMore = false;
     state.searchError = '';
@@ -3058,14 +3121,6 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
       restoreFullSearchScroll();
       revealFullSearchAttachment();
     });
-    if (recordHistory && !append && state.current && state.chatSearch.trim()) {
-      void invoke('record_desktop_local_search_history', { workspaceId: state.current.summary.id, query: state.chatSearch }).then(history => {
-        if (generation !== fullSearchGeneration) return;
-        state.searchHistory = history;
-        state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, history);
-        render();
-      }).catch(() => {});
-    }
     if (page.indexCurrent === false && !fullSearchRepairPending) {
       fullSearchRepairPending = true;
       void invoke('repair_desktop_local_search_index_if_stale').then(repaired => {
@@ -3097,42 +3152,78 @@ function openFullSearch(category = 'all') {
   state.searchHistoryOpen = false;
   state.searchHistoryManuallyOpened = false;
   state.searchScrollSnapshot = null;
-  const nextGeneration = fullSearchGeneration + 1;
+  state.searchSelectedHit = null;
+  updateFullSearchHistory('read');
   void runFullSearch();
-  if (native && state.current) {
-    void invoke('read_desktop_local_search_history', { workspaceId: state.current.summary.id })
-      .then(history => {
-        if (!state.searchPanel || fullSearchGeneration !== nextGeneration) return;
-        state.searchHistory = history;
-        state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, history);
-        render();
-      })
-      .catch(() => {});
+}
+
+function closeFullSearch() {
+  recordVisibleSearch();
+  if (fullSearchCategoryFrame !== null) {
+    cancelAnimationFrame(fullSearchCategoryFrame);
+    fullSearchCategoryFrame = null;
   }
+  supersedeFullSearch();
+  const owner = state;
+  owner.searchLoading = false;
+  owner.searchPanel = false;
+  owner.searchHistoryOpen = false;
+  owner.searchReturnActive = false;
+  owner.searchLocatedArchivedConversationId = null;
+  render();
+  queueMicrotask(() => {
+    if (state !== owner || owner.searchPanel || document.activeElement !== document.body) return;
+    const trigger = document.querySelector('.chat-sidebar-footer [data-action="open-full-search"]');
+    if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+  });
 }
 
 function rememberFullSearchScroll(entryId = null) {
   const owner = document.querySelector('[data-search-scroll-owner]');
-  const target = entryId && owner ? owner.querySelector(`[data-search-entry-id="${CSS.escape(entryId)}"], [data-entry-id="${CSS.escape(entryId)}"]`) : null;
+  const selected = state.searchSelectedHit;
+  const exact = selected?.entryId === entryId ? resolveSearchPageButton(document, selected) : null;
+  const target = exact || (entryId && owner ? owner.querySelector(`[data-search-entry-id="${CSS.escape(entryId)}"], [data-entry-id="${CSS.escape(entryId)}"]`) : null);
   state.searchScrollSnapshot = { top: owner?.scrollTop || 0, entryId, entryOffset: target ? target.offsetTop - owner.scrollTop : null };
 }
 
-function restoreFullSearchScroll() {
+let renderedSearchPageButton = null;
+function paintSearchPageSelection() {
+  const hit = state.searchSelectedHit;
+  const next = state.searchPanel && hit && hit.query === String(state.chatSearch || '').trim()
+    ? resolveSearchPageButton(document, hit) : null;
+  if (renderedSearchPageButton !== next) {
+    renderedSearchPageButton?.removeAttribute('aria-current');
+    next?.setAttribute('aria-current', 'true');
+    renderedSearchPageButton = next;
+  }
+  return next;
+}
+
+function restoreFullSearchScroll({ focusSelected = false } = {}) {
+  const selected = paintSearchPageSelection();
   const owner = document.querySelector('[data-search-scroll-owner]');
   if (!owner || !state.searchScrollSnapshot) return;
-  const target = state.searchScrollSnapshot.entryId ? owner.querySelector(`[data-search-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"], [data-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"]`) : null;
+  const target = selected?.dataset.entryId === state.searchScrollSnapshot.entryId ? selected
+    : state.searchScrollSnapshot.entryId ? owner.querySelector(`[data-search-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"], [data-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"]`) : null;
   if (target && Number.isFinite(state.searchScrollSnapshot.entryOffset)) owner.scrollTop = target.offsetTop - state.searchScrollSnapshot.entryOffset;
   else owner.scrollTop = state.searchScrollSnapshot.top;
+  if (focusSelected && selected) {
+    selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    selected.focus({ preventScroll: true });
+  }
 }
 
 async function submitLocalSearch() {
   state.searchHistoryOpen = false;
   state.searchHistoryManuallyOpened = false;
-  await runFullSearch({ recordHistory: true });
+  const query = state.chatSearch.trim();
+  state.searchHistoryDraftDirty = false;
+  if (query) updateFullSearchHistory('record', query);
+  await runFullSearch();
 }
 
-function fullSearchHit(entryId) {
-  return state.searchPage?.hits?.find(hit => hit.entryId === entryId) || null;
+function fullSearchHit(entryId, workspaceId) {
+  return state.searchPage?.hits?.find(hit => hit.entryId === entryId && (!workspaceId || hit.workspaceId === workspaceId)) || null;
 }
 
 function fullSearchRevealHit(target = state.searchRevealTarget) {
@@ -3177,6 +3268,86 @@ async function loadSearchWorkspace(workspaceId, isCurrent = () => true) {
   return isCurrent();
 }
 
+let renderedConversationSearch = null;
+function paintConversationSearch({ jump = false, step = 0 } = {}) {
+  const hit = state.searchSelectedHit;
+  const active = !state.searchPanel && state.pane === 'chat' && state.searchReturnActive && hit
+    && state.selectedConversationId === hit.conversationId && state.current?.summary?.id === hit.workspaceId;
+  const scroll = active ? document.querySelector('.chat-main > .chat-transcript-stage > .chat-scroll[data-conversation-id]') : null;
+  const previous = renderedConversationSearch;
+  if (!scroll || scroll.dataset.conversationId !== hit.conversationId) {
+    clearConversationSearchHighlight(previous);
+    renderedConversationSearch = null;
+    return;
+  }
+  const navigator = document.querySelector('.chat-title-search [data-search-hit-navigation]');
+  let navigation = previous;
+  if (!previous || previous.hit !== hit || previous.scroll !== scroll || previous.inputs !== renderedTranscriptInputs
+      || previous.navigatorEnabled !== Boolean(navigator)) {
+    clearConversationSearchHighlight(previous);
+    const origin = resolveSearchResultAnchor(document, hit);
+    const { positions, originIndex } = navigator ? collectConversationSearchPositions(scroll, hit, origin)
+      : { positions: [{ messageId: hit.messageId, anchor: origin.target }], originIndex: 0 };
+    const selected = previous?.hit === hit ? previous.positions[previous.index] : null;
+    const retainedIndex = selected ? positions.findIndex(position =>
+      position.messageId === selected.messageId && position.occurrence === selected.occurrence) : -1;
+    navigation = { hit, scroll, inputs: renderedTranscriptInputs, navigatorEnabled: Boolean(navigator),
+      positions, index: retainedIndex < 0 ? originIndex : retainedIndex };
+    renderedConversationSearch = navigation;
+  }
+  const { positions } = navigation;
+  let index = navigation.index;
+  if (step) {
+    const next = index + step;
+    if (!navigator || !positions[next]) return;
+    index = next;
+  }
+  const position = positions[index];
+  if (position && (navigation !== previous || index !== navigation.index)) {
+    if (navigation === previous) clearConversationSearchHighlight(navigation);
+    const { anchor, match } = position;
+    const body = !navigator && !hit.attachmentId ? anchor?.querySelector('.chat-message-body') : null;
+    const range = match ? searchPhraseRange(match) : findSearchPhraseRange(body, hit.query);
+    navigation.highlight = range?.getClientRects().length ? markSearchPhrase(range) : null;
+    navigation.decoration = navigation.highlight ? null : anchor;
+    navigation.decoration?.setAttribute('data-search-anchor-current', 'true');
+    navigation.index = index;
+  }
+  if (navigator) paintSearchHitCounter(navigator, index, positions.length);
+  if (!jump || !position) return;
+  const { anchor } = position;
+  let top = 0;
+  if (anchor) {
+    const targetBounds = navigation.highlight?.range.getBoundingClientRect()
+      || (anchor.getClientRects().length ? anchor : anchor.closest('.chat-message'))?.getBoundingClientRect();
+    const ownerBounds = scroll.getBoundingClientRect();
+    if (!targetBounds?.height || !ownerBounds.height) return;
+    top = conversationFindScrollTop({
+      scrollTop: scroll.scrollTop, ownerTop: ownerBounds.top, ownerHeight: ownerBounds.height,
+      targetTop: targetBounds.top, targetHeight: targetBounds.height,
+    });
+  }
+  scroll.scrollTop = top;
+  state.chatScrollPositions.set(hit.conversationId, scroll.scrollTop);
+}
+
+function clearConversationSearchHighlight(navigation) {
+  navigation?.decoration?.removeAttribute('data-search-anchor-current');
+  navigation?.highlight?.clear();
+}
+
+function paintSearchHitCounter(navigator, index, total) {
+  navigator.hidden = total === 0;
+  const counter = navigator.querySelector('[data-search-hit-count]');
+  const label = `${index + 1} / ${total}`;
+  if (counter.textContent !== label) counter.textContent = label;
+  const previous = navigator.querySelector('[data-action="previous-search-keyword"]');
+  const next = navigator.querySelector('[data-action="next-search-keyword"]');
+  previous.hidden = next.hidden = total < 2;
+  previous.setAttribute('aria-disabled', String(index === 0));
+  next.setAttribute('aria-disabled', String(index >= total - 1));
+}
+
 async function locateSearchHit(hit) {
   if (!hit) return;
   const owner = state;
@@ -3202,6 +3373,12 @@ async function locateSearchHit(hit) {
     return conversation;
   };
   let staleHit = false;
+  owner.searchSelectedHit = {
+    entryId: hit.entryId, workspaceId: hit.workspaceId, conversationId: hit.conversationId,
+    messageId: hit.messageId, attachmentId: hit.attachmentId,
+    query: owner.searchCompletedQuery ?? String(owner.chatSearch || '').trim(),
+  };
+  paintSearchPageSelection();
   rememberFullSearchScroll(hit.entryId);
   try {
     await loadSearchWorkspace(hit.workspaceId, isCurrent);
@@ -3255,8 +3432,7 @@ async function locateSearchHit(hit) {
     state.selectedConversationId = hit.conversationId;
     await markConversationOpened(hit.conversationId, isCurrent);
     if (!isCurrent()) return;
-    state.searchAnchorMessageId = hit.messageId || null;
-    state.searchAnchorAttachmentId = hit.attachmentId || null;
+    if (state.pendingChatScrollToLatestId === hit.conversationId) state.pendingChatScrollToLatestId = null;
     // A generated-image group keeps every image surface mounted but only one visible. Select the
     // indexed asset before rendering so an image search returns to that exact image, not merely
     // the surrounding assistant message.
@@ -3268,9 +3444,7 @@ async function locateSearchHit(hit) {
     render();
     queueMicrotask(() => {
       if (!isCurrent() || state.pane !== 'chat' || state.selectedConversationId !== hit.conversationId) return;
-      const { target } = resolveSearchResultAnchor(document, hit);
-      target?.scrollIntoView({ block: 'center', inline: 'nearest' });
-      if (target) { target.classList.add('search-anchor-flash'); window.setTimeout(() => target.classList.remove('search-anchor-flash'), 1600); }
+      paintConversationSearch({ jump: true });
     });
   } catch (error) {
     if (!isCurrent()) return;
@@ -4451,8 +4625,7 @@ app.addEventListener('click', event => {
   state.searchPanel = false;
   state.searchReturnActive = false;
   state.searchLocatedArchivedConversationId = null;
-  state.searchAnchorMessageId = null;
-  state.searchAnchorAttachmentId = null;
+  state.searchSelectedHit = null;
 }, true);
 // Local CHAT rows own their route here so a delayed model projection cannot
 // overwrite the next conversation. Cloud rows keep their dedicated opener.
@@ -4634,7 +4807,7 @@ app.addEventListener('compositionstart', event => {
     composerImePaintPending = false;
     return;
   }
-  if (event.target.id === 'chat-search' || event.target.id === 'full-search-input') {
+  if (event.target.id === 'full-search-input') {
     searchImeTarget = event.target;
     searchImeOwner = state;
     supersedeFullSearch();
@@ -4662,12 +4835,13 @@ app.addEventListener('compositionend', event => {
     });
     return;
   }
-  if (event.target.id === 'chat-search' || event.target.id === 'full-search-input') {
+  if (event.target.id === 'full-search-input') {
     const stillOwned = searchImeTarget === event.target && searchImeOwner === state;
     if (searchImeTarget === event.target) { searchImeTarget = null; searchImeOwner = null; }
     if (!stillOwned) return;
     searchImeEndedAtMs = Date.now();
     state.chatSearch = event.target.value;
+    state.searchHistoryDraftDirty = Boolean(state.chatSearch.trim());
     if (state.searchPanel) scheduleFullSearch();
     return;
   }
@@ -5814,6 +5988,8 @@ function renderUnified() {
     if (!retainedSidebar || !shellPatched) restoreSidebarScroll();
     restoreSettingsScroll();
     if (state.searchPanel) restoreFullSearchScroll();
+    else paintSearchPageSelection();
+    paintConversationSearch();
     if (state.dialog) {
       const replacement = focusedDialogId && state.dialog === focusedDialogOwner
         ? document.getElementById(focusedDialogId) : null;
@@ -7013,7 +7189,7 @@ async function sharePreviewAttachment(preview) {
 
 function preserveSearchInputFocus() {
   const input = document.activeElement;
-  if (!['chat-search', 'full-search-input'].includes(input?.id)) return;
+  if (input?.id !== 'full-search-input') return;
   const owner = state;
   const searchPanel = owner.searchPanel;
   const dialog = owner.dialog;
@@ -7030,7 +7206,7 @@ function preserveSearchInputFocus() {
 
 function focusSearchAfterHistoryDismissal() {
   queueMicrotask(() => {
-    document.querySelector('#full-search-input, #chat-search')?.focus();
+    document.querySelector('#full-search-input')?.focus();
     window.setTimeout(() => { state.suppressSearchHistoryFocus = false; }, 150);
   });
 }
@@ -7040,7 +7216,7 @@ function focusSearchAfterHistoryClear() {
   state.suppressSearchHistoryFocus = false;
   render();
   window.requestAnimationFrame(() => {
-    const search = document.querySelector('#full-search-input, #chat-search');
+    const search = document.querySelector('#full-search-input');
     search?.focus({ preventScroll: true });
     window.setTimeout(() => {
       if (document.activeElement !== search) search?.focus({ preventScroll: true });
@@ -10043,6 +10219,7 @@ app.addEventListener('click', event => {
 app.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   const action = target?.dataset.action;
+  if (action === 'open-full-search') { event.preventDefault(); openFullSearch(); return; }
   if (action === 'submit-search') { event.preventDefault(); void submitLocalSearch(); return; }
   if (action === 'set-search-category') { event.preventDefault(); selectFullSearchCategory(target.dataset.category); return; }
   if (action === 'set-search-sort') { event.preventDefault(); const column = target.dataset.sortColumn || 'default'; state.searchSortMode = column === 'default' ? 'default' : state.searchSortMode === `${column}Descending` ? `${column}Ascending` : `${column}Descending`; state.searchScrollSnapshot = null; void runFullSearch(); return; }
@@ -10050,16 +10227,43 @@ app.addEventListener('click', async event => {
   if (action === 'set-search-file-type') { event.preventDefault(); state.searchFileType = target.dataset.fileType || 'all'; state.searchFileTypeOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
   if (action === 'retry-full-search') { event.preventDefault(); void runFullSearch({ restoreScroll: true }); return; }
   if (action === 'load-more-search-results') { event.preventDefault(); void runFullSearch({ restoreScroll: true, append: true }); return; }
-  if (action === 'clear-full-search') { event.preventDefault(); state.chatSearch = ''; state.searchHistoryHighlighted = null; state.searchHistoryOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
-  if (action === 'open-search-history') { event.preventDefault(); state.searchHistoryOpen = !state.searchHistoryOpen; state.searchHistoryManuallyOpened = state.searchHistoryOpen; state.suppressSearchHistoryFocus = !state.searchHistoryOpen; render(); return; }
+  if (action === 'clear-full-search') { event.preventDefault(); recordVisibleSearch(); state.chatSearch = ''; state.searchHistoryDraftDirty = false; state.searchHistoryHighlighted = null; state.searchHistoryOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
+  if (action === 'open-search-history') {
+    event.preventDefault();
+    state.searchHistoryOpen = !state.searchHistoryOpen;
+    state.searchHistoryManuallyOpened = state.searchHistoryOpen;
+    state.suppressSearchHistoryFocus = !state.searchHistoryOpen;
+    if (state.searchHistoryOpen) {
+      const query = state.searchHistoryDraftDirty && !(searchImeTarget && searchImeOwner === state) ? state.chatSearch.trim() : '';
+      if (query) state.searchHistoryDraftDirty = false;
+      updateFullSearchHistory(query ? 'record' : 'read', query);
+    }
+    render();
+    return;
+  }
   if (action === 'fill-search-history') { event.preventDefault(); state.chatSearch = target.dataset.query || ''; state.searchHistoryOpen = false; state.searchHistoryManuallyOpened = false; state.suppressSearchHistoryFocus = true; void submitLocalSearch(); return; }
+  if (action === 'delete-search-history-entry') {
+    event.preventDefault();
+    const query = target.dataset.query;
+    if (state.searchHistoryStatus === 'loading' || !state.searchHistory.includes(query)) return;
+    if (state.chatSearch.trim().replace(/\s+/g, ' ').toLowerCase() === query) state.searchHistoryDraftDirty = false;
+    updateFullSearchHistory('delete', query);
+    return;
+  }
   if (action === 'close-search-history') { event.preventDefault(); state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); return; }
-  if (action === 'clear-search-history') { event.preventDefault(); if (native && state.current) invoke('clear_desktop_local_search_history', { workspaceId: state.current.summary.id }).then(() => { state.searchHistory = []; state.searchHistoryHighlighted = null; focusSearchAfterHistoryClear(); }).catch(() => { state.searchError = '本地搜索历史清除未完成。'; render(); }); return; }
-  if (action === 'close-search') { event.preventDefault(); if (fullSearchCategoryFrame !== null) { cancelAnimationFrame(fullSearchCategoryFrame); fullSearchCategoryFrame = null; } supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); return; }
-  if (action === 'return-to-search') { event.preventDefault(); state.searchPanel = true; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); queueMicrotask(restoreFullSearchScroll); return; }
+  if (action === 'clear-search-history') { event.preventDefault(); state.searchHistoryDraftDirty = false; updateFullSearchHistory('clear'); render(); return; }
+  if (action === 'close-search') { event.preventDefault(); closeFullSearch(); return; }
+  if (action === 'return-to-search') { event.preventDefault(); state.searchPanel = true; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); queueMicrotask(() => restoreFullSearchScroll({ focusSelected: true })); return; }
+  if (action === 'jump-to-search-keyword') { event.preventDefault(); paintConversationSearch({ jump: true }); return; }
+  if (action === 'previous-search-keyword' || action === 'next-search-keyword') {
+    event.preventDefault();
+    paintConversationSearch({ jump: true, step: action === 'previous-search-keyword' ? -1 : 1 });
+    return;
+  }
   if (action === 'open-search-result') {
     event.preventDefault();
-    await locateSearchHit(fullSearchHit(target.dataset.entryId)); return;
+    recordVisibleSearch();
+    await locateSearchHit(fullSearchHit(target.dataset.entryId, target.dataset.workspaceId)); return;
   }
   if (action === 'open-search-attachment') { event.preventDefault(); if (searchAttachmentLongPressTriggered === target.dataset.entryId) { searchAttachmentLongPressTriggered = null; return; } await openSearchAttachment(fullSearchHit(target.dataset.entryId)); return; }
   if (action === 'open-search-attachment-menu') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId); if (hit) { rememberFullSearchScroll(hit.entryId); state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(target.closest('.desktop-search-attachment-card') || target) }; render(); } return; }
@@ -10108,11 +10312,9 @@ app.addEventListener('input', event => {
   if (event.target.id === 'chat-composer') {
     if (state.temporaryConversation) scheduleTemporaryDraft(state.composerDraft); else writeChatDraft(state.composerDraft);
   }
-  if (event.target.id === 'chat-search') {
-    state.chatSearch = event.target.value;
-  }
   if (event.target.id === 'full-search-input') {
     state.chatSearch = event.target.value;
+    state.searchHistoryDraftDirty = Boolean(state.chatSearch.trim());
     state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, state.searchHistory);
     if (!state.searchHistoryManuallyOpened) state.searchHistoryOpen = Boolean(state.searchHistoryHighlighted);
     if (searchImeTarget === event.target || event.isComposing) {
@@ -10175,7 +10377,6 @@ app.addEventListener('change', event => {
 });
 
 app.addEventListener('focusin', event => {
-  if (event.target.id === 'chat-search') { void openFullSearch('all'); return; }
   if (event.target.id !== 'full-search-input') return;
   if (state.suppressSearchHistoryFocus) return;
   if (state.searchHistoryOpen) return;
@@ -10183,23 +10384,23 @@ app.addEventListener('focusin', event => {
 });
 
 app.addEventListener('pointerdown', event => {
-  if (event.target.id === 'chat-search' || event.target.id === 'full-search-input') state.suppressSearchHistoryFocus = false;
+  if (event.target.id === 'full-search-input') state.suppressSearchHistoryFocus = false;
 });
 
 app.addEventListener('keydown', event => {
-  if ((event.target.id === 'chat-search' || event.target.id === 'full-search-input') && event.key === 'Escape'
+  if (event.target.id === 'full-search-input' && event.key === 'Escape'
       && (searchImeTarget === event.target || event.isComposing || event.keyCode === 229)) return;
-  if ((event.target.id === 'chat-search' || event.target.id === 'full-search-input') && event.key === 'Enter') {
+  if (event.target.id === 'full-search-input' && event.key === 'Enter') {
     if (searchImeTarget === event.target || event.isComposing || event.keyCode === 229 || Date.now() - searchImeEndedAtMs < 100) return;
     event.preventDefault();
     void submitLocalSearch();
   }
   if (event.key === 'Escape' && state.searchHistoryOpen) { state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); }
-  else if (event.key === 'Escape' && state.searchPanel) { supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; render(); }
+  else if (event.key === 'Escape' && state.searchPanel) { closeFullSearch(); }
 });
 
 app.addEventListener('click', event => {
-  if (!state.searchHistoryOpen || event.target.closest('.chat-search-wrap, .desktop-search-dock, .desktop-search-history-panel')) return;
+  if (!state.searchHistoryOpen || event.target.closest('.desktop-search-dock, .desktop-search-history-panel')) return;
   state.searchHistoryOpen = false;
   state.suppressSearchHistoryFocus = true;
   render();
