@@ -5,15 +5,15 @@
 
 ## Windows
 
-[下载 Windows x64 1.0.44 更新 2](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.2/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。此版改进大历史会话响应、聊天排版及 ChatGPT ZIP 导入。
+[下载 Windows x64 1.0.44 更新 3](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.3/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。此版改进长消息搜索、同一对话逐处定位和侧栏操作。
 
-[Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44-windows.2) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.2)
+[Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44-windows.3) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.3)
 
-以下两张图来自当前源码的隔离 Windows 实窗，使用合成会话，视口为 1440 × 900。
+以下两张图来自与发布版前端输入一致的 Windows 隔离实窗，使用合成会话，视口为 1230 × 770。
 
-| 浅色聊天正文 | 深色图表与数据表 |
+| 浅色聊天与侧栏 | 历史对话搜索 |
 | --- | --- |
-| ![Windows 浅色聊天正文](docs/release-previews/v1.0.44-windows.2/windows-reading-light.jpg) | ![Windows 深色图表与数据表](docs/release-previews/v1.0.44-windows.2/windows-reading-dark.jpg) |
+| ![Windows 浅色聊天与侧栏](docs/release-previews/v1.0.44-windows.3/windows-chat-light.jpg) | ![Windows 历史对话搜索](docs/release-previews/v1.0.44-windows.3/windows-search.jpg) |
 
 ## 下载
 
