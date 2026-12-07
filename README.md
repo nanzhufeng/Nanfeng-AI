@@ -5,15 +5,15 @@
 
 ## Windows
 
-[下载 Windows 1.0.32 安装包](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.32-windows.1)（x64，未签名 NotSigned）。本次未执行实际覆盖安装，真实模型服务需在软件内配置。
+[下载 Windows x64 1.0.44 更新 3](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.3/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。此版改进长消息搜索、同一对话逐处定位和侧栏操作。
 
-[对应 Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.32)保存在同仓库发布分支；Mac/Android 主线保持现有实现。
+[Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44-windows.3) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.3)
 
-以下为 Windows 1.0.32 当前构建在隔离合成数据中的真实运行截图（1440 × 932）。截图使用独立验收身份，与发布程序共享 409 项构建输入；红色标题栏为隔离标识，未配置真实 API Key。
+以下两张图来自与发布版前端输入一致的 Windows 隔离实窗，使用合成会话，视口为 1230 × 770。
 
-| 聊天主页 | 模型选择 |
+| 浅色聊天与侧栏 | 历史对话搜索 |
 | --- | --- |
-| ![Windows 聊天主页](docs/release-previews/v1.0.32-windows.1/windows-home.jpg) | ![Windows 模型选择](docs/release-previews/v1.0.32-windows.1/windows-models.jpg) |
+| ![Windows 浅色聊天与侧栏](docs/release-previews/v1.0.44-windows.3/windows-chat-light.jpg) | ![Windows 历史对话搜索](docs/release-previews/v1.0.44-windows.3/windows-search.jpg) |
 
 ## 下载
 
