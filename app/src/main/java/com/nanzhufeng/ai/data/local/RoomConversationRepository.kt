@@ -326,6 +326,18 @@ class RoomConversationRepository(
     override fun isP6KZipImported(conversationId: ConversationId): Boolean =
         database.p6kZipImportTaskDao().hasProvenanceForConversation(conversationId.value)
 
+    internal fun findChatGptZipCitationOwner(
+        conversationId: ConversationId,
+        messageId: MessageNodeId,
+        references: List<String>,
+    ): ChatGptZipCitationOwner? = database.inConversationTransaction {
+        val owner = database.p6kZipImportTaskDao().citationOwners(conversationId.value, messageId.value).singleOrNull()
+            ?: return@inConversationTransaction null
+        val text = database.conversationDao().blocksFor(messageId.value)
+            .filter { it.kind == "TEXT" }.mapNotNull { it.textContent }
+        val savedReferences = com.nanzhufeng.ai.domain.ChatGptZipCitations.references(text)
+        owner.takeIf { savedReferences.containsAll(references) }
+    }
     override fun importSource(conversationId: ConversationId): com.nanzhufeng.ai.domain.ConversationImportSource? = when {
         isChatGptExportImported(conversationId) -> com.nanzhufeng.ai.domain.ConversationImportSource.CHATGPT_JSON
         isClaudeExportImported(conversationId) -> com.nanzhufeng.ai.domain.ConversationImportSource.CLAUDE_JSON

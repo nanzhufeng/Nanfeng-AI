@@ -62,6 +62,25 @@ class P6KThirdPartyZipInventoryContractsTest {
             } finally { claude.delete() }
         } finally { noRoot.delete(); malformed.delete() }
     }
+    @Test fun `split branches and attachment ownership follow explicit parent identity across entries`() {
+        val head = """[{"id":"head","title":"Split","create_time":1700000000,"update_time":1700000000,"current_node":"root","mapping":{"root":{"parent":null,"children":["reply-a","reply-b"],"message":{"author":{"role":"user"},"content":{"parts":["question"]},"create_time":1700000000}}}}]"""
+        val branch = """[{"id":"tail","title":"Split","create_time":1700000000,"update_time":1700000002,"current_node":"reply-b","mapping":{"reply-a":{"parent":"root","children":[],"message":{"author":{"role":"assistant"},"content":{"parts":["first branch"]},"create_time":1700000001}},"reply-b":{"parent":"root","children":[],"message":{"author":{"role":"assistant"},"content":{"parts":["second branch"]},"metadata":{"attachments":[{"id":"file-exact"}]},"create_time":1700000002}}}}]"""
+        val unresolved = """[{"id":"unrelated","title":"Unresolved","create_time":1700000001,"update_time":1700000002,"current_node":"stray","mapping":{"stray":{"parent":"missing","children":[],"message":{"author":{"role":"assistant"},"content":{"parts":["cannot attach"]}}}}}]"""
+        val file = fixture("conversations-001.json" to head, "conversations-002.json" to branch, "conversations-003.json" to unresolved, "file-exact.dat" to "known bytes", "unowned.dat" to "unowned bytes")
+        try {
+            val inventory = ThirdPartyZipInventoryPolicy.inspect(file) as ThirdPartyZipInventoryResult.InventoriedUnsupported
+            val result = P6KChatGptZipCandidateMapper().map(ThirdPartyZipProvider.CHATGPT, file, inventory.entries) as P6KChatGptZipMappingResult.Mapped
+            val candidate = result.items.mapNotNull { it.candidate }.single()
+            assertEquals(listOf("root", "reply-a", "reply-b"), candidate.messages.map { it.sourceId })
+            assertEquals(listOf(null, "root", "root"), candidate.messages.map { it.parentSourceId })
+            assertEquals(listOf("INVALID_TREE"), result.items.mapNotNull { it.failure })
+            val assets = P6KChatGptZipAssetMapper().map(file, result.assets) as P6KZipAssetMappingResult.Mapped
+            assertEquals(listOf("file-exact.dat"), assets.value.assets.keys.toList())
+            val owner = assets.value.assets.getValue("file-exact.dat").candidate
+            assertEquals(candidate.sourceConversationId, owner.sourceConversationId)
+            assertEquals("reply-b", owner.sourceMessageId)
+        } finally { file.delete() }
+    }
     private fun fixture(vararg entries: Pair<String, String>): File {
         val file = File.createTempFile("p6k-", ".zip")
         ZipOutputStream(file.outputStream()).use { zip -> entries.forEach { (name, text) -> zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() } }

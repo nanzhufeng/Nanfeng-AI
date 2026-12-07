@@ -1,4 +1,6 @@
 mod desktop_data_area;
+mod desktop_imported_sources;
+mod desktop_p6k_official_assets;
 mod desktop_manual_area_reference;
 mod desktop_legacy_area_split;
 use desktop_data_area::{AreaAppHandle, AreaState};
@@ -202,6 +204,8 @@ const CLAUDE_EXPORT_MAX_TEXT_CODEPOINTS: usize = 120_000;
 // P6-K deliberately has the same bounded archive envelope as the Android adapter.  The
 // individual JSON entry cap is what keeps parser memory bounded; package hashing is streamed.
 const P6K_ZIP_MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const P6K_CHATGPT_ZIP_MAX_BYTES: u64 = 6 * 1024 * 1024 * 1024;
+const P6K_CHATGPT_ZIP_MAX_JSON_DEPTH: usize = 32;
 const P6K_ZIP_MAX_ENTRIES: usize = 5_000;
 const P6K_ZIP_MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 const P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -1792,8 +1796,25 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
+fn p6k_zip_byte_limits(provider: &str) -> (u64, u64) {
+    if provider == "CHATGPT" {
+        (P6K_CHATGPT_ZIP_MAX_BYTES, P6K_CHATGPT_ZIP_MAX_BYTES)
+    } else {
+        (P6K_ZIP_MAX_ARCHIVE_BYTES, P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES)
+    }
+}
+
+#[cfg(test)]
 fn p6k_inventory(file: &Path) -> Result<Vec<(String, u64, u64, String)>, &'static str> {
+    p6k_inventory_for_provider(file, "CHATGPT")
+}
+
+fn p6k_inventory_for_provider(file: &Path, provider: &str) -> Result<Vec<(String, u64, u64, String)>, &'static str> {
     let input = fs::File::open(file).map_err(|_| "ZIP 私有副本不可读")?;
+    let (archive_limit, unpacked_limit) = p6k_zip_byte_limits(provider);
+    if input.metadata().map_err(|_| "ZIP 私有副本不可读")?.len() > archive_limit {
+        return Err("ZIP 原包大小超限");
+    }
     let mut zip = ZipArchive::new(input).map_err(|_| "ZIP 格式无效")?;
     if zip.len() > P6K_ZIP_MAX_ENTRIES {
         return Err("ZIP 条目数量超限");
@@ -1832,7 +1853,7 @@ fn p6k_inventory(file: &Path) -> Result<Vec<(String, u64, u64, String)>, &'stati
             return Err("ZIP 压缩方式或压缩比不安全");
         }
         total = total.checked_add(size).ok_or("ZIP 解压总量超限")?;
-        if total > P6K_ZIP_MAX_TOTAL_UNCOMPRESSED_BYTES {
+        if total > unpacked_limit {
             return Err("ZIP 解压总量超限");
         }
         entries.push((name.clone(), size, compressed, p6k_mime(&name).into()));
@@ -2041,6 +2062,7 @@ fn p6k_zip_candidates(file: &Path, provider: &str) -> Result<P6kZipParseResult, 
         } else if !name.to_ascii_lowercase().ends_with(".json") {
             let mut digest = Sha256::new();
             let mut buffer = [0u8; 64 * 1024];
+            let mut prefix = Vec::with_capacity(16);
             loop {
                 let read = entry
                     .read(&mut buffer)
@@ -2048,12 +2070,19 @@ fn p6k_zip_candidates(file: &Path, provider: &str) -> Result<P6kZipParseResult, 
                 if read == 0 {
                     break;
                 }
+                let prefix_len = read.min(16 - prefix.len());
+                prefix.extend_from_slice(&buffer[..prefix_len]);
                 digest.update(&buffer[..read]);
             }
+            let mime = if provider == "CHATGPT" && name.to_ascii_lowercase().ends_with(".dat") {
+                desktop_p6k_official_assets::p6k_dat_mime(&prefix)
+            } else {
+                p6k_mime(entry.name())
+            };
             assets.push((
                 name,
                 entry.size(),
-                p6k_mime(entry.name()).into(),
+                mime.into(),
                 format!("{:x}", digest.finalize()),
             ));
         }
@@ -4346,20 +4375,33 @@ fn parse_chatgpt_export_conversation_with_scope(
         if !matches!(role, "user" | "assistant" | "tool") {
             return Err(json_error("ChatGPT role 不受支持"));
         }
-        let parts = object(
+        let content = object(
             message
                 .get("content")
                 .ok_or_else(|| json_error("ChatGPT content 缺失"))?,
             "ChatGPT content",
-        )?
-        .get("parts")
-        .and_then(Value::as_array)
-        .ok_or_else(|| json_error("ChatGPT content.parts 无效"))?;
+        )?;
+        let content_type = content.get("content_type").and_then(Value::as_str);
+        let hidden = message.get("metadata").and_then(|value| value.get("is_visually_hidden_from_conversation"))
+            .and_then(Value::as_bool).unwrap_or(false);
+        if allow_external_parent && (hidden || matches!(content_type, Some("thoughts" | "reasoning_recap"))) {
+            continue;
+        }
+        let parts = content.get("parts").and_then(Value::as_array)
+            .ok_or_else(|| json_error("ChatGPT content.parts 无效"))?;
         let text = parts
             .iter()
             .map(|part| {
-                part.as_str()
-                    .ok_or_else(|| json_error("ChatGPT content 类型不受支持"))
+                if let Some(text) = part.as_str() {
+                    return Ok(text);
+                }
+                if allow_external_parent && matches!(role, "user" | "assistant") && content_type == Some("multimodal_text")
+                    && part.get("content_type").and_then(Value::as_str) == Some("audio_transcription")
+                {
+                    return part.get("text").and_then(Value::as_str)
+                        .ok_or_else(|| json_error("ChatGPT 音频转写正文无效"));
+                }
+                Err(json_error("ChatGPT content 类型不受支持"))
             })
             .collect::<Result<Vec<_>, _>>()?
             .join("\n")
@@ -4431,9 +4473,14 @@ fn parse_chatgpt_export_conversation(value: &Value) -> Result<ChatGptExportCandi
 /// Rejects duplicate object keys and deeply nested payloads before serde_json materialises an
 /// object (serde_json otherwise keeps only the last duplicate key).
 fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
+    validate_chatgpt_json_depth(bytes, 24)
+}
+
+fn validate_chatgpt_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), String> {
     struct Scanner<'a> {
         bytes: &'a [u8],
         at: usize,
+        max_depth: usize,
     }
     impl<'a> Scanner<'a> {
         fn whitespace(&mut self) {
@@ -4484,7 +4531,7 @@ fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
                 .map_err(|_| json_error("ChatGPT JSON 标量无效"))
         }
         fn value(&mut self, depth: usize) -> Result<(), String> {
-            if depth > 24 {
+            if depth > self.max_depth {
                 return Err(json_error("ChatGPT JSON 嵌套超过上限"));
             }
             self.whitespace();
@@ -4551,7 +4598,7 @@ fn validate_chatgpt_strict_json(bytes: &[u8]) -> Result<(), String> {
             }
         }
     }
-    let mut scanner = Scanner { bytes, at: 0 };
+    let mut scanner = Scanner { bytes, at: 0, max_depth };
     scanner.value(0)?;
     scanner.whitespace();
     if scanner.at != bytes.len() {
@@ -4597,7 +4644,7 @@ fn parse_p6k_chatgpt_export_with_limit(
         return Err(json_error("ChatGPT export 大小无效"));
     }
     std::str::from_utf8(bytes).map_err(|_| json_error("ChatGPT export 不是 UTF-8"))?;
-    validate_chatgpt_strict_json(bytes)?;
+    validate_chatgpt_json_depth(bytes, P6K_CHATGPT_ZIP_MAX_JSON_DEPTH)?;
     let root: Value =
         serde_json::from_slice(bytes).map_err(|_| json_error("ChatGPT export JSON 无效"))?;
     let conversations = root
@@ -4628,15 +4675,28 @@ fn p6k_union(parent: &mut [usize], left: usize, right: usize) {
     }
 }
 
-/// P6-K may receive a provider ZIP split into multiple numbered conversation entries.  A source
-/// message ID is globally unique in that one ZIP scope; cross-candidate parents are accepted only
-/// when they resolve exactly once, form one acyclic graph and keep nondecreasing message time.
+fn p6k_chatgpt_graph_id(source_conversations: &[String]) -> String {
+    let facts = canonical_json(&json!({"sources":source_conversations})).unwrap_or_default();
+    format!("p6k-chatgpt-graph-{}", &sha256(facts.as_bytes())[..24])
+}
+
+/// Follow local edges first. A shared ancestor in independent forks is allowed only when the
+/// authored facts agree. Cross-candidate edges must resolve to a single source message.
 fn p6k_normalize_chatgpt_candidates(
     mut candidates: Vec<Result<ChatGptExportCandidate, String>>,
 ) -> Vec<Result<ChatGptExportCandidate, String>> {
     let mut eligible = candidates.iter().map(Result::is_ok).collect::<Vec<_>>();
     loop {
-        let mut owners = BTreeMap::<String, (usize, i64)>::new();
+        let local_messages = candidates.iter().map(|candidate| {
+            candidate.as_ref().ok().into_iter().flat_map(|value| &value.messages)
+                .map(|message| (message.source_id.as_str(), message)).collect::<BTreeMap<_, _>>()
+        }).collect::<Vec<_>>();
+        let closed_forks = local_messages.iter().map(|messages| {
+            messages.values().filter(|message| message.parent_source_id.is_none()).count() == 1
+                && messages.values().all(|message| message.parent_source_id.as_deref()
+                    .is_none_or(|parent| messages.contains_key(parent)))
+        }).collect::<Vec<_>>();
+        let mut owners = BTreeMap::<&str, Vec<(usize, &ChatGptExportMessage)>>::new();
         let mut invalid = BTreeSet::<usize>::new();
         for (candidate_index, candidate) in candidates
             .iter()
@@ -4647,13 +4707,22 @@ fn p6k_normalize_chatgpt_candidates(
                 continue;
             };
             for message in &candidate.messages {
-                if let Some((other, _)) = owners.insert(
-                    message.source_id.clone(),
-                    (candidate_index, message.created_at_ms),
-                ) {
-                    invalid.insert(candidate_index);
-                    invalid.insert(other);
-                }
+                owners.entry(&message.source_id).or_default().push((candidate_index, message));
+            }
+        }
+        for occurrences in owners.values().filter(|occurrences| occurrences.len() > 1) {
+            let first = occurrences[0].1;
+            let mut sources = BTreeSet::new();
+            let independently_rooted = occurrences.iter().all(|(index, message)| {
+                let candidate = candidates[*index].as_ref().expect("eligible candidate");
+                closed_forks[*index] && sources.insert(candidate.source_conversation_id.as_str())
+                    && message.parent_source_id == first.parent_source_id
+                    && message.role == first.role && message.text == first.text
+                    && message.imported_model == first.imported_model
+                    && message.created_at_ms == first.created_at_ms
+            });
+            if !independently_rooted {
+                invalid.extend(occurrences.iter().map(|(index, _)| *index));
             }
         }
         for (candidate_index, candidate) in candidates
@@ -4666,11 +4735,13 @@ fn p6k_normalize_chatgpt_candidates(
             };
             for message in &candidate.messages {
                 if let Some(parent_id) = &message.parent_source_id {
-                    match owners.get(parent_id) {
-                        Some((_, parent_time)) if *parent_time <= message.created_at_ms => {}
-                        _ => {
-                            invalid.insert(candidate_index);
-                        }
+                    let parent = local_messages[candidate_index].get(parent_id.as_str()).copied()
+                        .or_else(|| match owners.get(parent_id.as_str()).map(Vec::as_slice) {
+                            Some([(_, parent)]) => Some(*parent),
+                            _ => None,
+                        });
+                    if parent.is_none_or(|parent| parent.created_at_ms > message.created_at_ms) {
+                        invalid.insert(candidate_index);
                     }
                 }
             }
@@ -4690,7 +4761,7 @@ fn p6k_normalize_chatgpt_candidates(
             break;
         }
     }
-    let mut owners = BTreeMap::<String, usize>::new();
+    let mut owners = BTreeMap::<String, Option<usize>>::new();
     for (candidate_index, candidate) in candidates
         .iter()
         .enumerate()
@@ -4698,7 +4769,7 @@ fn p6k_normalize_chatgpt_candidates(
     {
         if let Ok(candidate) = candidate {
             for message in &candidate.messages {
-                owners.insert(message.source_id.clone(), candidate_index);
+                owners.entry(message.source_id.clone()).and_modify(|owner| *owner = None).or_insert(Some(candidate_index));
             }
         }
     }
@@ -4711,7 +4782,7 @@ fn p6k_normalize_chatgpt_candidates(
         if let Ok(candidate) = candidate {
             for message in &candidate.messages {
                 if let Some(parent_id) = &message.parent_source_id {
-                    if let Some(owner) = owners.get(parent_id) {
+                    if let Some(Some(owner)) = owners.get(parent_id) {
                         p6k_union(&mut parent, candidate_index, *owner);
                     }
                 }
@@ -4813,14 +4884,7 @@ fn p6k_normalize_chatgpt_candidates(
             continue;
         }
         source_conversations.sort();
-        let graph_source = format!(
-            "p6k-chatgpt-graph-{}",
-            &sha256(
-                canonical_json(&json!({"sources":source_conversations}))
-                    .unwrap_or_default()
-                    .as_bytes()
-            )[..24]
-        );
+        let graph_source = p6k_chatgpt_graph_id(&source_conversations);
         let messages = ordered
             .into_iter()
             .enumerate()
@@ -8175,7 +8239,15 @@ impl DesktopWorkspaceStore {
         // Rich result cards carry highlights, previews and action targets. Keep
         // the first paint small; later rows are explicitly loaded on demand.
         const PAGE_SIZE: u64 = 48;
-        let sql = format!("SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,snippet,content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match FROM desktop_local_search_index WHERE {FILTER} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC LIMIT ?6 OFFSET ?7");
+        // Old rows already contain normalized full text. Read a bounded excerpt around
+        // a later hit without reopening the original conversation or rebuilding the index.
+        const SNIPPET: &str = "CASE
+            WHEN content_kind='TEXT' AND ?1<>'' AND instr(lower(snippet),?1)=0 THEN
+                CASE WHEN instr(normalized_text,?1)>33 THEN '…' ELSE '' END
+                || substr(normalized_text,max(1,instr(normalized_text,?1)-32),max(240,length(?1)+64))
+                || CASE WHEN substr(normalized_text,max(1,instr(normalized_text,?1)-32)+max(240,length(?1)+64),1)<>'' THEN '…' ELSE '' END
+            ELSE snippet END";
+        let sql = format!("SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,{SNIPPET},content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match FROM desktop_local_search_index WHERE {FILTER} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC LIMIT ?6 OFFSET ?7");
         let mut statement = connection
             .prepare(&sql)
             .map_err(|_| cancellation_error(json_error("无法读取统一本机搜索索引")))?;
@@ -8476,6 +8548,18 @@ impl DesktopWorkspaceStore {
             )
             .map_err(|_| json_error("无法清空本地搜索历史"))?;
         Ok(())
+    }
+
+    fn delete_local_search_history_entry(&self, workspace_id: &str, query: &str) -> Result<Vec<String>, String> {
+        let normalized = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if !is_stable_id(workspace_id) || normalized.is_empty() {
+            return Err(json_error("搜索历史条目无效"));
+        }
+        self.connection()?.execute(
+            "DELETE FROM desktop_local_search_history WHERE workspace_id=?1 AND scope='CHAT' AND normalized_query=?2",
+            params![workspace_id, normalized],
+        ).map_err(|_| json_error("无法删除本地搜索记录"))?;
+        self.local_search_history(workspace_id)
     }
 
     /// The sole Desktop image-reader adapter.  It resolves a workspace-owned attachment ID,
@@ -10034,7 +10118,7 @@ impl DesktopWorkspaceStore {
         if !display_name.to_ascii_lowercase().ends_with(".zip")
             || metadata.file_type().is_symlink()
             || metadata.len() == 0
-            || metadata.len() > P6K_ZIP_MAX_ARCHIVE_BYTES
+            || metadata.len() > p6k_zip_byte_limits(&args.provider).0
         {
             return Err(json_error(
                 "只接受安全范围内的用户选择 ZIP，且不接受符号链接",
@@ -10051,7 +10135,7 @@ impl DesktopWorkspaceStore {
         fs::copy(&source, &temporary).map_err(|_| json_error("无法复制 ZIP 私有副本"))?;
         fs::rename(&temporary, &target).map_err(|_| json_error("无法发布 ZIP 私有副本"))?;
         let package_hash = sha256_file(&target)?;
-        let inventory = match p6k_inventory(&target) {
+        let inventory = match p6k_inventory_for_provider(&target, &args.provider) {
             Ok(inventory) => inventory,
             Err(reason) => {
                 let _ = fs::remove_file(&target);
@@ -10199,8 +10283,16 @@ impl DesktopWorkspaceStore {
                 connection.execute("UPDATE p6k_zip_import_items SET status='FAILED',failure=?3 WHERE task_id=?1 AND id=?2", params![task_id, item_id, reason]).map_err(|_| json_error("无法回写 ZIP 失败候选"))?;
             }
         }
+        let restored = self.link_p6k_zip_official_assets(task_id);
         let connection = self.connection()?;
-        Self::p6k_update_task_status(&connection, task_id)
+        Self::p6k_update_task_status(&connection, task_id)?;
+        if restored.is_err() {
+            connection.execute(
+                "UPDATE p6k_zip_import_tasks SET status='PARTIALLY_COMPLETED',failure='OFFICIAL_ASSET_RESTORE_FAILED' WHERE id=?1",
+                [task_id],
+            ).map_err(|_| json_error("ZIP 官方附件失败未记录"))?;
+        }
+        Ok(())
     }
 
     fn commit_p6k_zip_import_item(&self, task_id: &str, item_id: &str) -> Result<(), String> {
@@ -18125,6 +18217,20 @@ async fn read_desktop_local_search_history(
     .await
 }
 #[tauri::command]
+async fn delete_desktop_local_search_history_entry(
+    app: AreaAppHandle,
+    workspace_id: String,
+    query: String,
+) -> Result<Vec<String>, String> {
+    run_desktop_store_blocking(
+        app,
+        "Desktop store 被锁定",
+        "搜索历史后台删除线程异常",
+        move |store| store.delete_local_search_history_entry(&workspace_id, &query),
+    ).await
+}
+
+#[tauri::command]
 fn clear_desktop_local_search_history(
     state: AreaState<'_>,
     workspace_id: String,
@@ -18407,6 +18513,78 @@ fn share_desktop_attachment(
         let _ = (window, path);
         Err(json_error("当前平台尚未提供受控系统分享适配器"))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedCitationArgs {
+    workspace_id: String,
+    conversation_id: String,
+    message_id: String,
+    references: Vec<String>,
+}
+
+#[tauri::command]
+async fn read_desktop_imported_citation_sources(
+    state: AreaState<'_>,
+    args: ImportedCitationArgs,
+) -> Result<desktop_imported_sources::ResolvedSources, String> {
+    use desktop_imported_sources::{reference_appears, valid_reference, VerifiedImport};
+
+    if args.references.is_empty() || args.references.len() > 64
+        || args.references.iter().any(|value| !valid_reference(value))
+    {
+        return Err(json_error("来源引用编号无效"));
+    }
+    let import = {
+        let store = state.store.lock().map_err(|_| json_error("本机聊天暂不可读"))?;
+        let connection = store.connection()?;
+        let message: String = connection.query_row(
+            "SELECT m.value FROM workspace_exchange AS w, json_each(w.exchange_json,'$.conversations') AS c,
+                json_each(c.value,'$.messages') AS m
+             WHERE w.workspace_id=?1 AND json_extract(c.value,'$.id')=?2
+                AND json_extract(c.value,'$.importedFrom')='CHATGPT_ZIP'
+                AND COALESCE(json_extract(c.value,'$.deleted'),0)=0
+                AND json_extract(m.value,'$.id')=?3 AND json_extract(m.value,'$.role')='assistant'",
+            params![args.workspace_id, args.conversation_id, args.message_id],
+            |row| row.get(0),
+        ).map_err(|_| json_error("原引用消息已不可用"))?;
+        let message: Value = serde_json::from_str(&message).map_err(|_| json_error("原引用消息不可读"))?;
+        let contains_reference = |reference: &String| message.get("blocks").and_then(Value::as_array)
+            .into_iter().flatten().filter_map(|block| block.get("text").and_then(Value::as_str))
+            .any(|text| reference_appears(text, reference));
+        if !args.references.iter().all(contains_reference) {
+            return Err(json_error("来源编号不属于这条回复"));
+        }
+        let (source_message_id, task_id, storage_key, sha256, byte_count): (String, String, String, String, u64) = connection
+            .query_row(
+                "SELECT l.source_object_id,t.id,t.storage_key,t.package_hash,t.byte_count
+                 FROM p6k_zip_import_provenance p
+                 JOIN p6k_zip_official_identity_ledger l
+                    ON l.workspace_id=p.workspace_id AND l.provider=p.provider AND l.parent_source_object_id=p.source_conversation_id
+                 JOIN p6k_zip_import_tasks t ON t.id=p.task_id AND t.workspace_id=p.workspace_id
+                    AND t.provider=p.provider AND t.package_hash=p.package_hash
+                 WHERE p.workspace_id=?1 AND p.conversation_id=?2 AND p.provider='CHATGPT'
+                    AND l.entity_kind='MESSAGE' AND l.state='IMPORTED' AND l.local_object_id=?3",
+                params![args.workspace_id, args.conversation_id, args.message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            ).map_err(|_| json_error("这条回复没有可回查的 ChatGPT 原包"))?;
+        if storage_key != format!("p6k-zip-import-assets/{task_id}/package.zip")
+            || !task_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || !is_sha256(&sha256)
+        {
+            return Err(json_error("ChatGPT 原包归属无效"));
+        }
+        let path = store.root.join(storage_key).canonicalize()
+            .map_err(|_| json_error("本机留存的 ChatGPT 原包已不可用"))?;
+        let root = store.root.canonicalize().map_err(|_| json_error("聊天资料目录不可读"))?;
+        if !path.starts_with(root.join("p6k-zip-import-assets").join(task_id)) {
+            return Err(json_error("ChatGPT 原包位置无效"));
+        }
+        VerifiedImport { path, sha256, byte_count, source_message_id }
+    };
+    tauri::async_runtime::spawn_blocking(move || desktop_imported_sources::resolve_import(import, &args.references))
+        .await.map_err(|_| json_error("来源读取任务异常"))?
 }
 
 fn validated_desktop_source_link(href: &str) -> Result<Url, String> {
@@ -22862,6 +23040,7 @@ pub fn run() {
             read_desktop_local_search_history,
             record_desktop_local_search_history,
             clear_desktop_local_search_history,
+            delete_desktop_local_search_history_entry,
             read_desktop_image_preview,
             read_desktop_pdf_preview,
             read_desktop_video_preview,
@@ -22876,6 +23055,7 @@ pub fn run() {
             open_desktop_attachment_with_system,
             share_desktop_attachment,
             open_desktop_source_link,
+            read_desktop_imported_citation_sources,
             export_desktop_attachment_to_selected_path,
             export_desktop_workspace_to_selected_path,
             write_desktop_markdown_to_selected_path,
@@ -24079,6 +24259,25 @@ mod tests {
     }
 
     #[test]
+    fn p6k_zip_keeps_independent_forks_and_their_authored_audio_transcript() {
+        let fragment = |id: &str, child: &str, text: &str| json!({
+            "id": id, "title": id, "create_time": 1, "update_time": 2,
+            "mapping": {
+                "shared-root": {"parent": null, "message": {"author": {"role": "user"}, "content": {"parts": ["root"]}, "create_time": 1}},
+                (child): {"parent": "shared-root", "message": {"author": {"role": "assistant"},
+                    "content": {"content_type": "multimodal_text", "parts": [{"content_type": "audio_transcription", "text": text}]}, "create_time": 2}},
+            },
+        });
+        let entries = [fragment("fork-a", "reply-a", "转写甲"), fragment("fork-b", "reply-b", "转写乙")];
+        assert!(parse_chatgpt_export_conversation(&entries[0]).is_err());
+        let parsed = entries.iter().map(|entry| parse_chatgpt_export_conversation_with_scope(entry, true)).collect();
+        let normalized = p6k_normalize_chatgpt_candidates(parsed);
+        let replies = normalized.iter().filter_map(|result| result.as_ref().ok())
+            .map(|candidate| (candidate.messages.len(), candidate.messages[1].text.as_str())).collect::<Vec<_>>();
+        assert_eq!(replies, vec![(2, "转写甲"), (2, "转写乙")]);
+    }
+
+    #[test]
     fn p6k_chatgpt_zip_normalizes_cross_file_parent_and_isolates_unresolved_fragment() {
         let (directory, store, imported) = imported_store();
         let source = directory.path().join("fixture-cross-file.zip");
@@ -24092,11 +24291,15 @@ mod tests {
             writer
                 .start_file("conversations-2.json", SimpleFileOptions::default())
                 .unwrap();
-            writer.write_all(br#"[{"id":"fragment-child","title":"Child","create_time":2,"update_time":4,"mapping":{"node-child":{"parent":"node-root","message":{"author":{"role":"assistant"},"content":{"parts":["child"]},"create_time":2}}}}]"#).unwrap();
+            writer.write_all(br#"[{"id":"fragment-child","title":"Child","create_time":2,"update_time":4,"mapping":{"node-child":{"parent":"node-root","message":{"author":{"role":"assistant"},"content":{"parts":["child"]},"metadata":{"attachments":[{"id":"file-fixture","name":"asset.png"}]},"create_time":2}}}}]"#).unwrap();
             writer
                 .start_file("conversations-3.json", SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(br#"[{"id":"fragment-invalid","title":"Invalid","create_time":3,"update_time":4,"mapping":{"node-invalid":{"parent":"outside-zip","message":{"author":{"role":"user"},"content":{"parts":["reject"]},"create_time":3}}}}]"#).unwrap();
+            writer.start_file("file-fixture.dat", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"\x89PNG\r\n\x1a\nfixture").unwrap();
+            writer.start_file("unowned.dat", SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"\x89PNG\r\n\x1a\nunowned").unwrap();
             writer.finish().unwrap();
         }
         let task = store
@@ -24110,6 +24313,7 @@ mod tests {
         assert_eq!(task.imported_count, 1);
         assert_eq!(task.failed_count, 1);
         assert_eq!(task.skipped_count, 1);
+        assert_eq!(task.unmapped_asset_count, 1);
         let conversation_id = task
             .items
             .iter()
@@ -24145,6 +24349,13 @@ mod tests {
         );
         drop(store);
         let reopened = DesktopWorkspaceStore::open(directory.path().join("app-data")).unwrap();
+        let projection = reopened.workspace_projection(&imported.summary.id).unwrap();
+        let messages = projection.exchange["conversations"].as_array().unwrap().iter()
+            .find(|value| value["id"] == conversation_id).unwrap()["messages"].as_array().unwrap();
+        let child = messages.iter().find(|value| value["blocks"][0]["text"] == "child").unwrap();
+        assert_eq!(child["blocks"].as_array().unwrap().len(), 2);
+        assert_eq!(child["blocks"][1]["asset"]["mimeType"], "image/png");
+        assert_eq!(child["blocks"][1]["asset"]["sha256"], sha256(b"\x89PNG\r\n\x1a\nfixture"));
         assert_eq!(
             reopened
                 .read_latest_p6k_zip_import_task()

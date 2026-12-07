@@ -132,9 +132,8 @@ data class P6KZipAssetCandidate(
 )
 
 /**
- * Official ChatGPT ZIP attachment ownership.  Only the current exported path is projected because
- * it is the same branch that Conversation imports and renders.  The adapter keeps provider IDs and
- * private entry names behind the import boundary; UI receives only the resulting normal attachment.
+ * Official ChatGPT ZIP attachment ownership. Inferred library image ownership stays on the
+ * current path. Other branches can restore assets with an explicit official pointer.
  */
 data class P6KZipSourceMessageAssets(
     val sourceMessageId: String,
@@ -149,7 +148,10 @@ data class P6KZipSourceMessageAssets(
 data class P6KZipSourceConversationAssets(
     val sourceConversationId: String,
     val currentPath: List<P6KZipSourceMessageAssets>,
-)
+    val otherBranchMessages: List<P6KZipSourceMessageAssets> = emptyList(),
+) {
+    val messages: List<P6KZipSourceMessageAssets> get() = currentPath + otherBranchMessages
+}
 
 data class P6KZipMappedAsset(
     val candidate: P6KZipAssetCandidate,
@@ -341,14 +343,16 @@ class P6KChatGptZipAssetMapper {
         val libraryImages = readLibraryImages(zip, candidateByEntry)
         val names = readDisplayNames(zip) + libraryImages.associate { it.entryName to it.displayName }
         val ownership = linkedMapOf<String, Pair<String, String>>()
-        val parsed = zip.entries().asSequence()
+        val entryNames = zip.entries().asSequence()
             .filter { !it.isDirectory && P6K_CHATGPT_NUMBERED_CONVERSATIONS.matches(it.name) }
-            .sortedBy { it.name }
-            .map { entry ->
-                val bytes = zip.getInputStream(entry).use { it.readBounded(CHATGPT_EXPORT_MAX_BYTES) }
-                parseConversationAssets(bytes, candidateByEntry, ownership)
-            }
+            .map { it.name }
+            .sorted()
             .toList()
+        val parsed = buildList {
+            ChatGptZipShards(zip, entryNames).forEachConversation { conversation ->
+                if (conversation != null) add(parseConversationAssets(listOf(conversation), candidateByEntry, ownership))
+            }
+        }
         val sourceMessages = parsed.flatMap(ParsedConversationAssets::sourceMessages)
         val visibleCurrentMessageKeys = parsed
             .flatMap(ParsedConversationAssets::conversations)
@@ -605,14 +609,12 @@ class P6KChatGptZipAssetMapper {
     }
 
     private fun parseConversationAssets(
-        bytes: ByteArray,
+        conversationsJson: List<StrictJsonValue>,
         candidates: Map<String, P6KZipAssetCandidate>,
         ownership: MutableMap<String, Pair<String, String>>,
     ): ParsedConversationAssets {
-        val root = StrictJsonDocument.parseUtf8(bytes, CHATGPT_EXPORT_MAX_DEPTH, CHATGPT_EXPORT_MAX_TEXT_CODE_POINTS) as? StrictJsonValue.Arr
-            ?: return ParsedConversationAssets(emptyList(), emptyList())
         val indexedMessages = mutableListOf<SourceMessageIndex>()
-        val conversations = root.values.mapNotNull { raw ->
+        val conversations = conversationsJson.mapNotNull { raw ->
             val conversation = raw as? StrictJsonValue.Obj ?: return@mapNotNull null
             val conversationId = conversation.string("id") ?: conversation.string("conversation_id") ?: return@mapNotNull null
             if (!safeSourceId(conversationId)) return@mapNotNull null
@@ -638,20 +640,31 @@ class P6KChatGptZipAssetMapper {
                     role, message.obj("content")?.string("content_type"), messageId in currentPathIds,
                 )
             }
-            val messages = path.asReversed().mapNotNull { (messageId, node) ->
-                if (!safeSourceId(messageId)) return@mapNotNull null
-                val message = node.obj("message") ?: return@mapNotNull null
+            fun visibleSourceMessage(messageId: String, node: StrictJsonValue.Obj, onCurrentPath: Boolean): P6KZipSourceMessageAssets? {
+                if (!safeSourceId(messageId)) return null
+                val message = node.obj("message") ?: return null
                 val role = when (message.obj("author")?.string("role")) {
                     "user" -> MessageRole.USER
                     "assistant" -> MessageRole.ASSISTANT
                     "tool" -> MessageRole.TOOL
-                    else -> return@mapNotNull null
+                    else -> return null
                 }
-                val parts = message.obj("content")?.array("parts").orEmpty()
-                val hasText = parts.filterIsInstance<StrictJsonValue.Str>().any { it.value.isNotBlank() }
-                val metadataPointers = message.obj("metadata")?.array("attachments").orEmpty().mapNotNull { value ->
+                val metadata = message.obj("metadata")
+                val content = message.obj("content")
+                if (!onCurrentPath && (
+                    metadata?.fields?.get("is_visually_hidden_from_conversation") == StrictJsonValue.Bool(true) ||
+                        content?.string("content_type") in setOf("thoughts", "reasoning_recap")
+                    )
+                ) return null
+                val parts = content?.array("parts").orEmpty()
+                val hasText = parts.any { part ->
+                    (part as? StrictJsonValue.Str)?.value?.isNotBlank() == true ||
+                        (part as? StrictJsonValue.Obj)?.takeIf { it.string("content_type") == "audio_transcription" }
+                            ?.string("text")?.isNotBlank() == true
+                }
+                val metadataPointers = metadata?.array("attachments").orEmpty().mapNotNull { value ->
                     val attachment = value as? StrictJsonValue.Obj ?: return@mapNotNull null
-                    attachment.string("id") ?: attachment.string("name")
+                    attachment.string("id") ?: attachment.string("name").takeIf { onCurrentPath }
                 }
                 val contentPointers = parts.filterIsInstance<StrictJsonValue.Obj>().flatMap { part ->
                     listOfNotNull(part.string("asset_pointer"), part.obj("audio_asset_pointer")?.string("asset_pointer"))
@@ -667,19 +680,40 @@ class P6KChatGptZipAssetMapper {
                 entryNames.filter(candidates::containsKey).forEach { entryName ->
                     val owner = conversationId to messageId
                     // Official exports can reference the same file ID from more than one message.
-                    // Keep one deterministic metadata owner while currentPath retains every exact
+                    // Keep one deterministic metadata owner while retaining every exact
                     // source occurrence, allowing the normal renderer to show the shared asset in
                     // each message without cloning its bytes or guessing ownership.
                     ownership.putIfAbsent(entryName, owner)
                 }
-                if (!hasText && entryNames.isEmpty()) return@mapNotNull null
-                P6KZipSourceMessageAssets(
+                if (!hasText && entryNames.isEmpty()) return null
+                return P6KZipSourceMessageAssets(
                     messageId, node.string("parent"), role,
                     message.timestamp("create_time") ?: fallbackTime,
                     hasText, entryNames, sourceReferenceRecords,
                 )
             }
-            P6KZipSourceConversationAssets(conversationId, messages)
+            val messages = path.asReversed().mapNotNull { (id, node) -> visibleSourceMessage(id, node, true) }
+            val nodes = mapping.fields.mapNotNull { (id, value) ->
+                (value as? StrictJsonValue.Obj)?.let { id to it }
+            }.toMap()
+            val children = nodes.entries.groupBy { it.value.string("parent") }
+            val otherBranches = buildList {
+                val remaining = ArrayDeque(children[null].orEmpty())
+                val visited = mutableSetOf<String>()
+                val rendered = messages.mapTo(mutableSetOf(), P6KZipSourceMessageAssets::sourceMessageId)
+                while (remaining.isNotEmpty()) {
+                    val (id, node) = remaining.removeFirst()
+                    if (!visited.add(id)) continue
+                    remaining.addAll(children[id].orEmpty())
+                    if (id in currentPathIds) continue
+                    val message = visibleSourceMessage(id, node, false) ?: continue
+                    var parent = message.parentSourceMessageId
+                    while (parent != null && parent !in rendered) parent = nodes[parent]?.string("parent")
+                    add(message.copy(parentSourceMessageId = parent))
+                    rendered.add(id)
+                }
+            }
+            P6KZipSourceConversationAssets(conversationId, messages, otherBranches)
         }
         return ParsedConversationAssets(conversations, indexedMessages)
     }
@@ -769,12 +803,13 @@ class P6KChatGptZipCandidateMapper(
         if (jsonEntries.isEmpty()) return P6KChatGptZipMappingResult.Waiting(P6KZipCandidateFailure.MISSING_CONVERSATIONS_JSON)
         return try {
             ZipFile(archive).use { zip ->
-                val items = jsonEntries.flatMap { entry ->
-                    when (val parsed = chatGptAdapter.parse(zip.getInputStream(requireNotNull(zip.getEntry(entry.name))).use { it.readBounded(CHATGPT_EXPORT_MAX_BYTES) })) {
-                        is ChatGptParseResult.Rejected -> return P6KChatGptZipMappingResult.Rejected(P6KZipCandidateFailure.CHATGPT_CONVERSATIONS_NOT_STRICT)
-                        is ChatGptParseResult.Parsed -> parsed.items
+                val items = buildList {
+                    ChatGptZipShards(zip, jsonEntries.map { it.name }).forEachConversation { conversation ->
+                        val ordinal = size
+                        val item = chatGptAdapter.parseArchiveConversation(ordinal, conversation)
+                        add(P6KZipImportItem(P6KZipItemId.new(), ordinal, item.candidate, if (item.candidate == null) P6KZipItemStatus.FAILED else P6KZipItemStatus.PENDING_CONFIRMATION, item.failure?.name))
                     }
-                }.mapIndexed { ordinal, item -> P6KZipImportItem(P6KZipItemId.new(), ordinal, item.candidate, if (item.candidate == null) P6KZipItemStatus.FAILED else P6KZipItemStatus.PENDING_CONFIRMATION, item.failure?.name) }
+                }
                 if (items.none { it.candidate != null } || items.size > P6K_CHATGPT_ZIP_MAX_CONVERSATIONS || items.mapNotNull { it.candidate?.sourceConversationId }.distinct().size != items.count { it.candidate != null }) return P6KChatGptZipMappingResult.Rejected(P6KZipCandidateFailure.CHATGPT_CONVERSATIONS_NOT_STRICT)
                 val jsonEntryNames = jsonEntries.mapTo(mutableSetOf()) { it.name }
                 // Persist central-directory metadata only. Content hashing belongs to the durable
@@ -818,7 +853,10 @@ class P6KChatGptZipCandidateMapper(
     }
 }
 
-private val P6K_CHATGPT_NUMBERED_CONVERSATIONS = Regex("^conversations(?:[-_]\\d+)?\\.json$")
+internal val P6K_CHATGPT_NUMBERED_CONVERSATIONS = Regex("^conversations(?:[-_]\\d+)?\\.json$")
+internal fun ZipFile.readP6kConversationEntry(name: String): ByteArray =
+    getInputStream(requireNotNull(getEntry(name))).use { it.readBounded(CHATGPT_EXPORT_MAX_BYTES) }
+
 private fun java.io.InputStream.readBounded(limit: Long): ByteArray {
     val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8 * 1024); var total = 0L
     while (true) { val count = read(buffer); if (count < 0) break; total += count; require(total <= limit); output.write(buffer, 0, count) }

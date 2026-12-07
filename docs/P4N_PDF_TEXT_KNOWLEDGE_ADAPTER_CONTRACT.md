@@ -6,7 +6,7 @@
 <!-- contract-governance:end -->
 
 日期：2026-08-13  
-状态：P4 的第十三个本地增量；计划 Schema 15→16。P4-N 只处理带文本层的 `application/pdf`，不是 P4 或项目终点。
+范围：Android 本地知识 PDF 文本导入。AppContainer 已接入提取与提交用例，支持带文本层的 `application/pdf`。Schema 15→16 是该任务表的历史迁移；当前数据库版本读取 Room owner。
 
 ## 唯一链与所有权
 

@@ -26,6 +26,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nanzhufeng.ai.data.P6KZipImportUiStore
+import com.nanzhufeng.ai.domain.ConversationId
+import com.nanzhufeng.ai.domain.ImportedCitationLinks
+import com.nanzhufeng.ai.domain.MessageNodeId
 import com.nanzhufeng.ai.domain.P6KZipImportTask
 import com.nanzhufeng.ai.domain.P6KZipAssetRecoveryJob
 import com.nanzhufeng.ai.domain.P6KZipAssetRecoveryState
@@ -40,7 +43,10 @@ import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 data class P6KZipImportUiState(val working: Boolean = false, val workingProvider: ThirdPartyZipProvider? = null, val tasks: List<P6KZipImportTask> = emptyList(), val recoveryJobs: Map<String, P6KZipAssetRecoveryJob> = emptyMap(), val viewedTaskId: String? = null, val manualTargets: List<P6KZipManualLinkTarget> = emptyList(), val selectedAssetEntryName: String? = null, val selectedTarget: P6KZipManualLinkTarget? = null, val revokeFailure: Boolean = false)
-class P6KZipImportViewModel(private val store: P6KZipImportUiStore) : ViewModel() {
+class P6KZipImportViewModel(
+    private val store: P6KZipImportUiStore,
+    private val onConversationsChanged: () -> Unit,
+) : ViewModel() {
     var state by mutableStateOf(P6KZipImportUiState()); private set
     private var projectionRefresh: Job? = null
     fun show() {
@@ -55,14 +61,53 @@ class P6KZipImportViewModel(private val store: P6KZipImportUiStore) : ViewModel(
             } while (true)
         }
     }
-    fun selected(provider: ThirdPartyZipProvider, name: String, mime: String, input: InputStream) { state = state.copy(working = true, workingProvider = provider, revokeFailure = false); viewModelScope.launch { val snapshot = withContext(Dispatchers.IO) { val task = store.stage(provider, name, mime, input); Triple(task, store.list(), store.recoveryJobs()) }; state = state.copy(working = false, workingProvider = null, tasks = listOf(snapshot.first) + snapshot.second.filterNot { it.id == snapshot.first.id }, recoveryJobs = snapshot.third.associateBy { it.taskId.value }); show() } }
-    fun clear(id: String) { viewModelScope.launch { val result = withContext(Dispatchers.IO) { Triple(store.cancel(id), store.list(), store.recoveryJobs()) }; state = state.copy(tasks = result.second, recoveryJobs = result.third.associateBy { it.taskId.value }, revokeFailure = !result.first) } }
+    fun selected(provider: ThirdPartyZipProvider, name: String, mime: String, input: InputStream) {
+        state = state.copy(working = true, workingProvider = provider, revokeFailure = false)
+        viewModelScope.launch {
+            val (task, tasks, jobs) = withContext(Dispatchers.IO) {
+                val staged = store.stage(provider, name, mime, input)
+                Triple(staged, store.list(), store.recoveryJobs())
+            }
+            state = state.copy(
+                working = false,
+                workingProvider = null,
+                tasks = listOf(task) + tasks.filterNot { it.id == task.id },
+                recoveryJobs = jobs.associateBy { it.taskId.value },
+            )
+            onConversationsChanged()
+            show()
+        }
+    }
+
+    fun clear(id: String) {
+        viewModelScope.launch {
+            val (revoked, tasks, jobs) = withContext(Dispatchers.IO) {
+                Triple(store.cancel(id), store.list(), store.recoveryJobs())
+            }
+            state = state.copy(tasks = tasks, recoveryJobs = jobs.associateBy { it.taskId.value }, revokeFailure = !revoked)
+            onConversationsChanged()
+        }
+    }
     fun retry(id: String) { viewModelScope.launch { val jobs = withContext(Dispatchers.IO) { store.retryAssetRecovery(id); store.recoveryJobs() }; state = state.copy(recoveryJobs = jobs.associateBy { it.taskId.value }); show() } }
     fun view(id: String) { viewModelScope.launch { state = state.copy(viewedTaskId = id, manualTargets = withContext(Dispatchers.IO) { store.manualLinkTargets(id) }, selectedAssetEntryName = null, selectedTarget = null) } }
     fun selectAsset(entryName: String) { state = state.copy(selectedAssetEntryName = entryName) }
     fun selectTarget(target: P6KZipManualLinkTarget) { state = state.copy(selectedTarget = target) }
+    internal suspend fun readCitationSources(
+        conversationId: ConversationId,
+        messageId: MessageNodeId,
+        references: List<String>,
+    ): ImportedCitationLinks = withContext(Dispatchers.IO) {
+        store.readCitationSources(conversationId, messageId, references)
+    }
     fun link() { val taskId = state.viewedTaskId ?: return; val entry = state.selectedAssetEntryName ?: return; val target = state.selectedTarget ?: return; state = state.copy(working = true); viewModelScope.launch { val updated = withContext(Dispatchers.IO) { store.linkUnmappedAsset(taskId, entry, target.conversationId.value, target.messageId.value) }; state = state.copy(working = false, tasks = listOf(updated) + store.list().filterNot { it.id == updated.id }, manualTargets = store.manualLinkTargets(taskId), selectedAssetEntryName = null, selectedTarget = null) } }
-    class Factory(private val store: P6KZipImportUiStore) : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>) = P6KZipImportViewModel(store) as T }
+    class Factory(
+        private val store: P6KZipImportUiStore,
+        private val onConversationsChanged: () -> Unit,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>) =
+            P6KZipImportViewModel(store, onConversationsChanged) as T
+    }
 }
 
 @androidx.compose.runtime.Composable fun P6KZipImportSettingsCard(state: P6KZipImportUiState, onChatGpt: () -> Unit, onClaude: () -> Unit, grouped: Boolean = false) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {

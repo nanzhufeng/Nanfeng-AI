@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { renderSafeMarkdown } from '../src/safe-markdown.mjs';
+import { renderReplySourcesFooter, renderSafeMarkdown } from '../src/safe-markdown.mjs';
 import { assistantCostCny, compactModelName, renderChatFirstShell } from '../src/chat-shell.mjs';
 import { cnyCostLabel, projectedMessageCost } from '../src/desktop-cost-estimator.mjs';
 
 const chatShellCss = await readFile(new URL('../src/chat-shell.css', import.meta.url), 'utf8');
+
+test('assistant charts keep signed values and place explicit URLs in a shared reply footer', () => {
+  const data = { chartType: 'bar', xKey: 'month', series: [{ dataKey: 'value', valueSuffix: '%' }], data: [
+    { month: '一月', value: '−2.40' }, { month: '二月', value: 0 }, { month: '三月', value: '3.20' },
+  ] };
+  const replySources = [];
+  const html = renderSafeMarkdown(`图表说明\n<chart content={${JSON.stringify(data)}} />\n\n\uE200url\uE202原始资料\uE202https://example.com/source?a=b#part\uE201`, { assistantRich: true, replySources });
+  for (const sign of ['positive', 'negative', 'zero']) assert.ok(html.includes(`data-chart-sign="${sign}"`));
+  assert.ok(html.includes('−2.40%') && html.includes('3.20%'));
+  assert.ok(!html.includes('open-source-links'));
+  assert.match(renderReplySourcesFooter(replySources), /https:\/\/example\.com\/source\?a=b#part/);
+});
+
+test('recoverable imported reference IDs appear in the same reply footer as known URLs', () => {
+  const replySources = [];
+  const replyReferences = new Set();
+  const body = renderSafeMarkdown(
+    '依据资料\uE200cite\uE202turn7search3\uE201\n\n\uE200url\uE202原文\uE202https://example.com/report\uE201',
+    { assistantRich: true, replySources, replyReferences },
+  );
+  assert.doesNotMatch(body, /chat-imported-marker|open-source-links/);
+  assert.deepEqual([...replyReferences], ['turn7search3']);
+  const footer = renderReplySourcesFooter(replySources, replyReferences);
+  assert.match(footer, /resolve-imported-citation/);
+  assert.match(footer, /turn7search3/);
+  assert.match(footer, /https:\/\/example\.com\/report/);
+});
 
 test('assistant Markdown preserves structure while escaping executable HTML', () => {
   const html = renderSafeMarkdown(`# 标题\n\n- 第一项\n- **第二项**\n\n> 引用\n\n| 项目 | 状态 |\n| --- | --- |\n| 搜索 | 完成 |\n\n\`inline\`\n\n\`\`\`js\nalert('<x>')\n\`\`\`\n\n<script>alert(1)</script>\n\n[官网](https://example.com) [危险](javascript:alert(1))`);

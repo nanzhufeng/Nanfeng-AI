@@ -9,20 +9,24 @@ const [shell, css, app] = await Promise.all([
   readFile(new URL('src/app.mjs', root), 'utf8'),
 ]);
 
-test('sidebar search has no static title or duplicate button while preserving its accessible input', () => {
+test('sidebar opens full search from one accessible footer action', () => {
   const navigation = shell.slice(shell.indexOf('const chatNavigation'), shell.indexOf('return `', shell.indexOf('const chatNavigation')));
-  assert.match(navigation, /<div class="chat-search-wrap"><label><span class="chat-search-glyph"[^>]*>.*<\/span><input id="chat-search" class="chat-search" type="search" placeholder="搜索" aria-label="搜索"/);
-  assert.doesNotMatch(navigation, /<button data-action="submit-search"/);
-  assert.doesNotMatch(navigation, /chat-search-wrap"><span/);
-  assert.doesNotMatch(css, /\.chat-search-wrap > span/);
+  const footer = navigation.slice(navigation.indexOf('<footer'));
+  assert.match(footer, /data-action="open-full-search" aria-label="搜索"/);
+  assert.equal([...navigation.matchAll(/data-action="open-full-search"/g)].length, 1);
+  assert.doesNotMatch(navigation, /id="chat-search"/);
+  assert.match(app, /if \(action === 'open-full-search'\).*openFullSearch\(\)/);
 });
 
-test('located conversation header puts its title before the optional return-to-search action', () => {
+test('search drill-down groups return, keyword and hit progress in the conversation header', () => {
+  const tools = shell.slice(shell.indexOf('const searchHeader'), shell.indexOf('const findBar'));
+  for (const token of ['return-to-search', 'relocate-conversation-find', 'data-conversation-find-progress', 'conversation-find-previous', 'conversation-find-next']) {
+    assert.ok(tools.includes(token), token);
+  }
   const header = shell.slice(shell.indexOf('const header = `'), shell.indexOf('const workspacePageHeader'));
-  assert.ok(header.indexOf('<div class="chat-title">') < header.indexOf('data-action="return-to-search"'));
-  assert.doesNotMatch(header, /<div class="chat-title"><p>南枫 AI<\/p>/);
-  assert.match(header, /<div class="chat-title">\$\{editingHeaderTitle \?/);
-  assert.match(header, /\$\{escapeHtml\(title\)\}<\/h1>/);
+  assert.ok(header.includes('${searchHeader}'));
+  assert.ok(header.includes("searchKeyword ? ' class=\"sr-only\"'"));
+  assert.doesNotMatch(css, /\.chat-message\.find-(?:match|active)\s*\{/);
 });
 
 test('selecting a left-sidebar conversation exits search drill-down instead of preserving its return route', () => {

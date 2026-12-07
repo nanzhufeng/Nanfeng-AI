@@ -26,6 +26,7 @@ import com.nanzhufeng.ai.domain.AttachmentVideoMetadataResult
 import com.nanzhufeng.ai.domain.AttachmentVideoPreview
 import com.nanzhufeng.ai.domain.AttachmentVideoPreviewResult
 import com.nanzhufeng.ai.domain.ConversationAttachmentPreviewProjection
+import com.nanzhufeng.ai.domain.ContentBlock
 import com.nanzhufeng.ai.domain.ManageP6KChatGptZipImportUseCase
 import com.nanzhufeng.ai.domain.P6KZipAssetRole
 import com.nanzhufeng.ai.domain.P6KZipImportCommitStore
@@ -52,6 +53,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -63,6 +65,69 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class P6KZipManualAssetLinkRoomContractsTest {
     private val clock = Clock.fixed(Instant.ofEpochMilli(1_700_000_020_000L), ZoneOffset.UTC)
+
+    @Test fun `original citation survives reopen and exact attachment stays on its sibling branch`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "p6k-branch-citations-${UUID.randomUUID()}.db"
+        val attachments = FixtureAttachmentStore()
+        var database = open(context, name)
+        var taskId: P6KZipTaskId? = null
+        val source = """
+            [{"id":"branch-citations","title":"Sources","create_time":1700000000,"update_time":1700000003,
+              "current_node":"answer","mapping":{
+                "question":{"parent":null,"children":["answer","alternate"],"message":{
+                  "author":{"role":"user"},"content":{"parts":["Question"]},"create_time":1700000000}},
+                "answer":{"parent":"question","children":[],"message":{
+                  "author":{"role":"assistant"},"content":{"parts":["Answer\uE200cite\uE202turn7search3\uE201"]},
+                  "create_time":1700000003,"metadata":{"content_references":[{"items":[
+                    {"title":"Exact","url":"https://example.test/exact?test=1#part","refs":["turn7search3"]},
+                    {"title":"Uncited","url":"https://example.test/other","refs":["turn7search4"]},
+                    {"title":"Invalid","url":"file:///invalid","refs":["turn7search3"]}
+                  ]}]}}},
+                "alternate":{"parent":"question","children":[],"message":{
+                  "author":{"role":"assistant"},"content":{"parts":["Alternative"]},"create_time":1700000002,
+                  "metadata":{"attachments":[{"id":"file-branch"}]}}}
+              }}]
+        """.trimIndent()
+        val bytes = java.io.ByteArrayOutputStream().also { output ->
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("conversations.json"))
+                zip.write(source.toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("file-branch.dat"))
+                zip.write("%PDF-1.4\nsibling branch".toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        try {
+            val staged = intake(database, context, attachments)
+                .stage(ThirdPartyZipProvider.CHATGPT, "branch-citations.zip", "application/zip", bytes.inputStream())
+            taskId = staged.id
+            val conversation = requireNotNull(staged.items.single().conversationId)
+            database.close()
+            database = open(context, name)
+            val reopened = requireNotNull(RoomConversationRepository(database).findById(conversation))
+            val main = reopened.nodes.single { it.id == reopened.conversation.currentLeafMessageId }
+            val sibling = reopened.nodes.single { it.id != main.id && it.parentMessageId == main.parentMessageId }
+            assertTrue(main.content.filterIsInstance<ContentBlock.Attachment>().isEmpty())
+            assertEquals("application/pdf", sibling.content.filterIsInstance<ContentBlock.Attachment>().single().attachment.mimeType)
+            assertFalse(main.content.filterIsInstance<ContentBlock.Text>().single().text.contains("example.test"))
+            val reader = intake(database, context, attachments)
+            val links = reader.readCitationSources(conversation, main.id, listOf("turn7search3"))
+            assertEquals(listOf("https://example.test/exact?test=1#part"), links.sources.map { it.url })
+            assertFalse(links.replyWide)
+            assertThrows(IllegalArgumentException::class.java) {
+                reader.readCitationSources(conversation, main.id, listOf("turn7search4"))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                reader.readCitationSources(conversation, sibling.id, listOf("turn7search3"))
+            }
+        } finally {
+            taskId?.let { File(context.filesDir, "p6k-zip-import/v1/archives/${it.value}.zip").delete() }
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
 
     @Test fun `synthetic archive links image video and PDF through the existing message and preview owners`() {
         val context = ApplicationProvider.getApplicationContext<Context>()

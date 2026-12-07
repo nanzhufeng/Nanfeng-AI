@@ -744,6 +744,7 @@ internal fun NanfengAiApp(
             LocalTextSelectionColors provides selectionColors,
             LocalAppIconScale provides appearance.fontSize.iconScale,
             LocalAppTextScale provides appearance.fontSize.scale,
+            LocalImportedCitationSources provides remember(p6kZipImportViewModel) { p6kZipImportViewModel::readCitationSources },
         ) {
         ForegroundActionFeedbackHost()
         // Settings can enter a third-level route (Memory, Projects, import, diagnostics and
@@ -1432,6 +1433,7 @@ private fun CaptureScreen(
                 assistantExperienceSettingsState = assistantExperienceSettingsState,
                 onUpdateAssistantExperienceSettings = onUpdateAssistantExperienceSettings,
                 personalizationDraft = personalizationDraft,
+                personalizationDirty = personalizationDirty,
                 onUpdatePersonalizationDraft = { transform ->
                     personalizationDraft = transform(personalizationDraft)
                     personalizationDirty = hasUnsavedPersonalizationEditorContent(personalizationDraft, assistantExperienceSettingsState.settings)
@@ -1857,6 +1859,7 @@ private fun SettingsHierarchy(
     assistantExperienceSettingsState: AssistantExperienceSettingsUiState,
     onUpdateAssistantExperienceSettings: ((com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> Unit,
     personalizationDraft: com.nanzhufeng.ai.domain.AssistantExperienceSettings,
+    personalizationDirty: Boolean,
     onUpdatePersonalizationDraft: ((com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> Unit,
     onUpdatePersonalizationSwitch: ((com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> Unit,
     onSavePersonalization: () -> Unit,
@@ -1942,6 +1945,7 @@ private fun SettingsHierarchy(
             )
             SettingsDestination.PERSONALIZATION -> AssistantPersonalizationSettingsCard(
                 settings = personalizationDraft,
+                saveEnabled = personalizationDirty,
                 error = assistantExperienceSettingsState.error,
                 onUpdate = onUpdatePersonalizationDraft,
                 onUpdateSwitch = onUpdatePersonalizationSwitch,
@@ -2266,6 +2270,7 @@ private fun SettingsCategoryDivider() = Spacer(
 @Composable
 private fun AssistantPersonalizationSettingsCard(
     settings: com.nanzhufeng.ai.domain.AssistantExperienceSettings,
+    saveEnabled: Boolean,
     error: String?,
     onUpdate: ((com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> Unit,
     onUpdateSwitch: ((com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> com.nanzhufeng.ai.domain.AssistantExperienceSettings) -> Unit,
@@ -2273,7 +2278,7 @@ private fun AssistantPersonalizationSettingsCard(
     onOpenMemoryManager: () -> Unit,
 ) = Column(modifier = Modifier.fillMaxWidth()) {
     var stylePickerVisible by rememberSaveable { mutableStateOf(false) }
-    var customInstructionsFullscreen by rememberSaveable { mutableStateOf(false) }
+    var instructionsBeforeFullscreen by rememberSaveable { mutableStateOf<String?>(null) }
     val foregroundInputColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = ForegroundSurface,
         unfocusedContainerColor = ForegroundSurface,
@@ -2386,7 +2391,7 @@ private fun AssistantPersonalizationSettingsCard(
     ) {
         Text("自定义指令", modifier = Modifier.weight(1f), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         IconButton(
-            onClick = { customInstructionsFullscreen = true },
+            onClick = { instructionsBeforeFullscreen = settings.customInstructions },
             modifier = Modifier.size(36.dp),
         ) {
             Icon(
@@ -2430,15 +2435,19 @@ private fun AssistantPersonalizationSettingsCard(
         style = MaterialTheme.typography.bodySmall,
     )
     error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = ErrorRed, style = MaterialTheme.typography.bodySmall) }
-    if (customInstructionsFullscreen) {
+    instructionsBeforeFullscreen?.let { previous ->
         CustomInstructionsFullscreenEditor(
             value = settings.customInstructions,
+            saveEnabled = saveEnabled,
             onValueChange = { value -> onUpdate { current -> current.copy(customInstructions = value) } },
             onSave = {
                 onSave()
-                customInstructionsFullscreen = false
+                instructionsBeforeFullscreen = null
             },
-            onDismiss = { customInstructionsFullscreen = false },
+            onDismiss = {
+                onUpdate { current -> current.copy(customInstructions = previous) }
+                instructionsBeforeFullscreen = null
+            },
         )
     }
 }
@@ -2446,6 +2455,7 @@ private fun AssistantPersonalizationSettingsCard(
 @Composable
 private fun CustomInstructionsFullscreenEditor(
     value: String,
+    saveEnabled: Boolean,
     onValueChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
@@ -2478,15 +2488,16 @@ private fun CustomInstructionsFullscreenEditor(
                     )
                     Surface(
                         onClick = onSave,
+                        enabled = saveEnabled,
                         modifier = Modifier.align(Alignment.CenterEnd).size(40.dp),
                         shape = CircleShape,
-                        color = AccentOrange.copy(alpha = 0.14f),
+                        color = if (saveEnabled) AccentOrange.copy(alpha = 0.14f) else NeutralSystemSurface,
                     ) {
                         Icon(
                             Icons.Rounded.Check,
                             contentDescription = "保存自定义指令",
                             modifier = Modifier.padding(10.dp),
-                            tint = AccentOrange,
+                            tint = if (saveEnabled) AccentOrange else SecondaryText,
                         )
                     }
                 }
@@ -2962,6 +2973,9 @@ private fun FeatureReviewSettingsCard() {
     if (!com.nanzhufeng.ai.domain.ProductScope.workspacesVisible) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("功能审阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("建议保留：从侧栏搜索进入正文，逐处查看命中，返回时保留结果位置；最近搜索支持逐条删除。底部两个胶囊沿用现有入口。理由：长会话更容易定位。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("建议保留：聊天正文直接显示指标卡、流程、比例条和图表。沿用原会话入口，图表可点查看数据。理由：保留流程顺序、原始数字和正负值颜色。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("建议保留：导入的 ChatGPT 回复可在正文末尾查看来源。理由：从本机原包核对该回复的网址，只有打开网页时才交给浏览器。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：历史资料自动整理并更新自动记忆，保留手动内容。入口：个性化 → 历史资料库；沿用记忆摘要页，无新增常驻按键。理由：复用同次提取，减少费用；后续回答仍受启用记忆开关控制。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：定位为多模型聊天 AI，默认只显示对话区。", color = SecondaryText)
             Text("建议保留全屏磨砂侧栏。从对话页打开，左上返回关闭，底部集中新对话、搜索和设置。铺满屏幕后，返回键提供明确的退出入口。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
@@ -3373,7 +3387,7 @@ private fun ConversationFoundationCard(
         onStartFixture = { viewModel.startDeterministicLocalStream() }, onStartFailureFixture = { viewModel.startDeterministicLocalStream(fail = true) },
         onStop = viewModel::stopLocalStream, onAction = viewModel::performAction, onSwitchBranch = viewModel::switchToBranch, onBranchFromMessage = viewModel::branchFromMessage, onDismissBranchCreation = viewModel::dismissBranchCreation,
         onEditUserMessage = viewModel::editCurrentPathUserMessage,
-        onListScope = viewModel::setListScope, onSearchChanged = viewModel::updateSearchQuery, onSearchCategoryChanged = viewModel::selectSearchCategory, onSearchRequested = viewModel::submitSearch, onSearchFocus = viewModel::openSearchHistory, onCloseSearchHistory = viewModel::closeSearchHistory, onFillSearchHistory = viewModel::fillSearchHistory, onClearSearchHistory = viewModel::clearSearchHistory, onCloseSearch = viewModel::closeSearchPanel, onOpenSearchHit = viewModel::openSearchHit, onOpenSearchAttachment = viewModel::openSearchAttachment, onOpenGlmOcrSearchHit = onOpenGlmOcrSearchHit, onDeleteGlmOcrSearchHit = viewModel::deleteGlmOcrSearchDocument, onLocateSearchAttachment = viewModel::locateSearchAttachment, onDeleteSearchAttachment = viewModel::deleteSearchAttachment, onEnsureSearchAttachmentPreview = viewModel::ensureSearchAttachmentPreview, onEnsureAttachmentPreview = viewModel::ensureAttachmentPreview,
+        onListScope = viewModel::setListScope, onSearchChanged = viewModel::updateSearchQuery, onBrowseSearch = viewModel::browseSearch, onSearchCategoryChanged = viewModel::selectSearchCategory, onSearchRequested = viewModel::submitSearch, onSearchFocus = viewModel::openSearchHistory, onCloseSearchHistory = viewModel::closeSearchHistory, onFillSearchHistory = viewModel::fillSearchHistory, onClearSearchHistory = viewModel::clearSearchHistory, onRemoveSearchHistory = viewModel::removeSearchHistory, onCloseSearch = viewModel::closeSearchPanel, onOpenSearchHit = viewModel::openSearchHit, onOpenSearchAttachment = viewModel::openSearchAttachment, onOpenGlmOcrSearchHit = onOpenGlmOcrSearchHit, onDeleteGlmOcrSearchHit = viewModel::deleteGlmOcrSearchDocument, onLocateSearchAttachment = viewModel::locateSearchAttachment, onDeleteSearchAttachment = viewModel::deleteSearchAttachment, onEnsureSearchAttachmentPreview = viewModel::ensureSearchAttachmentPreview, onEnsureAttachmentPreview = viewModel::ensureAttachmentPreview,
         onRenameConversation = viewModel::rename,
         onManage = viewModel::manage, onMarkWatchLater = viewModel::markConversationWatchLater, onBatchSoftDelete = viewModel::softDeleteConversations, onExport = viewModel::exportCurrentConversation,
         onSyncConversation = onSyncConversation,

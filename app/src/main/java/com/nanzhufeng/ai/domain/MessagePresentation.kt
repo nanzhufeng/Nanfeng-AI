@@ -46,6 +46,7 @@ sealed interface PresentationBlock {
     ) : PresentationBlock
     /** Lossless fallback for malformed/unknown syntax, including incomplete fenced blocks. */
     data class PlainText(override val identity: PresentationBlockIdentity, val raw: String) : PresentationBlock
+    data class AssistantStructure(override val identity: PresentationBlockIdentity, val root: AssistantStructureNode) : PresentationBlock
     data class AttachmentReference(
         override val identity: PresentationBlockIdentity,
         val attachment: ConversationAttachmentReference,
@@ -63,6 +64,7 @@ data class PresentedMessage(
     val role: MessageRole,
     val deliveryState: MessageDeliveryState,
     val blocks: List<PresentationBlock>,
+    val importedCitationReferences: List<String> = emptyList(),
 )
 
 /** Small, testable contract consumed by Compose LazyColumn; no index is ever a message identity. */
@@ -79,17 +81,25 @@ class MessagePresentationRenderer(private val parserVersion: Int = MESSAGE_PRESE
     private data class Cached(val fingerprint: String, val blocks: List<PresentationBlock>)
     private val cache = linkedMapOf<PresentationBlockIdentity, Cached>()
 
-    fun render(messages: List<MessageNode>): List<PresentedMessage> {
+    fun render(messages: List<MessageNode>, importedFromChatGptZip: Boolean = false): List<PresentedMessage> {
         val active = linkedSetOf<PresentationBlockIdentity>()
         val projected = messages.map { message ->
-            val blocks = message.content.flatMapIndexed { index, block ->
+            val citationReferences = if (importedFromChatGptZip && message.role == MessageRole.ASSISTANT) {
+                ChatGptZipCitations.references(message.content.filterIsInstance<ContentBlock.Text>().map { it.text })
+            } else emptyList()
+            val blocks = message.content.flatMapIndexed { index, savedBlock ->
+                val block = if (citationReferences.isNotEmpty() && savedBlock is ContentBlock.Text) {
+                    val text = ChatGptZipCitations.withoutReferenceMarkers(savedBlock.text)
+                    if (text.isBlank()) return@flatMapIndexed emptyList()
+                    savedBlock.copy(text = text)
+                } else savedBlock
                 val identity = PresentationBlockIdentity(message.id, index, parserVersion)
                 active += identity
                 val fingerprint = block.fingerprint()
                 val cached = cache[identity]
-                if (cached?.fingerprint == fingerprint) cached.blocks else parse(identity, block).also { cache[identity] = Cached(fingerprint, it) }
+                if (cached?.fingerprint == fingerprint) cached.blocks else parse(identity, block, message.role == MessageRole.ASSISTANT).also { cache[identity] = Cached(fingerprint, it) }
             }
-            PresentedMessage(message.id, message.role, message.deliveryState, blocks)
+            PresentedMessage(message.id, message.role, message.deliveryState, blocks, citationReferences)
         }
         cache.keys.retainAll(active)
         return projected
@@ -101,10 +111,10 @@ class MessagePresentationRenderer(private val parserVersion: Int = MESSAGE_PRESE
     fun renderText(identity: PresentationBlockIdentity, text: String): List<PresentationBlock> =
         SafeMarkdownParser.parse(identity, text)
 
-    private fun parse(identity: PresentationBlockIdentity, block: ContentBlock): List<PresentationBlock> = when (block) {
+    private fun parse(identity: PresentationBlockIdentity, block: ContentBlock, assistant: Boolean): List<PresentationBlock> = when (block) {
         is ContentBlock.Text -> block.text.splitLegacyLeakedProviderTrace()?.let { legacy ->
-            listOf(PresentationBlock.Reasoning(identity, legacy.reasoning)) + SafeMarkdownParser.parse(identity, legacy.answer)
-        } ?: SafeMarkdownParser.parse(identity, block.text)
+            listOf(PresentationBlock.Reasoning(identity, legacy.reasoning)) + SafeMarkdownParser.parse(identity, legacy.answer, assistant)
+        } ?: SafeMarkdownParser.parse(identity, block.text, assistant)
         is ContentBlock.Attachment -> listOf(PresentationBlock.AttachmentReference(identity, block.attachment))
         is ContentBlock.Reasoning -> listOf(PresentationBlock.Reasoning(identity, block.text))
         is ContentBlock.ProviderToolCall -> emptyList()
@@ -168,8 +178,9 @@ private object SafeMarkdownParser {
     // unambiguous section forms as hierarchy; ordinary short prose remains ordinary prose.
     private val chineseNumberedHeading = Regex("^(?:第[一二三四五六七八九十百]+(?:层|部分|章|节)?[：:]|[一二三四五六七八九十百]+[、.．])\\s*.+$")
     private val shortStandaloneHeading = Regex("^.{2,28}[：:]?$")
+    private val assistantChartOpening = Regex("^\\s*<chart\\s+content\\s*=", RegexOption.IGNORE_CASE)
 
-    fun parse(identity: PresentationBlockIdentity, source: String): List<PresentationBlock> {
+    fun parse(identity: PresentationBlockIdentity, source: String, assistant: Boolean = false): List<PresentationBlock> {
         val lines = normalizeLooseMarkdown(source).split("\n")
         // Markdown generators use either two or four spaces for a nested list. Map the
         // distinct indentation columns present in this document to semantic list depths, so
@@ -180,6 +191,26 @@ private object SafeMarkdownParser {
         while (index < lines.size) {
             val line = lines[index]
             if (line.isBlank()) { index++; continue }
+            val structure = if (assistant) AssistantStructureReader.read(lines, index) else null
+            if (structure != null) {
+                result += PresentationBlock.AssistantStructure(identity, structure.first)
+                index = structure.second
+                continue
+            }
+            if (assistantChartOpening.containsMatchIn(line)) {
+                val chart = StringBuilder()
+                for (cursor in index until lines.size) {
+                    if (chart.length + lines[cursor].length > 65_536 || cursor > index && assistantChartOpening.containsMatchIn(lines[cursor])) break
+                    if (cursor > index) chart.append('\n')
+                    chart.append(lines[cursor])
+                    if (lines[cursor].trimEnd().endsWith("/>")) {
+                        result += PresentationBlock.PlainText(identity, chart.toString())
+                        index = cursor + 1
+                        break
+                    }
+                }
+                if (chart.isNotEmpty() && chart.toString().trimEnd().endsWith("/>")) continue
+            }
             val fenceMatch = fence.matchEntire(line)
             if (fenceMatch != null) {
                 val close = (index + 1 until lines.size).firstOrNull { fence.matchEntire(lines[it]) != null }
@@ -280,7 +311,9 @@ private object SafeMarkdownParser {
                             fence.matchEntire(lines[index]) == null && heading.matchEntire(lines[index]) == null &&
                             inferredHeadingLevel(lines, index) == null &&
                             unordered.matchEntire(lines[index]) == null && ordered.matchEntire(lines[index]) == null &&
-                            horizontalRule.matches(lines[index]).not() && quote.matchEntire(lines[index]) == null
+                            horizontalRule.matches(lines[index]).not() && quote.matchEntire(lines[index]) == null &&
+                            (paragraph.isEmpty() || (!assistantChartOpening.containsMatchIn(lines[index]) &&
+                                (!assistant || !AssistantStructureReader.starts(lines[index]))))
                         ) { paragraph += lines[index]; index++ }
                         result += PresentationBlock.Paragraph(identity, inline(paragraph.joinToString("\n")))
                     }

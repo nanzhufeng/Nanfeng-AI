@@ -1,6 +1,9 @@
 package com.nanzhufeng.ai.ui
 
 import com.nanzhufeng.ai.data.P6KZipImportUiStore
+import com.nanzhufeng.ai.domain.ConversationId
+import com.nanzhufeng.ai.domain.ImportedCitationLinks
+import com.nanzhufeng.ai.domain.MessageNodeId
 import com.nanzhufeng.ai.domain.P6KZipAssetRecoveryJob
 import com.nanzhufeng.ai.domain.P6KZipImportTask
 import com.nanzhufeng.ai.domain.P6KZipManualLinkTarget
@@ -34,9 +37,10 @@ class P6KZipImportViewModelRecoveryContractsTest {
             override fun cancel(id: String): Boolean { zipReads.incrementAndGet(); return false }
             override fun manualLinkTargets(taskId: String): List<P6KZipManualLinkTarget> { zipReads.incrementAndGet(); return emptyList() }
             override fun linkUnmappedAsset(taskId: String, entryName: String, conversationId: String, messageId: String): P6KZipImportTask { zipReads.incrementAndGet(); error("not called") }
+            override fun readCitationSources(conversationId: ConversationId, messageId: MessageNodeId, references: List<String>): ImportedCitationLinks { zipReads.incrementAndGet(); error("not called") }
         }
 
-        P6KZipImportViewModel(store).show()
+        P6KZipImportViewModel(store) { zipReads.incrementAndGet() }.show()
 
         assertTrue("show did not read its persisted projection", listed.await(2, TimeUnit.SECONDS))
         assertTrue(listReads.get() >= 1)

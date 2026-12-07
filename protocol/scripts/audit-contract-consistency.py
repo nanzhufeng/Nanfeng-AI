@@ -14,7 +14,8 @@ GATE=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(GATE)
 # Narrow reviewed regressions. Dates alone never turn a rule into history.
 OBSOLETE={
  'docs/P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md':[r'须同时具备\s*Sol\s*检索配置',r'当前深度为Claude'],
- 'docs/ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md':[r'普通文本顺序为.*Claude Fable',r'RelayCore 两项日常、四项深度追加',r'扫描 PDF／图片可经 GLM-OCR',r'该预设的每次文本请求必须.*reasoning_effort=max'],
+ 'docs/ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md':[r'普通文本顺序为.*Claude Fable',r'RelayCore 两项日常、四项深度追加',r'扫描 PDF／图片可经 GLM-OCR',r'该预设的每次文本请求必须.*reasoning_effort=max',r'当前查询在当前会话正文的每个可见命中处以主题色文字',r'输入防抖只刷新本地结果'],
+ 'docs/DESKTOP_CHAT_FIRST_UI_CONTRACT.md':[r'底部搜索／设置胶囊为\s*96\s*px'],
  'docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md':[r'Responses的普通显式联网及Sol附件辅助检索',r'19预设逐个验证',r'OpenRouter六款',r'RC辅助检索才归属GPT分组'],
  'docs/RELAYCORE_MODEL_CURRENT_CONTRACT.md':[r'普通聊天的联网检索继续走已批准的Sol辅助路线',r'模型选择与发送入口简洁披露.*Luna'],
  'docs/P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md':[r'180个Unicode码点是单段拆分粒度'],
@@ -26,7 +27,8 @@ OBSOLETE={
  'docs/P3B_RUNTIME_EVENT_STATE_MACHINE_CONTRACT.md':[r'生产 OpenRouter egress 固定\s*`Disabled`'],
  'docs/P0_USAGE_LEDGER_CONTRACT.md':[r'当前没有 production caller'],
  'docs/P8A_CONTROLLED_AGENT_LOCAL_RUNTIME_CONTRACT.md':[r'因此 App 诚实地保持'],
- 'docs/P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md':[r'P6-F2-E、P6-G 仍未实施'],
+ 'docs/P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md':[r'P6-F2-E、P6-G 仍未实施',r'搜索框获得焦点时，只在触发器附近打开轻量历史浮层'],
+ 'docs/P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md':[r'Desktop 仍保持其现有人工精确关联边界'],
  'docs/P7B_ACCOUNT_KEY_STATE_MACHINE_CONTRACT.md':[r'Android 最小 Settings 仅可显示'],
  'docs/P4E_LOCAL_KNOWLEDGE_RETRIEVAL_CONTRACT.md':[r'Knowledge 在 Context 中默认关闭，不自动检索或注入'],
  'docs/P5A_ADAPTIVE_ACCESSIBILITY_BASELINE_CONTRACT.md':[r'connected/instrumentation\s*只在'],

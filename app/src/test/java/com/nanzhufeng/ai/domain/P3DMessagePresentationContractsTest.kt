@@ -39,6 +39,35 @@ class P3DMessagePresentationContractsTest {
         )
     }
 
+    @Test fun `saved assistant metric cards and flows keep exact visible text and order`() {
+        val source = """<box border><row align=start><title size="2xl" color="success">+68.70%</title></row>
+            |<text color="secondary">对比上一季</text>
+            |<row justify="center"><icon name="arrow-down"/></row><box><title>下一步</title></box></box>
+            |
+            |普通正文""".trimMargin()
+        val renderer = MessagePresentationRenderer()
+        val blocks = renderer.render(listOf(message("structure", source).copy(role = MessageRole.ASSISTANT))).single().blocks
+        val card = blocks.first() as PresentationBlock.AssistantStructure
+        assertEquals(listOf("+68.70%", "对比上一季", "↓", "下一步"), card.root.visibleText("card").map { it.second })
+        assertEquals(listOf("card.0.0", "card.1", "card.2.0", "card.3.0"), card.root.visibleText("card").map { it.first })
+        assertTrue(blocks.last() is PresentationBlock.Paragraph)
+        val literal = renderer.render(listOf(message("literal", "<box><unknown>原文</unknown></box>").copy(role = MessageRole.ASSISTANT))).single().blocks
+        assertTrue(literal.none { it is PresentationBlock.AssistantStructure })
+    }
+
+    @Test fun `saved percentage tracks preserve exact shares and reject invalid totals`() {
+        val source = """<box height="12px" background="#eee"><row height="100%" gap="0">
+            |<box width="68.1234%" background="#ff6950"/><box flex="1" background="rgb(9, 111, 81)"/>
+            |</row></box>""".trimMargin()
+        val renderer = MessagePresentationRenderer()
+        fun render(value: String) = renderer.render(listOf(message("shares", value).copy(role = MessageRole.ASSISTANT))).single().blocks
+        val track = (render(source).single() as PresentationBlock.AssistantStructure).root
+        assertEquals(AssistantStructureNode.Kind.PROPORTIONS, track.kind)
+        assertEquals("比例分布 68.1234%、31.8766%", track.text)
+        assertEquals(listOf(0xffff6950.toInt(), 0xff096f51.toInt()), track.proportions.map { it.tint })
+        assertTrue(render(source.replace("68.1234%", "150%")).none { it is PresentationBlock.AssistantStructure })
+    }
+
     @Test fun `stable block identity and cache only change for changed persisted content`() {
         val renderer = MessagePresentationRenderer()
         val first = message("one", "第一条")

@@ -27,7 +27,7 @@ class ConversationFindInChatUiContractsTest {
         val inlineText = source.substringAfter("private fun inlineText(").substringBefore("private fun InlinePresentationText")
         val highlight = source.substringAfter("private fun Modifier.conversationFindHighlightBackgrounds").substringBefore("private fun sourceShortcutWidth")
 
-        for (token in listOf("LocalConversationFindQuery provides activeFindQuery", "LocalConversationFindTarget provides", "highlightQuery: String? = null", "conversationFindOccurrenceStarts", "ConversationFindHighlightAnnotationTag", "SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold)")) {
+        for (token in listOf("LocalConversationFindQuery provides visibleFindQuery", "LocalConversationFindTarget provides", "highlightQuery: String? = null", "conversationFindOccurrenceStarts", "ConversationFindHighlightAnnotationTag", "SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold)")) {
             assertTrue("missing find-highlight projection $token", source.contains(token) || inlineText.contains(token))
         }
         for (token in listOf("drawRoundRect", "SecondaryText.copy(alpha = 0.26f)", "Brush.horizontalGradient", "AccentOrange.copy", "BrandGreen.copy", "CornerRadius(9.dp.toPx())", "getStringAnnotations(ConversationFindHighlightAnnotationTag")) {

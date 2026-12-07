@@ -59,6 +59,12 @@ test('highlight escapes source text while marking literal query', () => {
   assert.equal(highlightSearchText('<script>Needle</script>', 'needle'), '&lt;script&gt;<mark>Needle</mark>&lt;/script&gt;');
 });
 
+test('each recent search can be deleted independently of opening the query', () => {
+  const html = renderDesktopSearchPage({ historyOpen: true, history: ['旧 <查询>', '保留'] });
+  assert.match(html, /data-action="fill-search-history" data-query="旧 &lt;查询&gt;"[^>]*>[^]*<\/button>\s*<button[^>]*data-action="delete-search-history-entry" data-query="旧 &lt;查询&gt;"/);
+  assert.match(html, /data-action="delete-search-history-entry" data-query="保留"/);
+});
+
 test('full-screen search renders six categories, counts, stable facts and actions', () => {
   const html = renderDesktopSearchPage({
     query: 'Needle', category: 'all', sortMode: 'default',
@@ -244,7 +250,7 @@ test('category selection renders immediately while its next local-index page is 
   assert.match(searchOwner, /state\.searchLoading = !append && !cachedPage;[\s\S]*render\(\);/);
   assert.match(searchOwner, /render\(\);[\s\S]*query_desktop_local_index/);
   assert.match(source, /if \(generation !== fullSearchGeneration\) return;[\s\S]{0,520}state\.searchPage = append/);
-  assert.match(source, /function openFullSearch\(category = 'all'\)[\s\S]*void runFullSearch\(\);[\s\S]*read_desktop_local_search_history/);
+  assert.match(source, /function openFullSearch\(category = 'all'\)[\s\S]*?updateFullSearchHistory\('read'\);\s*void runFullSearch\(\);/);
 });
 
 test('category click paints the selected pill before scheduling its local-index query', async () => {
@@ -256,7 +262,7 @@ test('category click paints the selected pill before scheduling its local-index 
   assert.match(closeOwner, /cancelAnimationFrame\(fullSearchCategoryFrame\)/);
 });
 
-test('rapid search changes cancel the native SQLite statement instead of only dropping its result', async () => {
+test('explicit searches cancel the superseded native SQLite statement', async () => {
   const app = await readFile(resolve(import.meta.dirname, '../src/app.mjs'), 'utf8');
   const rust = await readFile(resolve(import.meta.dirname, '../src-tauri/src/lib.rs'), 'utf8');
   const searchOwner = app.slice(app.indexOf('function cancelDesktopLocalSearch('), app.indexOf('function openFullSearch('));
@@ -264,7 +270,8 @@ test('rapid search changes cancel the native SQLite statement instead of only dr
   assert.match(app, /let fullSearchRequestId = 0;/);
   assert.match(searchOwner, /invoke\('cancel_desktop_local_search', \{ requestId \}\)/);
   assert.match(searchOwner, /const requestId = \+\+fullSearchRequestId;[\s\S]{0,180}cancelDesktopLocalSearch\(requestId - 1\);/);
-  assert.match(searchOwner, /function scheduleFullSearch\(\) \{\s*supersedeFullSearch\(\);/);
+  assert.doesNotMatch(app, /scheduleFullSearch|fullSearchDebounce/);
+  assert.match(searchOwner, /query: state.searchSubmittedQuery/);
   assert.match(searchOwner, /invoke\('query_desktop_local_index',[\s\S]*requestId/);
   assert.match(searchOwner, /withFullSearchDeadline\(pending, requestId\)/);
   assert.match(rust, /fn cancel_desktop_local_search\(state: AreaState<'_>, request_id: u64\)/);

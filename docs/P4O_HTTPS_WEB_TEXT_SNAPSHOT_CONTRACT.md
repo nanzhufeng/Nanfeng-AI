@@ -6,7 +6,7 @@
 <!-- contract-governance:end -->
 
 日期：2026-08-13  
-状态：P4 的独立网页文本快照增量；计划 Schema 16→17。不是 P4 或项目终点。
+范围：Android 的用户触发 HTTPS 文本快照。AppContainer 已接入私有资产、受限抓取及知识写入用例。Schema 16→17 是该任务表的历史迁移。普通会话联网由 [C12](C12_MODEL_NETWORK_PARITY_CONTRACT.md) 单独定义。
 
 ## 唯一链与用户门
 

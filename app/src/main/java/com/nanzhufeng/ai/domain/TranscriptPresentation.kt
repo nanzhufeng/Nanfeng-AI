@@ -80,10 +80,11 @@ class ConversationTranscriptPresentation(
         runtimeByMessage: Map<MessageNodeId, ConversationRuntimeState> = emptyMap(),
         responseModelAttributions: Map<MessageNodeId, List<AssistantResponseModelAttribution>> = emptyMap(),
         cloudResponseModelUsages: Map<MessageNodeId, List<CloudResponseModelUsage>> = emptyMap(),
+        importedFromChatGptZip: Boolean = false,
     ): List<PresentedTranscriptMessage> {
         val localLineageByInvocation = lineages.associateBy { it.invocationId }
-        return renderer.render(path).map { presented ->
-            val node = path.first { it.id == presented.messageId }
+        return renderer.render(path, importedFromChatGptZip).mapIndexed { index, presented ->
+            val node = path[index]
             val lineage = node.invocation?.invocationId?.let(localLineageByInvocation::get)
             PresentedTranscriptMessage(
                 message = presented,

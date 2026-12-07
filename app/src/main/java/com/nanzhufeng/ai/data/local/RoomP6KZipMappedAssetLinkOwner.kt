@@ -59,7 +59,7 @@ class RoomP6KZipMappedAssetLinkOwner(
         var failedConversations = 0
         var checkpoint = initialJob
         val recoveryConversations = mapping.conversations
-            .filter { conversation -> conversation.currentPath.any { message -> message.entryNames.any(mapping.assets::containsKey) } }
+            .filter { conversation -> conversation.messages.any { message -> message.entryNames.any(mapping.assets::containsKey) } }
         val processedBeforeRun = initialJob?.processedConversations ?: 0
         for ((offset, sourceConversation) in recoveryConversations.drop(processedBeforeRun).withIndex()) {
                 val outcome = runCatching {
@@ -82,7 +82,8 @@ class RoomP6KZipMappedAssetLinkOwner(
                         val attachmentDao = database.privateAttachmentAssetDao()
                         val effectiveByEntry = linkedMapOf<String, ConversationAttachmentReference>()
 
-                        sourceConversation.currentPath.flatMap { it.entryNames }.distinct().forEach { entryName ->
+                        val sourceMessages = sourceConversation.messages
+                        sourceMessages.flatMap { it.entryNames }.distinct().forEach { entryName ->
                             val prepared = privateAssets[entryName] ?: return@forEach
                             val mapped = mapping.assets[entryName] ?: return@forEach
                             val stored = storedCandidates[entryName] ?: return@forEach
@@ -129,7 +130,7 @@ class RoomP6KZipMappedAssetLinkOwner(
                         }
 
                         val nodes = snapshot.nodes.associateBy(MessageNode::id).toMutableMap()
-                        val desiredRoleBySource = sourceConversation.currentPath.associate { it.sourceMessageId to it.role }
+                        val desiredRoleBySource = sourceMessages.associate { it.sourceMessageId to it.role }
                         val localBySource = zipDao.messageProvenanceForConversation(conversationId.value)
                             .associate { it.sourceMessageId to MessageNodeId(it.messageId) }
                             .toMutableMap()
@@ -145,7 +146,8 @@ class RoomP6KZipMappedAssetLinkOwner(
 
                         var previousLocalId: MessageNodeId? = null
                         var newlyCreated = 0
-                        sourceConversation.currentPath.forEach { sourceMessage ->
+                        sourceMessages.forEachIndexed { index, sourceMessage ->
+                            val onCurrentPath = index < sourceConversation.currentPath.size
                             val availableEntries = sourceMessage.entryNames.filter(effectiveByEntry::containsKey).filter { entryName ->
                                 val stored = storedCandidates[entryName] ?: return@filter false
                                 when (identityLedger.occurrenceDecision(
@@ -167,12 +169,21 @@ class RoomP6KZipMappedAssetLinkOwner(
                             if (linkedNode != null && linkedNode.role != sourceMessage.role &&
                                 linkedNode.content.any { it !is ContentBlock.Attachment }
                             ) localId = null
+                            val parent = when {
+                                onCurrentPath -> previousLocalId
+                                linkedNode != null -> linkedNode.parentMessageId
+                                else -> sourceMessage.parentSourceMessageId?.let(localBySource::get)?.takeIf(nodes::containsKey)
+                            }
+                            if (!onCurrentPath) {
+                                if (availableEntries.isEmpty()) return@forEachIndexed
+                                check(localId != null || parent != null) { "ZIP_RECOVERY_BRANCH_PARENT_MISSING" }
+                            }
                             if (localId == null && availableEntries.isNotEmpty()) {
                                 localId = MessageNodeId.new()
                                 localBySource[sourceMessage.sourceMessageId] = localId
                             }
-                            if (localId == null) return@forEach
-                            availableEntries.forEach entryLoop@ { entryName ->
+                            if (localId == null) return@forEachIndexed
+                            availableEntries.filter { onCurrentPath }.forEach entryLoop@ { entryName ->
                                 val staleId = storedCandidates[entryName]?.linkedMessageId?.let(::MessageNodeId)
                                 if (staleId == null || staleId == localId) return@entryLoop
                                 val stale = nodes[staleId] ?: return@entryLoop
@@ -198,8 +209,7 @@ class RoomP6KZipMappedAssetLinkOwner(
                                         }
                                 }
                             }
-                            if (content.isEmpty()) return@forEach
-                            val parent = previousLocalId
+                            if (content.isEmpty()) return@forEachIndexed
                             val position = if (existing != null && existing.parentMessageId == parent) existing.siblingPosition else nextSiblingPosition(nodes.values, parent, localId)
                             val next = existing?.copy(
                                 parentMessageId = parent,
@@ -210,9 +220,10 @@ class RoomP6KZipMappedAssetLinkOwner(
                             )
                                 ?: MessageNode(localId, conversationId, parent, position, sourceMessage.role, content, sourceMessage.createdAt).also { newlyCreated += 1 }
                             nodes[localId] = next
-                            previousLocalId = localId
+                            if (onCurrentPath) previousLocalId = localId
                         }
-                        val leaf = selectLeaf(nodes.values, previousLocalId ?: error("ZIP_RECOVERY_PATH_MISSING"), snapshot.conversation.currentLeafMessageId)
+                        val currentLeaf = snapshot.conversation.currentLeafMessageId
+                        val leaf = selectLeaf(nodes.values, previousLocalId ?: requireNotNull(currentLeaf), currentLeaf)
                         val nextSnapshot = ConversationSnapshot(
                             snapshot.conversation.copy(currentLeafMessageId = leaf, revision = snapshot.conversation.revision + 1),
                             nodes.values.toList(),
@@ -221,8 +232,8 @@ class RoomP6KZipMappedAssetLinkOwner(
                         conversations.restoreMappedImportPathInExistingTransaction(nextSnapshot)
 
                         var newlyLinked = 0
-                        sourceConversation.currentPath.forEach { sourceMessage ->
-                            val localId = localBySource[sourceMessage.sourceMessageId] ?: return@forEach
+                        sourceMessages.forEach { sourceMessage ->
+                            val localId = localBySource[sourceMessage.sourceMessageId]?.takeIf(nodes::containsKey) ?: return@forEach
                             sourceMessage.entryNames.distinct().forEach { entryName ->
                                 val reference = effectiveByEntry[entryName] ?: return@forEach
                                 val mapped = mapping.assets[entryName] ?: return@forEach
@@ -349,7 +360,7 @@ class RoomP6KZipMappedAssetLinkOwner(
             val receiptCount = dao.assetOccurrenceReceiptCount(task.id.value)
             val complete = failedConversations == 0 &&
                 current.processedConversations >= current.totalConversations &&
-                occurrenceCount > 0 && receiptCount == occurrenceCount
+                receiptCount == occurrenceCount
             val terminal = current.copy(
                 state = if (complete) P6KZipAssetRecoveryState.COMPLETED else P6KZipAssetRecoveryState.PARTIAL,
                 totalOccurrences = occurrenceCount,

@@ -46,30 +46,42 @@ interface ChatGptImportTaskRepository { fun save(task: ChatGptImportTask): ChatG
 sealed interface ChatGptParseResult { data class Parsed(val items: List<ChatGptImportItem>) : ChatGptParseResult; data class Rejected(val failure: ChatGptImportFailure) : ChatGptParseResult }
 
 class ChatGptExportJsonAdapter {
-    fun parse(bytes: ByteArray): ChatGptParseResult = try {
+    fun parse(bytes: ByteArray): ChatGptParseResult = parse(bytes, archive = false)
+
+    internal fun parseArchive(bytes: ByteArray): ChatGptParseResult = parse(bytes, archive = true)
+
+    internal fun parseArchiveConversation(ordinal: Int, value: StrictJsonValue?): ChatGptImportItem =
+        parseItem(ordinal, value, archive = true)
+
+    private fun parseItem(ordinal: Int, value: StrictJsonValue?, archive: Boolean): ChatGptImportItem = try {
+        if (value == null) reject(ChatGptImportFailure.INVALID_TREE)
+        parseConversation(ordinal, value as? StrictJsonValue.Obj ?: reject(ChatGptImportFailure.INVALID_CONVERSATION), archive)
+    } catch (error: ChatGptRejected) {
+        ChatGptImportItem(ChatGptImportItemId.new(), ChatGptImportTaskId("unassigned"), ordinal, null, ChatGptImportItemStatus.FAILED, error.failure)
+    }
+
+    private fun parse(bytes: ByteArray, archive: Boolean): ChatGptParseResult = try {
         if (bytes.size.toLong() !in 1..CHATGPT_EXPORT_MAX_BYTES) reject(if (bytes.isEmpty()) ChatGptImportFailure.EMPTY_EXPORT else ChatGptImportFailure.TOO_LARGE)
         val root = StrictJsonDocument.parseUtf8(bytes, CHATGPT_EXPORT_MAX_DEPTH, CHATGPT_EXPORT_MAX_TEXT_CODE_POINTS) as? StrictJsonValue.Arr ?: reject(ChatGptImportFailure.ROOT_NOT_ARRAY)
         if (root.values.isEmpty()) reject(ChatGptImportFailure.EMPTY_EXPORT); if (root.values.size > CHATGPT_EXPORT_MAX_CONVERSATIONS) reject(ChatGptImportFailure.TOO_MANY_CONVERSATIONS)
         // A syntactically valid export is a package: one unsafe conversation must remain a visible
         // item-level failure and never erase independently confirmable neighbours.
-        ChatGptParseResult.Parsed(root.values.mapIndexed { index, value ->
-            try { parseConversation(index, value as? StrictJsonValue.Obj ?: reject(ChatGptImportFailure.INVALID_CONVERSATION)) }
-            catch (e: ChatGptRejected) { ChatGptImportItem(ChatGptImportItemId.new(), ChatGptImportTaskId("unassigned"), index, null, ChatGptImportItemStatus.FAILED, e.failure) }
-        })
+        ChatGptParseResult.Parsed(root.values.mapIndexed { index, value -> parseItem(index, value, archive) })
     } catch (e: StrictJsonRejected) { ChatGptParseResult.Rejected(e.failure.asChatGptFailure()) } catch (e: ChatGptRejected) { ChatGptParseResult.Rejected(e.failure) }
 
-    private fun parseConversation(index: Int, obj: StrictJsonValue.Obj): ChatGptImportItem {
+    private fun parseConversation(index: Int, obj: StrictJsonValue.Obj, archive: Boolean): ChatGptImportItem {
         val id = obj.requiredString("id").safeId(); val title = obj.requiredString("title").trim().takeIf(String::isNotEmpty) ?: "无标题对话"
         val created = obj.timestamp("create_time"); val updated = obj.timestamp("update_time")
         val mapping = obj.requiredObj("mapping"); if (mapping.fields.size !in 1..CHATGPT_EXPORT_MAX_MAPPING_NODES) reject(ChatGptImportFailure.TOO_MANY_NODES)
-        val nodes = mapping.fields.map { (sourceId, value) -> sourceId.safeId(); sourceId to parseNode(sourceId, value as? StrictJsonValue.Obj ?: reject(ChatGptImportFailure.INVALID_CONVERSATION)) }.toMap()
+        val nodes = mapping.fields.map { (sourceId, value) -> sourceId.safeId(); sourceId to parseNode(value as? StrictJsonValue.Obj ?: reject(ChatGptImportFailure.INVALID_CONVERSATION)) }.toMap()
         // 2026 ZIP evidence omits redundant `children` while retaining a complete parent tree.
         // Reconstruct only from in-document parents; an explicit children array remains validated.
-        val normalized = nodes.mapValues { (source, node) -> node.copy(children = node.children ?: nodes.filterValues { it.parent == source }.keys.toList()) }
+        val childrenByParent = nodes.entries.groupBy({ it.value.parent }, { it.key })
+        val normalized = nodes.mapValues { (source, node) -> node.copy(children = node.children ?: childrenByParent[source].orEmpty()) }
         val roots = normalized.filterValues { it.parent == null }.keys; if (roots.size != 1) reject(ChatGptImportFailure.INVALID_TREE)
         normalized.forEach { (source, node) -> val children = requireNotNull(node.children); if (node.parent != null && node.parent !in normalized) reject(ChatGptImportFailure.INVALID_TREE); if (children.any { it !in normalized } || children.distinct().size != children.size) reject(ChatGptImportFailure.INVALID_TREE); if (children.any { normalized[it]?.parent != source }) reject(ChatGptImportFailure.INVALID_TREE) }
         val ordered = traverse(roots.single(), normalized)
-        val rawMessages = ordered.mapIndexed { position, source -> source to nodeToMessage(source, normalized.getValue(source), position, created) }
+        val rawMessages = ordered.mapIndexed { position, source -> source to nodeToMessage(source, normalized.getValue(source), position, created, archive) }
         val importableSourceIds = rawMessages.mapNotNull { (source, message) -> message?.let { source } }.toSet()
         fun nearestImportableParent(sourceId: String?): String? {
             var current = sourceId; val seen = mutableSetOf<String>()
@@ -87,18 +99,58 @@ class ChatGptExportJsonAdapter {
         if (candidate.messages.isEmpty()) reject(ChatGptImportFailure.EMPTY_CONTENT)
         return ChatGptImportItem(ChatGptImportItemId.new(), ChatGptImportTaskId("unassigned"), index, candidate)
     }
-    private data class Node(val parent: String?, val children: List<String>?, val role: String?, val parts: List<StrictJsonValue>?, val createdAt: Instant?, val model: String?)
-    private fun parseNode(sourceId: String, obj: StrictJsonValue.Obj): Node { val parent = obj.optionalString("parent")?.safeId(); val children = when (val raw = obj.fields["children"]) { null -> null; is StrictJsonValue.Arr -> raw.values.map { (it as? StrictJsonValue.Str)?.value?.safeId() ?: reject(ChatGptImportFailure.INVALID_TREE) }; else -> reject(ChatGptImportFailure.INVALID_TREE) }; val message = obj.fields["message"] as? StrictJsonValue.Obj ?: return Node(parent, children, null, null, null, null); val role = ((message.fields["author"] as? StrictJsonValue.Obj)?.fields?.get("role") as? StrictJsonValue.Str)?.value; val parts = ((message.fields["content"] as? StrictJsonValue.Obj)?.fields?.get("parts") as? StrictJsonValue.Arr)?.values; val time = (message.fields["create_time"] as? StrictJsonValue.Num)?.lexical?.toDoubleOrNull()?.let { Instant.ofEpochMilli((it * 1000).toLong()) }; val model = ((message.fields["metadata"] as? StrictJsonValue.Obj)?.fields?.get("model_slug") as? StrictJsonValue.Str)?.value?.take(120); return Node(parent, children, role, parts, time, model) }
-    private fun traverse(root: String, nodes: Map<String, Node>): List<String> { val seen = linkedSetOf<String>(); fun visit(id: String) { if (!seen.add(id)) reject(ChatGptImportFailure.INVALID_TREE); requireNotNull(nodes.getValue(id).children).forEach(::visit) }; visit(root); if (seen.size != nodes.size) reject(ChatGptImportFailure.INVALID_TREE); return seen.toList() }
-    private fun nodeToMessage(source: String, node: Node, position: Int, fallbackTime: Instant): ChatGptImportMessage? {
+    private data class Node(val parent: String?, val children: List<String>?, val role: String?, val parts: List<StrictJsonValue>?, val createdAt: Instant?, val model: String?, val contentType: String? = null, val hidden: Boolean = false)
+    private fun parseNode(obj: StrictJsonValue.Obj): Node {
+        val parent = obj.optionalString("parent")?.safeId()
+        val children = when (val raw = obj.fields["children"]) {
+            null -> null
+            is StrictJsonValue.Arr -> raw.values.map {
+                (it as? StrictJsonValue.Str)?.value?.safeId() ?: reject(ChatGptImportFailure.INVALID_TREE)
+            }
+            else -> reject(ChatGptImportFailure.INVALID_TREE)
+        }
+        val message = obj.fields["message"] as? StrictJsonValue.Obj ?: return Node(parent, children, null, null, null, null)
+        val author = (message.fields["author"] as? StrictJsonValue.Obj)?.fields
+        val content = (message.fields["content"] as? StrictJsonValue.Obj)?.fields
+        val metadata = (message.fields["metadata"] as? StrictJsonValue.Obj)?.fields
+        val time = (message.fields["create_time"] as? StrictJsonValue.Num)?.lexical?.toDoubleOrNull()
+            ?.let { Instant.ofEpochMilli((it * 1000).toLong()) }
+        return Node(
+            parent = parent,
+            children = children,
+            role = (author?.get("role") as? StrictJsonValue.Str)?.value,
+            parts = (content?.get("parts") as? StrictJsonValue.Arr)?.values,
+            createdAt = time,
+            model = (metadata?.get("model_slug") as? StrictJsonValue.Str)?.value?.take(120),
+            contentType = (content?.get("content_type") as? StrictJsonValue.Str)?.value,
+            hidden = metadata?.get("is_visually_hidden_from_conversation") == StrictJsonValue.Bool(true),
+        )
+    }
+    private fun traverse(root: String, nodes: Map<String, Node>): List<String> {
+        val seen = linkedSetOf<String>()
+        val pending = ArrayDeque(listOf(root))
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (!seen.add(node)) reject(ChatGptImportFailure.INVALID_TREE)
+            pending.addAll(requireNotNull(nodes.getValue(node).children).asReversed())
+        }
+        if (seen.size != nodes.size) reject(ChatGptImportFailure.INVALID_TREE)
+        return seen.toList()
+    }
+    private fun nodeToMessage(source: String, node: Node, position: Int, fallbackTime: Instant, archive: Boolean): ChatGptImportMessage? {
         val role = when (node.role) {
             "user" -> MessageRole.USER; "assistant" -> MessageRole.ASSISTANT; "tool" -> MessageRole.TOOL
             null -> return null; else -> reject(ChatGptImportFailure.UNSUPPORTED_ROLE)
         }
-        // Official exports interleave ordinary text with multimodal objects and private
-        // thought/reasoning records.  Keep only explicit string parts; a non-text node is skipped
-        // locally rather than causing its whole conversation to disappear or exposing hidden data.
-        val text = node.parts.orEmpty().filterIsInstance<StrictJsonValue.Str>().joinToString("\n") { it.value }.trim()
+        if (archive && (node.hidden || node.contentType == "thoughts" || node.contentType == "reasoning_recap")) return null
+        val text = node.parts.orEmpty().mapNotNull { part ->
+            if (part is StrictJsonValue.Str) return@mapNotNull part.value
+            if (!archive || node.contentType != "multimodal_text" || role == MessageRole.TOOL) return@mapNotNull null
+            val fields = (part as? StrictJsonValue.Obj)?.fields ?: return@mapNotNull null
+            if ((fields["content_type"] as? StrictJsonValue.Str)?.value == "audio_transcription") {
+                (fields["text"] as? StrictJsonValue.Str)?.value ?: reject(ChatGptImportFailure.UNSUPPORTED_CONTENT)
+            } else null
+        }.joinToString("\n").trim()
         if (text.isEmpty()) return null
         return ChatGptImportMessage(source, node.parent, position, role, text, node.createdAt ?: fallbackTime, node.model)
     }

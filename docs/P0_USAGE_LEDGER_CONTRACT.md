@@ -18,7 +18,7 @@
 authorized accounting owner → immutable entry → platform append-only store → read model
 ```
 
-Android 的独立 `RoomUsageLedgerRepository` 未注入 `AppContainer`，普通聊天实际计量沿 `ChatCallAccounting` 及其持久化投影。Desktop 的 `usage_ledger_v1::Ledger` 已由 workspace 生产 owner 记录普通调用与标题等事实，再通过 IPC 读取；`usage_ledger_call_metadata` 的附属元数据事务与重开恢复遵循费用合同。不能把 Android 独立内核的接线状态扩大到 Desktop，或将旧 sidecar 定位解释为整机无真实计量。
+Android 的普通聊天经 `ChatCallAccounting` 及其持久化投影计量。独立 `RoomUsageLedgerRepository` 由 `RoomCompareBranchExecutionPorts` 持有，接入 AppContainer 的 Compare 兼容执行组合，适用其自身入口和权限边界。Desktop 的 `usage_ledger_v1::Ledger` 已由 workspace 生产 owner 记录普通调用与标题等事实，再通过 IPC 读取；`usage_ledger_call_metadata` 的附属元数据事务与重开恢复遵循费用合同。不能把 Android 独立内核的接线状态扩大到 Desktop，或将旧 sidecar 定位解释为整机无真实计量。
 
 ## 字段白名单与隐私
 

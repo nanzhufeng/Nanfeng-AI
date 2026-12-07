@@ -28,10 +28,10 @@ import { CUSTOM_INSTRUCTIONS_MAX_LENGTH, DESKTOP_SETTINGS_CAPABILITIES, DesktopP
 import { applyDesktopThemeToRoot } from './desktop-theme-owner.mjs';
 import { parseC16Preview } from './c16-theme-matrix-fixture.mjs';
 import { MODEL_SERVICE_PREVIEW_SETTINGS } from './android-settings-shell.mjs';
-import { bestSearchHistoryMatch } from './desktop-search-page.mjs';
+import { bestSearchHistoryMatch, isSearchCompositionKey, patchDesktopSearchPage } from './desktop-search-page.mjs';
 import { attachmentPreviewCapability } from './desktop-attachment-preview-owner.mjs';
 import { imagePreviewNavigation, imagePreviewTargetId, relatedImageIds } from './image-preview-navigation.mjs';
-import { resolveSearchResultAnchor } from './search-result-anchor.mjs';
+import { markSearchPhrase, resolveSearchPageButton, resolveSearchPageHit, resolveSearchResultAnchor, searchPhraseMatches, searchPhraseRange } from './search-result-anchor.mjs';
 import { createC08BrowserSearchPage } from './c08-search-preview-fixture.mjs';
 import { createC09ReminderPreviewDraft, createC09ReminderPreviewProjection } from './c09-reminder-preview-fixture.mjs';
 import { createC10ImportedPreviewTask, createC10TranscriptionPreviewProjection } from './c10-transcription-preview-fixture.mjs';
@@ -504,19 +504,88 @@ function recomputeConversationFind({ resetIndex = false } = {}) {
   else state.conversationFindIndex = Math.min(state.conversationFindIndex, Math.max(0, state.conversationFindMatches.length - 1));
 }
 
-function focusCurrentFindMatch() {
+let activeResultFind = null;
+function paintResultFindProgress(bar, index, count) {
+  const progress = bar.querySelector('[data-conversation-find-progress]');
+  const label = `${index + 1} / ${count}`;
+  if (progress && progress.textContent !== label) progress.textContent = label;
+  for (const button of bar.querySelectorAll('[data-action="conversation-find-previous"], [data-action="conversation-find-next"]')) {
+    button.hidden = count < 2;
+    button.disabled = count < 2 || (index >= 0 && (button.dataset.action === 'conversation-find-previous' ? index === 0 : index === count - 1));
+  }
+}
+
+function paintResultFind({ step = 0, jump = false } = {}) {
+  const conversationId = state.selectedConversationId;
   const query = state.conversationFindQuery;
+  const bar = !state.searchPanel && state.searchReturnActive && query && app.querySelector('[data-search-hit-navigation]');
+  const owner = bar && app.querySelector(`.chat-scroll[data-conversation-id="${CSS.escape(conversationId || '')}"]`);
+  const workspaceId = state.current?.summary?.id;
+  const previous = activeResultFind;
+  if (!step && !jump && owner && previous?.owner === owner && previous.query === query && previous.snapshot === state.current
+      && previous.highlight?.marks.every(mark => owner.contains(mark))) {
+    paintResultFindProgress(bar, previous.index, previous.count);
+    return true;
+  }
+  previous?.highlight?.clear();
+  activeResultFind = null;
+  if (!owner) return false;
+
+  const matches = [];
+  for (const message of owner.querySelectorAll('.chat-message[data-message-id]')) {
+    const body = message.querySelector('.chat-message-body');
+    let occurrence = 0;
+    for (const match of searchPhraseMatches(body, query)) {
+      if (!searchPhraseRange(match).getClientRects().length) continue;
+      matches.push({ messageId: message.dataset.messageId, occurrence: occurrence++, match });
+    }
+  }
+  const retained = previous?.query === query && previous.conversationId === conversationId && previous.workspaceId === workspaceId
+    ? matches.findIndex(item => item.messageId === previous.messageId && item.occurrence === previous.occurrence)
+    : -1;
+  const origin = matches.findIndex(item => item.messageId === state.searchAnchorMessageId);
+  const current = retained < 0 ? origin : retained;
+  const index = !matches.length ? -1 : current >= 0
+    ? (current + step + matches.length) % matches.length
+    : step > 0 ? 0 : step < 0 ? matches.length - 1 : -1;
+  const selected = matches[index];
+  paintResultFindProgress(bar, index, matches.length);
+  owner.querySelector('.chat-message.find-active')?.classList.remove('find-active');
+  if (!selected) return false;
+  const highlight = markSearchPhrase(searchPhraseRange(selected.match));
+  if (highlight && jump) {
+    const target = highlight.range.getBoundingClientRect();
+    const viewport = owner.getBoundingClientRect();
+    owner.scrollTop = conversationFindScrollTop({ scrollTop: owner.scrollTop, ownerTop: viewport.top,
+      ownerHeight: viewport.height, targetTop: target.top, targetHeight: target.height });
+  }
+  activeResultFind = { query, conversationId, workspaceId, messageId: selected.messageId, occurrence: selected.occurrence,
+    highlight, owner, snapshot: state.current, index, count: matches.length };
+  return true;
+}
+
+function focusCurrentFindMatch({ focusInput = true } = {}) {
+  const query = state.conversationFindQuery;
+  const conversationId = state.selectedConversationId;
   requestAnimationFrame(() => {
-    if (!state.conversationFindOpen || state.conversationFindQuery !== query) return;
+    if (!state.conversationFindOpen || state.searchPanel || state.selectedConversationId !== conversationId || state.conversationFindQuery !== query) return;
+    if (state.searchReturnActive) { paintResultFind({ jump: true }); return; }
     const input = document.querySelector('#conversation-find-input');
-    if (input && document.activeElement !== input) {
+    if (focusInput && input && document.activeElement !== input) {
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
     }
     const match = state.conversationFindMatches[state.conversationFindIndex];
-    const message = match ? document.querySelector(`[data-message-id="${CSS.escape(match.messageId)}"]`) : null;
-    const owner = message?.closest('.chat-scroll[data-scroll-owner="message-list"]');
-    const target = message?.querySelector('.chat-message-body mark') || message;
+    const owner = document.querySelector(`.chat-scroll[data-conversation-id="${CSS.escape(conversationId || '')}"]`);
+    const message = match && owner?.querySelector(`[data-message-id="${CSS.escape(match.messageId)}"]`);
+    const previouslyActive = owner?.querySelector('.chat-message.find-active');
+    if (previouslyActive !== message) previouslyActive?.classList.remove('find-active');
+    message?.classList.add('find-active');
+    const ordinal = state.conversationFindMatches.slice(0, state.conversationFindIndex).filter(item => item.messageId === match?.messageId).length;
+    const mark = message?.querySelectorAll('.chat-message-body mark')[ordinal];
+    owner?.querySelector('.chat-find-current')?.classList.remove('chat-find-current');
+    mark?.classList.add('chat-find-current');
+    const target = mark || message;
     if (!owner || !target) return;
     const ownerBounds = owner.getBoundingClientRect();
     const targetBounds = target.getBoundingClientRect();
@@ -659,7 +728,7 @@ function p6hDiagnosticMarker(event) {
 app.addEventListener('pointerdown', p6hDiagnosticMarker, true);
 app.addEventListener('click', p6hDiagnosticMarker, true);
 app.addEventListener('keydown', p6hDiagnosticMarker, true);
-state.chatSearch = '';
+state.chatSearch = ''; state.searchSubmittedQuery = '';
 let overlayFocusReturn = null;
 function rememberOverlayTrigger(target) {
   overlayFocusReturn = target ? ['action', 'messageId', 'entryId', 'id', 'attachmentId']
@@ -1809,7 +1878,7 @@ const bytes = value => {
 };
 const intent = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const icon = (path, label) => `<svg aria-hidden="true" viewBox="0 0 24 24"><title>${label}</title><path d="${path}"/></svg>`;
-let fullSearchDebounce = null;
+let composingFullSearchInput = null;
 let fullSearchGeneration = 0;
 let fullSearchRequestId = 0;
 let fullSearchCategoryFrame = null;
@@ -1856,7 +1925,6 @@ function currentTranscriptRetention(data) {
     lastMessageRuntimeState: last.runtimeState,
     findOpen: state.conversationFindOpen,
     findQuery: state.conversationFindQuery,
-    findIndex: state.conversationFindIndex,
     contextSelectionRecords: state.contextSelectionRecords,
     productSettings: state.productSettings,
     settingsCapabilities: state.settingsCapabilities,
@@ -1878,7 +1946,6 @@ function canRetainTranscript(previous, next) {
     && previous.lastMessageRuntimeState === next.lastMessageRuntimeState
     && previous.findOpen === next.findOpen
     && previous.findQuery === next.findQuery
-    && previous.findIndex === next.findIndex
     && previous.contextSelectionRecords === next.contextSelectionRecords
     && previous.productSettings === next.productSettings
     && previous.settingsCapabilities === next.settingsCapabilities
@@ -2067,7 +2134,61 @@ function withFullSearchDeadline(promise, requestId, timeoutMillis = 8_000) {
 let fullSearchRepairPending = false;
 const fullSearchResultCache = createSearchResultCache();
 let fullSearchCacheScope = '';
-async function runFullSearch({ recordHistory = false, restoreScroll = false, inPlace = false, append = false } = {}) {
+let searchHistoryQueue = Promise.resolve();
+let searchHistoryRequest = 0;
+
+function updateFullSearchHistory(operation, query = '') {
+  const owner = state;
+  const workspaceId = owner.current?.summary?.id;
+  if (!native || !workspaceId) return;
+  if (owner.searchHistoryWorkspaceId !== workspaceId) {
+    owner.searchHistoryWorkspaceId = workspaceId;
+    owner.searchHistory = [];
+  }
+  const focusAfterDelete = operation === 'delete' && document.activeElement?.matches('[data-action="delete-search-history-entry"]');
+  const deletedIndex = focusAfterDelete ? owner.searchHistory.indexOf(query) : -1;
+  owner.searchHistoryStatus = 'loading';
+  const request = ++searchHistoryRequest;
+  const currentWorkspace = () => state === owner && state.current?.summary?.id === workspaceId;
+  const currentRequest = () => request === searchHistoryRequest && currentWorkspace();
+  searchHistoryQueue = searchHistoryQueue.then(async () => {
+    if (operation === 'read' && !currentWorkspace()) return;
+    let history;
+    if (operation === 'clear') {
+      await invoke('clear_desktop_local_search_history', { workspaceId }, owner);
+      history = [];
+    } else if (operation === 'record') {
+      history = await invoke('record_desktop_local_search_history', { workspaceId, query }, owner);
+    } else if (operation === 'delete') {
+      history = await invoke('delete_desktop_local_search_history_entry', { workspaceId, query }, owner);
+    } else {
+      history = await invoke('read_desktop_local_search_history', { workspaceId }, owner);
+    }
+    if (!currentRequest()) return;
+    owner.searchHistory = history;
+    owner.searchHistoryHighlighted = bestSearchHistoryMatch(owner.chatSearch, history);
+    owner.searchHistoryStatus = '';
+    if (owner.searchPanel && owner.searchHistoryOpen) {
+      if (operation === 'clear') focusSearchAfterHistoryClear();
+      else {
+        render();
+        if (focusAfterDelete) queueMicrotask(() => {
+          if (!currentRequest() || !owner.searchHistoryOpen || document.activeElement !== document.body) return;
+          const entries = document.querySelectorAll('.desktop-search-history-panel [data-action="fill-search-history"]');
+          const next = entries[Math.max(0, Math.min(deletedIndex, entries.length - 1))]
+            || document.querySelector('.desktop-search-dock [data-action="open-search-history"]');
+          next?.focus();
+        });
+      }
+    }
+  }).catch(() => {
+    if (!currentRequest()) return;
+    owner.searchHistoryStatus = 'error';
+    if (owner.searchPanel && owner.searchHistoryOpen) render();
+  });
+}
+
+async function runFullSearch({ restoreScroll = false, inPlace = false, append = false } = {}) {
   const generation = ++fullSearchGeneration;
   const requestId = ++fullSearchRequestId;
   // This command may arrive after the query command. Cancel only older
@@ -2076,7 +2197,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
   const cacheScope = JSON.stringify([state.workspaces, state.current?.summary]);
   if (cacheScope !== fullSearchCacheScope) { fullSearchResultCache.clear(); fullSearchCacheScope = cacheScope; }
   const offset = append ? (state.searchPage?.hits?.length || 0) : 0;
-  const searchArgs = { query: state.chatSearch, category: state.searchCategory || 'all', sortMode: state.searchSortMode, fileType: state.searchCategory === 'file' ? state.searchFileType : 'all', offset };
+  const searchArgs = { query: state.searchSubmittedQuery || '', category: state.searchCategory || 'all', sortMode: state.searchSortMode, fileType: state.searchCategory === 'file' ? state.searchFileType : 'all', offset };
   const cachedPage = native ? fullSearchResultCache.get(searchArgs) : null;
   state.searchPanel = true;
   state.searchLoading = !append && !cachedPage;
@@ -2084,6 +2205,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
   if (cachedPage) {
     state.searchPage = append ? { ...cachedPage, hits: [...(state.searchPage?.hits || []), ...(cachedPage.hits || [])] } : cachedPage;
     state.searchResults = state.searchPage.hits;
+    state.searchResultsQuery = searchArgs.query;
   }
   state.searchError = '';
   state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, state.searchHistory);
@@ -2095,19 +2217,18 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
   if (!native) {
     state.searchLoading = false;
     state.searchPage = createC08BrowserSearchPage({
-      query: state.chatSearch,
+      query: searchArgs.query,
       category: state.searchCategory || 'all',
       sortMode: state.searchSortMode,
       fileType: state.searchFileType,
     });
     state.searchResults = state.searchPage.hits;
+    state.searchResultsQuery = searchArgs.query;
     state.searchError = '';
     state.searchEvidenceLabel = '只读视觉样本 · 不代表 Desktop SQLite 实值';
     render();
     queueMicrotask(() => {
-      const input = document.querySelector('#full-search-input');
-      if (!restoreScroll && !inPlace) input?.focus({ preventScroll: true });
-      restoreFullSearchScroll();
+      if (restoreScroll) restoreFullSearchScroll();
     });
     return;
   }
@@ -2116,7 +2237,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
     // retained only as a UI guard for already-delivered renderer work.
     if (generation !== fullSearchGeneration) return;
     const pending = invoke('query_desktop_local_index', { args: {
-      query: state.chatSearch,
+      query: searchArgs.query,
       category: state.searchCategory || 'all',
       sortMode: state.searchSortMode,
       fileType: state.searchCategory === 'file' ? state.searchFileType : 'all',
@@ -2130,6 +2251,7 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
     if (cachedPage || append) rememberFullSearchScroll();
     state.searchPage = append ? { ...page, hits: [...(state.searchPage?.hits || []), ...(page.hits || [])] } : page;
     state.searchResults = state.searchPage.hits || [];
+    state.searchResultsQuery = searchArgs.query;
     state.searchLoading = false;
     state.searchLoadingMore = false;
     state.searchError = '';
@@ -2146,20 +2268,9 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
     }
     render();
     queueMicrotask(() => {
-      const input = document.querySelector('#full-search-input');
-      if (!restoreScroll && !inPlace) input?.focus({ preventScroll: true });
-      if (inPlace) document.querySelector(`.desktop-search-tabs [data-action="set-search-category"][data-category="${CSS.escape(state.searchCategory)}"]`)?.focus({ preventScroll: true });
-      restoreFullSearchScroll();
+      if (restoreScroll) restoreFullSearchScroll();
       revealFullSearchAttachment();
     });
-    if (recordHistory && !append && state.current && state.chatSearch.trim()) {
-      void invoke('record_desktop_local_search_history', { workspaceId: state.current.summary.id, query: state.chatSearch }).then(history => {
-        if (generation !== fullSearchGeneration) return;
-        state.searchHistory = history;
-        state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, history);
-        render();
-      }).catch(() => {});
-    }
     if (page.indexCurrent === false && !fullSearchRepairPending) {
       fullSearchRepairPending = true;
       void invoke('repair_desktop_local_search_index_if_stale').then(repaired => {
@@ -2176,12 +2287,6 @@ async function runFullSearch({ recordHistory = false, restoreScroll = false, inP
   }
 }
 
-function scheduleFullSearch() {
-  supersedeFullSearch();
-  if (fullSearchDebounce !== null) window.clearTimeout(fullSearchDebounce);
-  fullSearchDebounce = window.setTimeout(() => { fullSearchDebounce = null; void runFullSearch(); }, state.chatSearch.trim() ? 180 : 0);
-}
-
 function openFullSearch(category = 'all') {
   state.searchCategory = category;
   state.searchSortMode = 'default';
@@ -2190,42 +2295,50 @@ function openFullSearch(category = 'all') {
   state.searchHistoryOpen = false;
   state.searchHistoryManuallyOpened = false;
   state.searchScrollSnapshot = null;
-  const nextGeneration = fullSearchGeneration + 1;
+  updateFullSearchHistory('read');
   void runFullSearch();
-  if (native && state.current) {
-    void invoke('read_desktop_local_search_history', { workspaceId: state.current.summary.id })
-      .then(history => {
-        if (!state.searchPanel || fullSearchGeneration !== nextGeneration) return;
-        state.searchHistory = history;
-        state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, history);
-        render();
-      })
-      .catch(() => {});
+  app.querySelector('#full-search-input')?.focus({ preventScroll: true });
+}
+
+function rememberFullSearchScroll(entryId = null, workspaceId = null) {
+  const owner = document.querySelector('[data-search-scroll-owner]');
+  const target = resolveSearchPageButton(owner, { entryId, workspaceId });
+  state.searchScrollSnapshot = { top: owner?.scrollTop || 0, entryId, workspaceId, entryOffset: target ? target.offsetTop - owner.scrollTop : null };
+}
+
+function restoreFullSearchScroll({ focusResult = false } = {}) {
+  const owner = document.querySelector('[data-search-scroll-owner]');
+  if (!owner || !state.searchScrollSnapshot) return;
+  const target = resolveSearchPageButton(owner, state.searchScrollSnapshot);
+  if (target && Number.isFinite(state.searchScrollSnapshot.entryOffset)) owner.scrollTop = target.offsetTop - state.searchScrollSnapshot.entryOffset;
+  else owner.scrollTop = state.searchScrollSnapshot.top;
+  if (focusResult) {
+    const button = target?.matches('button') ? target : target?.querySelector('button[data-entry-id]');
+    button?.focus({ preventScroll: true });
   }
 }
 
-function rememberFullSearchScroll(entryId = null) {
-  const owner = document.querySelector('[data-search-scroll-owner]');
-  const target = entryId && owner ? owner.querySelector(`[data-search-entry-id="${CSS.escape(entryId)}"], [data-entry-id="${CSS.escape(entryId)}"]`) : null;
-  state.searchScrollSnapshot = { top: owner?.scrollTop || 0, entryId, entryOffset: target ? target.offsetTop - owner.scrollTop : null };
-}
-
-function restoreFullSearchScroll() {
-  const owner = document.querySelector('[data-search-scroll-owner]');
-  if (!owner || !state.searchScrollSnapshot) return;
-  const target = state.searchScrollSnapshot.entryId ? owner.querySelector(`[data-search-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"], [data-entry-id="${CSS.escape(state.searchScrollSnapshot.entryId)}"]`) : null;
-  if (target && Number.isFinite(state.searchScrollSnapshot.entryOffset)) owner.scrollTop = target.offsetTop - state.searchScrollSnapshot.entryOffset;
-  else owner.scrollTop = state.searchScrollSnapshot.top;
-}
-
 async function submitLocalSearch() {
+  if (composingFullSearchInput?.isConnected) return;
+  state.searchSubmittedQuery = state.chatSearch.trim();
+  state.searchScrollSnapshot = null;
+  app.querySelector('[data-search-scroll-owner]')?.scrollTo(0, 0);
   state.searchHistoryOpen = false;
   state.searchHistoryManuallyOpened = false;
-  await runFullSearch({ recordHistory: true });
+  if (state.searchSubmittedQuery && !state.temporaryConversation) {
+    updateFullSearchHistory('record', state.searchSubmittedQuery);
+  }
+  await runFullSearch();
 }
 
-function fullSearchHit(entryId) {
-  return state.searchPage?.hits?.find(hit => hit.entryId === entryId) || null;
+function fullSearchHit(entryId, workspaceId) {
+  return resolveSearchPageHit(state.searchPage?.hits || [], entryId, workspaceId);
+}
+
+function fullSearchHitForControl(target) {
+  const workspaceId = target.dataset.workspaceId || target.closest('[data-thumbnail-workspace-id]')?.dataset.thumbnailWorkspaceId;
+  const dialogHit = state.dialog?.hit;
+  return !workspaceId && dialogHit?.entryId === target.dataset.entryId ? dialogHit : fullSearchHit(target.dataset.entryId, workspaceId);
 }
 
 function fullSearchRevealHit(target = state.searchRevealTarget) {
@@ -2268,7 +2381,8 @@ async function loadSearchWorkspace(workspaceId) {
 
 async function locateSearchHit(hit) {
   if (!hit) return;
-  rememberFullSearchScroll(hit.entryId);
+  const query = hit.contentKind === 'TEXT' ? String(state.searchResultsQuery ?? state.chatSearch ?? '').trim() : '';
+  rememberFullSearchScroll(hit.entryId, hit.workspaceId);
   try {
     await loadSearchWorkspace(hit.workspaceId);
     if (String(hit.conversationId || '').startsWith('transcription-task:')) {
@@ -2303,12 +2417,20 @@ async function locateSearchHit(hit) {
     state.searchReturnActive = true;
     state.searchPanel = false;
     state.pane = state.dataArea === 'WORK' ? 'work' : 'chat';
+    state.conversationFindOpen = Boolean(query);
+    state.conversationFindQuery = query;
+    if (query) {
+      recomputeConversationFind({ resetIndex: true });
+      const matchIndex = state.conversationFindMatches.findIndex(match => match.messageId === hit.messageId);
+      if (matchIndex >= 0) state.conversationFindIndex = matchIndex;
+    }
     render();
     queueMicrotask(() => {
       if (state.pane !== 'chat' || state.selectedConversationId !== hit.conversationId) return;
+      if (query && paintResultFind({ jump: true })) return;
       const { target } = resolveSearchResultAnchor(document, hit);
       target?.scrollIntoView({ block: 'center', inline: 'nearest' });
-      if (target) { target.classList.add('search-anchor-flash'); window.setTimeout(() => target.classList.remove('search-anchor-flash'), 1600); }
+      if (target && hit.attachmentId) { target.classList.add('search-anchor-flash'); window.setTimeout(() => target.classList.remove('search-anchor-flash'), 1600); }
     });
   } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error;
     state.searchPanel = true;
@@ -2319,7 +2441,7 @@ async function locateSearchHit(hit) {
 
 async function openSearchAttachment(hit) {
   if (!hit?.attachmentId) return;
-  rememberFullSearchScroll(hit.entryId);
+  rememberFullSearchScroll(hit.entryId, hit.workspaceId);
   return openAttachmentPreview(hit, hit.workspaceId);
 }
 const icons = { check: 'M20 6 9 17l-5-5', workspace: 'M3 5.5A2.5 2.5 0 0 1 5.5 3H10l2 2h6.5A2.5 2.5 0 0 1 21 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z', conversation: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11L7 20v-4H6.5A2.5 2.5 0 0 1 4 13.5z', knowledge: 'M5 3.5h11A3 3 0 0 1 19 6.5v13l-6.5-3-6.5 3v-13a3 3 0 0 1 3-3z', import: 'M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3', export: 'M12 15V3m0 0 4 4m-4-4L8 7M5 17v3h14v-3', download: 'M12 3v12m0 0 4-4m-4 4-4-4M5 19h14', copy: 'M9 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3M5 9h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z', close: 'M6 6l12 12M18 6 6 18', chevronLeft: 'm14.5 5-7 7 7 7', chevronRight: 'm9.5 5 7 7-7 7', undo: 'M9 7 4 12l5 5M5 12h9a5 5 0 1 1 0 10', redo: 'm15 7 5 5-5 5m4-5h-9a5 5 0 1 0 0 10', trash: 'M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2M6 7l1 14h10l1-14', plus: 'M12 5v14M5 12h14', edit: 'm4 16 9-9 3 3-9 9H4zM14 6l2-2 3 3-2 2', info: 'M12 17v-6m0-3.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', branch: 'M5 4v4c0 1.1.9 2 2 2h12m0 0-3-3m3 3-3 3M5 4v12c0 1.1.9 2 2 2h12m0 0-3-3m3 3-3 3', link: 'M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1m3.1 5.9a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 9 20l1.1-1.1' };
@@ -2342,7 +2464,11 @@ function dialog() {
       const label = sourceDisplayTitle({ href, label: source?.label });
       return `<button type="button" class="source-link-row" data-action="open-source-link" data-href="${escape(href)}" aria-label="在浏览器打开来源：${escape(label)}">${sharedIcon(sharedIcons.globe, '打开来源')}<span><strong>${escape(label)}</strong><small>${escape(href)}</small></span></button>`;
     }).filter(Boolean).join('');
-    return `<div class="scrim"><section class="dialog source-links-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">来源网站</h2><div class="source-links-list">${sourceRows || '<p class="empty-copy">没有可安全打开的来源网站。</p>'}</div><div class="dialog-actions"><button class="primary" data-action="close-dialog">关闭</button></div></section></div>`;
+    const { loading, failure, replyWide } = state.dialog;
+    const status = loading ? '<p role="status">正在从本机导入包读取来源…</p>'
+      : failure ? `<p role="alert">${escape(failure)}</p>`
+      : replyWide ? '<p role="status">以下含原回复的其他来源。</p>' : '';
+    return `<div class="scrim"><section class="dialog source-links-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">来源网站</h2><div class="source-links-list">${status}${sourceRows || (loading || failure ? '' : '<p class="empty-copy">没有可安全打开的来源网站。</p>')}</div><div class="dialog-actions"><button class="primary" data-action="close-dialog">关闭</button></div></section></div>`;
   }
   if (state.dialog?.kind === 'model-credential-saved') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">API Key 已保存</h2><p>API Key 已安全保存在本机。尚未测试连接；请点击“测试连接”确认 API Key 是否可用。</p><div class="dialog-actions"><button class="primary" data-action="close-dialog">知道了</button></div></section></div>`;
   if (state.dialog === 'import') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="关闭">${icon(icons.close, '关闭')}</button><p class="overline">严格预检已通过</p><h2 id="dialog-title">导入为新的独立工作区</h2><p>不会合并或覆盖。正文仅作为不执行的文本 IR。</p><label>新工作区名称<input id="workspace-title" maxlength="120" value="导入工作区"></label><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary" data-action="confirm-import">导入</button></div></section></div>`;
@@ -2356,7 +2482,7 @@ if (state.dialog?.kind === 'memory-summary-editor') return `<div class="scrim cu
   if (state.dialog?.kind === 'memory-summary-delete') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>删除记忆？</h2><p>删除当前记忆摘要；聊天、文件和记忆开关不受影响。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-delete-memory-summary">删除</button></div></section></div>`;
   if (state.dialog?.kind === 'memory-summary-disable') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>关闭记忆摘要生成和应用？</h2><p>停止生成和使用记忆摘要；已保存内容不会删除。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-disable-memory-summary">关闭</button></div></section></div>`;
   if (state.dialog?.kind === 'model-settings-feedback') return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="model-feedback-title"><h2 id="model-feedback-title">${state.dialog.failed ? '操作未完成' : '操作完成'}</h2><p>${escape(state.dialog.message)}</p><div class="dialog-actions"><button class="primary" data-action="close-dialog">知道了</button></div></section></div>`;
-  if (state.dialog?.kind === 'custom-instructions-fullscreen') return `<div class="scrim custom-instructions-scrim"><section class="dialog custom-instructions-fullscreen" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><header><button class="icon-button" data-action="close-dialog" aria-label="关闭全屏自定义指令编辑">${icon(icons.close, '关闭')}</button><h2 id="dialog-title">自定义指令</h2><button class="icon-button" data-action="save-custom-instructions-fullscreen" aria-label="保存自定义指令" title="保存">${icon(icons.check, '保存')}</button></header><label class="android-settings-field"><span>自定义指令</span><textarea id="personalization-instructions-fullscreen" maxlength="${CUSTOM_INSTRUCTIONS_MAX_LENGTH}" placeholder="希望南枫 AI 如何回答你">${escape(state.personalizationDraft.customInstructions || '')}</textarea><small>${String(state.personalizationDraft.customInstructions || '').length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字</small></label></section></div>`;
+  if (state.dialog?.kind === 'custom-instructions-fullscreen') return `<div class="scrim custom-instructions-scrim"><section class="dialog custom-instructions-fullscreen" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><header><button class="icon-button" data-action="close-dialog" aria-label="关闭全屏自定义指令编辑">${icon(icons.close, '关闭')}</button><h2 id="dialog-title">自定义指令</h2><button class="icon-button settings-save-action" data-action="save-custom-instructions-fullscreen" ${canSavePersonalization() ? '' : 'disabled'} aria-label="保存自定义指令" title="保存">${icon(icons.check, '保存')}</button></header><label class="android-settings-field"><span>自定义指令</span><textarea id="personalization-instructions-fullscreen" maxlength="${CUSTOM_INSTRUCTIONS_MAX_LENGTH}" placeholder="希望南枫 AI 如何回答你">${escape(state.personalizationDraft.customInstructions || '')}</textarea><small>${String(state.personalizationDraft.customInstructions || '').length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字</small></label></section></div>`;
   if (state.dialog?.kind === 'reminder-delete') { const item = state.dialog.item; return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true"><h2>删除这个提醒计划？</h2><p>将删除“${escape(item.title)}”及其本机执行记录；操作不可撤销，运行中的请求会请求停止。</p><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary danger" data-action="confirm-delete-reminder-plan" data-id="${escape(item.planId)}">删除计划</button></div></section></div>`; }
   if (state.dialog.kind === 'memory') { const item = state.dialog.item; return `<div class="scrim"><section class="dialog edit-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="取消">${icon(icons.close, '关闭')}</button><p class="overline">本地 revision 写入</p><h2 id="dialog-title">${item ? '编辑 Memory' : '新建 Memory'}</h2><p>Memory 仅是本地文本 IR，不会进入 Prompt 或网络。</p><label>正文<textarea id="memory-body" maxlength="2000000">${escape(item?.body || '')}</textarea></label><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary" data-action="save-memory">保存 ⌘S</button></div></section></div>`; }
   if (state.dialog.kind === 'relation') { const data = workspace(); const items = active(data, 'knowledge'); const options = items.map(item => `<option value="${escape(item.id)}">${escape(item.title)} · r${item.revision}</option>`).join(''); return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="取消">${icon(icons.close, '关闭')}</button><p class="overline">显式本地 relation</p><h2 id="dialog-title">建立 Knowledge 关系</h2><p>仅同一活动 scope 的两条 Knowledge 可建立；不会自动关联或去重。</p><label>来源<select id="relation-from">${options}</select></label><label>目标<select id="relation-to">${options}</select></label><label>类型<select id="relation-kind"><option value="RELATED">RELATED（对称）</option><option value="DERIVED_FROM">DERIVED_FROM</option><option value="REFERENCES">REFERENCES</option></select></label><div class="dialog-actions"><button data-action="close-dialog">取消</button><button class="primary" data-action="save-relation" ${items.length < 2 ? 'disabled' : ''}>建立关系</button></div></section></div>`; }
@@ -2674,19 +2800,31 @@ function writeProductSettings(patch) {
   });
 }
 
+const PERSONALIZATION_FIELDS = ['tone', 'nickname', 'occupation', 'customInstructions'];
+
+function canSavePersonalization() {
+  return Boolean(state.personalizationDirty && state.settingsCapabilities.ordinaryChatPersonalization);
+}
+
 async function savePersonalization() {
-  if (!state.settingsCapabilities.ordinaryChatPersonalization) return;
-  const previous = state.productSettings;
+  if (!canSavePersonalization()) return;
+  const owner = state;
+  const dialog = owner.dialog;
+  const patch = Object.fromEntries(PERSONALIZATION_FIELDS.map(key => [key, owner.personalizationDraft[key]]));
   try {
-    await persistNativeAppSettings({}, Object.fromEntries(['tone', 'nickname', 'occupation', 'customInstructions'].map(key => [key, state.personalizationDraft[key]])));
-    state.personalizationDraft = { ...state.productSettings };
-    state.personalizationDirty = false;
-    if (state.dialog?.kind === 'custom-instructions-fullscreen') state.dialog = null;
+    await persistNativeAppSettings({}, patch);
+    if (state !== owner) return;
+    owner.personalizationDirty = PERSONALIZATION_FIELDS.some(key => owner.personalizationDraft[key] !== owner.productSettings[key]);
+    if (PERSONALIZATION_FIELDS.every(key => owner.personalizationDraft[key] === patch[key])) {
+      owner.personalizationDraft = { ...owner.productSettings };
+      owner.personalizationDirty = false;
+      if (owner.dialog === dialog && dialog?.kind === 'custom-instructions-fullscreen') owner.dialog = null;
+    }
     showTransientToast('个性化设置已保存。');
     state.status = '';
     state.error = '';
-  } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error;
-    state.productSettings = previous;
+  } catch (error) {
+    if (state !== owner || error?.code === 'STALE_DATA_AREA') return;
     state.error = `个性化设置未保存：${String(error)}`;
     showTransientToast(state.error, 'error');
   }
@@ -2808,7 +2946,7 @@ app.addEventListener('click', async event => {
   event.preventDefault();
   event.stopImmediatePropagation();
   const category = target.dataset.category || 'all';
-  state.chatSearch = '';
+  state.chatSearch = ''; state.searchSubmittedQuery = '';
   state.pane = state.dataArea === 'WORK' ? 'work' : 'chat';
   state.profileOpen = false;
   state.error = '';
@@ -3074,9 +3212,10 @@ app.addEventListener('input', event => {
   } else if (event.target.id === 'personalization-nickname' || event.target.id === 'personalization-occupation' || event.target.id === 'personalization-instructions' || event.target.id === 'personalization-instructions-fullscreen') {
     const key = event.target.id === 'personalization-nickname' ? 'nickname' : event.target.id === 'personalization-occupation' ? 'occupation' : 'customInstructions';
     state.personalizationDraft = { ...state.personalizationDraft, [key]: event.target.value };
-    state.personalizationDirty = true;
-    const save = document.querySelector('[data-action="save-personalization"]');
-    if (save) save.disabled = false;
+    state.personalizationDirty = PERSONALIZATION_FIELDS.some(field => state.personalizationDraft[field] !== state.productSettings[field]);
+    for (const save of app.querySelectorAll('[data-action="save-personalization"], [data-action="save-custom-instructions-fullscreen"]')) {
+      save.disabled = !canSavePersonalization();
+    }
     if (key === 'customInstructions') {
       const counter = event.target.closest('.android-settings-field, .custom-instructions-fullscreen')?.querySelector('small');
       if (counter) counter.textContent = `${event.target.value.length} / ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} 字`;
@@ -3748,10 +3887,11 @@ function renderUnified() {
     .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft })) : [];
   if (retainedPreview) retainedPreview.remove();
   app.className = `app-shell chat-first ${standaloneWorkspacePage ? 'workspace-standalone-shell' : ''} ${visiblePane === 'settings' ? 'settings-mode' : ''} ${sidebarWorkMode ? 'work-mode' : ''} ${state.sidebarOpen ? 'fallback-sidebar-open' : ''} ${state.searchPanel ? 'search-mode' : ''}`;
-  const nextShellHtml = renderChatFirstShell({ data, native, selectedConversationId: state.selectedConversationId, settingsConversationReturn: state.settingsConversationReturn, composerDraft: state.composerDraft, composerAttachments: state.composerAttachments, temporaryConversation: state.temporaryConversation, chatSearch: state.chatSearch, searchResults: state.searchResults, searchPanel: state.searchPanel, searchCategory: state.searchCategory, searchHistory: state.searchHistory, searchHistoryOpen: state.searchHistoryOpen, searchLoadingMore: state.searchLoadingMore, profileOpen: state.profileOpen, sidebarOpen: state.sidebarOpen, railCollapsed: state.railCollapsed, sidebarWidth: state.sidebarWidth, settingsSection: state.settingsSection, settingsSearch: state.settingsSearch, settingsPicker: state.settingsPicker, productSettings: state.productSettings, conversationPreferences: state.conversationPreferences, personalizationDraft: state.personalizationDraft, personalizationDirty: state.personalizationDirty, memorySummaryNotice: state.memorySummaryNotice, modelServiceSettings: state.modelServiceSettings, modelProviderId: state.modelProviderId, modelServiceDraft: state.modelServiceDraft, modelCredentialDraft: state.modelCredentialDraft, modelCredentialEdited: state.modelCredentialEdited, modelCredentialVisible: state.modelCredentialVisible, modelSettingsSaving: state.modelSettingsSaving, modelSettingsTesting: state.modelSettingsTesting, modelSettingsNotice: state.modelSettingsNotice, modelSettingsError: state.modelSettingsError, usageLedger: state.usageLedger, usageSection: state.usageSection, contextSelectionRecords: state.contextSelectionRecords, diagnosticRecords: state.diagnosticRecords, invocationRecords: state.invocationRecords, privacyInventory: state.privacyInventory, localBackup: state.localBackup, accountSync: state.accountSync, accountRecovery: state.accountRecovery, settingsCapabilities: state.settingsCapabilities, reminders: state.reminders, reminderNotificationPermission: state.reminderNotificationPermission, reminderNotificationBridge: state.reminderNotificationBridge, backgroundRuntime: state.backgroundRuntime, showArchived: state.showArchived, showDeleted: state.showDeleted, contextMenu: state.contextMenu, assistantMessageMenu: state.assistantMessageMenu, composerAddOpen: state.composerAddOpen, composerAddPage: state.composerAddPage, temporaryModelOpen: state.temporaryModelOpen, p6gModelPickerOpen: state.p6gModelPickerOpen, p6gCatalog: state.p6gCatalog, p6gGlobalDefault: state.p6gGlobalDefault, p6gSelection: state.p6gSelection, pendingNewConversationModelId: newConversationModelId(), chatgptTask: state.chatgptTask, claudeTask: state.claudeTask, p6kTask: state.p6kTask, workMode: sidebarWorkMode, workspaces: state.workspaces, workPanel, pane: visiblePane, status: state.status, error: state.error, connection: state.connection, p6eAcceptance: state.p6eAcceptance, imageThumbnails: state.imageThumbnails, videoThumbnails: state.videoThumbnails, searchAttachmentPreviews: state.searchAttachmentPreviews, assistantImageSelections: state.assistantImageSelections, showScrollToLatest: !state.chatAtLatest, appearance: state.appearance, favoriteConversationIds: state.favoriteConversationIds, unreadConversationIds: state.unreadConversationIds, manualUnreadAtMs: state.manualUnreadAtMs, syncedConversationKeys: new Set(state.accountSync?.syncedConversationKeys || []), conversationFindOpen: state.conversationFindOpen, conversationFindQuery: state.conversationFindQuery, conversationFindMatches: state.conversationFindMatches, conversationFindIndex: state.conversationFindIndex, runtimeInfo: state.runtimeInfo, preserveTranscript: Boolean(retainedTranscript), preserveSidebar: Boolean(retainedSidebar) });
+  const nextShellHtml = renderChatFirstShell({ data, native, selectedConversationId: state.selectedConversationId, settingsConversationReturn: state.settingsConversationReturn, composerDraft: state.composerDraft, composerAttachments: state.composerAttachments, temporaryConversation: state.temporaryConversation, chatSearch: state.chatSearch, searchResults: state.searchResults, searchPanel: state.searchPanel, searchCategory: state.searchCategory, searchHistory: state.searchHistory, searchHistoryOpen: state.searchHistoryOpen, searchHistoryStatus: state.searchHistoryStatus, searchLoadingMore: state.searchLoadingMore, profileOpen: state.profileOpen, sidebarOpen: state.sidebarOpen, railCollapsed: state.railCollapsed, sidebarWidth: state.sidebarWidth, settingsSection: state.settingsSection, settingsSearch: state.settingsSearch, settingsPicker: state.settingsPicker, productSettings: state.productSettings, conversationPreferences: state.conversationPreferences, personalizationDraft: state.personalizationDraft, personalizationDirty: state.personalizationDirty, memorySummaryNotice: state.memorySummaryNotice, modelServiceSettings: state.modelServiceSettings, modelProviderId: state.modelProviderId, modelServiceDraft: state.modelServiceDraft, modelCredentialDraft: state.modelCredentialDraft, modelCredentialEdited: state.modelCredentialEdited, modelCredentialVisible: state.modelCredentialVisible, modelSettingsSaving: state.modelSettingsSaving, modelSettingsTesting: state.modelSettingsTesting, modelSettingsNotice: state.modelSettingsNotice, modelSettingsError: state.modelSettingsError, usageLedger: state.usageLedger, usageSection: state.usageSection, contextSelectionRecords: state.contextSelectionRecords, diagnosticRecords: state.diagnosticRecords, invocationRecords: state.invocationRecords, privacyInventory: state.privacyInventory, localBackup: state.localBackup, accountSync: state.accountSync, accountRecovery: state.accountRecovery, settingsCapabilities: state.settingsCapabilities, reminders: state.reminders, reminderNotificationPermission: state.reminderNotificationPermission, reminderNotificationBridge: state.reminderNotificationBridge, backgroundRuntime: state.backgroundRuntime, showArchived: state.showArchived, showDeleted: state.showDeleted, contextMenu: state.contextMenu, assistantMessageMenu: state.assistantMessageMenu, composerAddOpen: state.composerAddOpen, composerAddPage: state.composerAddPage, temporaryModelOpen: state.temporaryModelOpen, p6gModelPickerOpen: state.p6gModelPickerOpen, p6gCatalog: state.p6gCatalog, p6gGlobalDefault: state.p6gGlobalDefault, p6gSelection: state.p6gSelection, pendingNewConversationModelId: newConversationModelId(), chatgptTask: state.chatgptTask, claudeTask: state.claudeTask, p6kTask: state.p6kTask, workMode: sidebarWorkMode, workspaces: state.workspaces, workPanel, pane: visiblePane, status: state.status, error: state.error, connection: state.connection, p6eAcceptance: state.p6eAcceptance, imageThumbnails: state.imageThumbnails, videoThumbnails: state.videoThumbnails, searchAttachmentPreviews: state.searchAttachmentPreviews, assistantImageSelections: state.assistantImageSelections, showScrollToLatest: !state.chatAtLatest, appearance: state.appearance, favoriteConversationIds: state.favoriteConversationIds, unreadConversationIds: state.unreadConversationIds, manualUnreadAtMs: state.manualUnreadAtMs, syncedConversationKeys: new Set(state.accountSync?.syncedConversationKeys || []), conversationFindOpen: state.conversationFindOpen, conversationFindQuery: state.conversationFindQuery, conversationFindMatches: state.conversationFindMatches, conversationFindIndex: state.conversationFindIndex, runtimeInfo: state.runtimeInfo, preserveTranscript: Boolean(retainedTranscript), preserveSidebar: Boolean(retainedSidebar) });
+  const searchPagePatched = state.searchPanel && patchDesktopSearchPage(app, nextShellHtml, composingFullSearchInput);
   const runtimePatched = runtimeRefresh && commitRuntimeChatShell(app, nextShellHtml);
   const shellPatched = !runtimeRefresh && commitRetainedChatShell(app, nextShellHtml, retainedTranscript, retainedSidebar);
-  if (!runtimePatched && !shellPatched) {
+  if (!searchPagePatched && !runtimePatched && !shellPatched) {
     if (retainedTranscript) retainedTranscript.replaceWith(document.createComment('retained-transcript'));
     if (retainedSidebar) retainedSidebar.replaceWith(document.createComment('retained-sidebar'));
     app.innerHTML = nextShellHtml;
@@ -3769,6 +3909,7 @@ function renderUnified() {
   if (!retainedTranscript) bindAssistantMessageMenuTriggers();
   renderedTranscriptRetention = nextTranscriptRetention;
   renderedSidebarRetention = nextSidebarRetention;
+  if (state.searchReturnActive || activeResultFind) paintResultFind();
   app.style.setProperty('--chat-sidebar-width', `${state.sidebarWidth}px`);
   positionConversationContextMenu();
   positionAssistantMessageMenu();
@@ -3798,7 +3939,7 @@ function renderUnified() {
     if ((!retainedTranscript && !runtimePatched) || state.pendingChatScrollToLatestId || state.pendingChatSendScrollToLatestId) restoreChatScroll();
     restoreSidebarScroll();
     restoreSettingsScroll();
-    if (state.searchPanel) restoreFullSearchScroll();
+    if (state.searchPanel && !searchPagePatched) restoreFullSearchScroll();
     if (state.dialog) document.querySelector('.dialog input, .dialog textarea, .dialog select, .dialog button')?.focus({ preventScroll: true });
     // The menu is rendered after the retained transcript.  WebKit's default
     // focus scroll can otherwise move the surrounding document to the menu's
@@ -4817,9 +4958,9 @@ app.addEventListener('contextmenu', event => {
   event.stopPropagation();
   cancelSearchAttachmentLongPress();
   const entryId = card.dataset.searchEntryId;
-  const hit = fullSearchHit(entryId);
+  const hit = fullSearchHit(entryId, card.dataset.thumbnailWorkspaceId);
   if (!hit) return;
-  rememberFullSearchScroll(entryId);
+  rememberFullSearchScroll(entryId, hit.workspaceId);
   state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(card) };
   render();
 });
@@ -4840,12 +4981,13 @@ app.addEventListener('pointerdown', event => {
   cancelSearchAttachmentLongPress();
   searchAttachmentPressOrigin = { x: event.clientX, y: event.clientY };
   const entryId = card.dataset.searchEntryId;
+  const workspaceId = card.dataset.thumbnailWorkspaceId;
   searchAttachmentLongPressTimer = window.setTimeout(() => {
     searchAttachmentLongPressTimer = null;
-    const hit = fullSearchHit(entryId);
+    const hit = fullSearchHit(entryId, workspaceId);
     if (!hit) return;
     searchAttachmentLongPressTriggered = entryId;
-    rememberFullSearchScroll(entryId);
+    rememberFullSearchScroll(entryId, hit.workspaceId);
     state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(card) };
     render();
   }, 520);
@@ -5687,6 +5829,37 @@ function finishConversationBatchEditing() {
   state.batchSelectedConversationKeys = new Set();
 }
 
+function updateConversationBatchSelection(selected, changedRow = null) {
+  state.batchSelectedConversationKeys = selected;
+  const sidebar = app.querySelector('.chat-sidebar');
+  const controls = sidebar?.querySelector('.chat-sidebar-batch-controls');
+  if (!controls) { render(); return; }
+
+  let count = Number(controls.dataset.batchSelected);
+  const rows = changedRow ? [changedRow] : sidebar.querySelectorAll('.chat-history-row.batch-editing');
+  for (const row of rows) {
+    const checkbox = row.querySelector('.chat-batch-select');
+    const select = row.querySelector('.chat-history-select');
+    const checked = selected.has(row.dataset.batchKey);
+    if (checkbox.getAttribute('aria-checked') === String(checked)) continue;
+    const title = select.querySelector('.chat-history-title').textContent;
+    count += checked ? 1 : -1;
+    checkbox.setAttribute('aria-checked', String(checked));
+    checkbox.setAttribute('aria-label', `${checked ? '取消选择' : '选择'}${title}`);
+    checkbox.innerHTML = checked ? sharedIcon(sharedIcons.check, '已选择') : '';
+    select.setAttribute('aria-pressed', String(checked));
+  }
+  controls.dataset.batchSelected = String(count);
+  const selectAll = controls.querySelector('[data-action="toggle-batch-select-all"]');
+  const selectAllLabel = count > 0 && count === Number(controls.dataset.batchTotal) ? '取消全选' : '全选';
+  selectAll.querySelector('span').textContent = selectAllLabel;
+  selectAll.querySelector('title').textContent = selectAllLabel;
+  const remove = controls.querySelector('[data-action="request-batch-conversation-delete"]');
+  remove.disabled = count === 0;
+  remove.querySelector('span').textContent = `${state.sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${count}`;
+  if (renderedSidebarRetention) renderedSidebarRetention.batchSelectedConversationKeys = selected;
+}
+
 async function confirmConversationBatchDelete() {
   const dialog = state.dialog;
   if (!native || dialog?.kind !== 'conversation-batch-delete' || dialog.submitting || !Array.isArray(dialog.items) || !dialog.items.length) return;
@@ -5959,7 +6132,7 @@ app.addEventListener('click', async event => {
     state.dialog = null;
     // This is a navigation request, not a filename search. Start from the complete catalogue
     // and reveal the exact attachment only after its normal page has been loaded.
-    state.chatSearch = '';
+    state.chatSearch = ''; state.searchSubmittedQuery = '';
     state.searchCategory = 'all';
     state.searchSortMode = 'default';
     state.searchFileType = 'all';
@@ -6141,6 +6314,43 @@ app.addEventListener('click', async event => {
     toggleAssistantMessageMenu(target);
     return;
   }
+  if (action === 'resolve-imported-citation') {
+    event.preventDefault();
+    const owner = state;
+    const workspaceId = owner.current?.summary?.id;
+    const conversationId = target.closest('[data-conversation-id]')?.dataset.conversationId;
+    const messageId = target.closest('article[data-message-id]')?.dataset.messageId;
+    let references, sources;
+    try {
+      references = JSON.parse(target.dataset.references || '[]');
+      sources = JSON.parse(target.dataset.sources || '[]');
+    } catch { return; }
+    if (!workspaceId || !conversationId || !messageId || !Array.isArray(references) || !references.length) return;
+    const dialog = { kind: 'source-links', sources: Array.isArray(sources) ? sources.slice(0, 48) : [], loading: native };
+    owner.dialog = dialog;
+    render();
+    if (!native) return;
+    const isCurrent = () => state === owner && owner.dialog === dialog
+      && owner.current?.summary?.id === workspaceId && owner.selectedConversationId === conversationId;
+    try {
+      const resolved = await invoke('read_desktop_imported_citation_sources',
+        { args: { workspaceId, conversationId, messageId, references } }, owner);
+      if (!isCurrent()) return;
+      const known = new Set(dialog.sources.map(source => source.href));
+      for (const source of resolved.sources || []) {
+        if (dialog.sources.length >= 48) break;
+        if (!source?.href || known.has(source.href)) continue;
+        known.add(source.href);
+        dialog.sources.push(source);
+      }
+      dialog.replyWide = Boolean(resolved.replyWide);
+    } catch (error) {
+      if (!isCurrent() || error?.code === 'STALE_DATA_AREA') return;
+      dialog.failure = `无法读取导入来源：${String(error)}`;
+    }
+    if (isCurrent()) { dialog.loading = false; render(); }
+    return;
+  }
   if (action === 'open-source-links') {
     event.preventDefault();
     let sources = [];
@@ -6262,6 +6472,10 @@ app.addEventListener('click', async event => {
     if (state.conversationFindOpen) focusCurrentFindMatch();
     return;
   }
+  if (action === 'relocate-conversation-find') {
+    focusCurrentFindMatch({ focusInput: false });
+    return;
+  }
   if (action === 'context-menu-find') {
     await ensureConversationActionWorkspace(target);
     cancelConversationFindRender();
@@ -6283,9 +6497,10 @@ app.addEventListener('click', async event => {
   }
   if (action === 'conversation-find-previous' || action === 'conversation-find-next') {
     cancelConversationFindRender();
+    const delta = action === 'conversation-find-next' ? 1 : -1;
+    if (state.searchReturnActive && state.conversationFindQuery) { paintResultFind({ step: delta, jump: true }); return; }
     recomputeConversationFind();
     if (!state.conversationFindMatches.length) return;
-    const delta = action === 'conversation-find-next' ? 1 : -1;
     state.conversationFindIndex = (state.conversationFindIndex + delta + state.conversationFindMatches.length) % state.conversationFindMatches.length;
     render();
     focusCurrentFindMatch();
@@ -6404,16 +6619,14 @@ app.addEventListener('click', async event => {
     if (!key) return;
     const selected = new Set(state.batchSelectedConversationKeys);
     if (selected.has(key)) selected.delete(key); else selected.add(key);
-    state.batchSelectedConversationKeys = selected;
-    render();
+    updateConversationBatchSelection(selected, target.closest('[data-conversation-row]'));
     return;
   }
   if (action === 'toggle-batch-select-all') {
     const candidates = currentBatchCandidates();
     const keys = candidates.map(batchConversationKey);
     const allSelected = keys.length > 0 && keys.every(key => state.batchSelectedConversationKeys.has(key));
-    state.batchSelectedConversationKeys = allSelected ? new Set() : new Set(keys);
-    render();
+    updateConversationBatchSelection(allSelected ? new Set() : new Set(keys));
     return;
   }
   if (action === 'request-batch-conversation-delete') {
@@ -6522,30 +6735,41 @@ app.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   const action = target?.dataset.action;
   if (action === 'submit-search') { event.preventDefault(); void submitLocalSearch(); return; }
+  if (action === 'open-full-search') { event.preventDefault(); openFullSearch(); return; }
   if (action === 'set-search-category') { event.preventDefault(); selectFullSearchCategory(target.dataset.category); return; }
   if (action === 'set-search-sort') { event.preventDefault(); const column = target.dataset.sortColumn || 'default'; state.searchSortMode = column === 'default' ? 'default' : state.searchSortMode === `${column}Descending` ? `${column}Ascending` : `${column}Descending`; state.searchScrollSnapshot = null; void runFullSearch(); return; }
   if (action === 'toggle-search-file-types') { event.preventDefault(); state.searchFileTypeOpen = !state.searchFileTypeOpen; render(); return; }
   if (action === 'set-search-file-type') { event.preventDefault(); state.searchFileType = target.dataset.fileType || 'all'; state.searchFileTypeOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
   if (action === 'retry-full-search') { event.preventDefault(); void runFullSearch({ restoreScroll: true }); return; }
   if (action === 'load-more-search-results') { event.preventDefault(); void runFullSearch({ restoreScroll: true, append: true }); return; }
-  if (action === 'clear-full-search') { event.preventDefault(); state.chatSearch = ''; state.searchHistoryHighlighted = null; state.searchHistoryOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
-  if (action === 'open-search-history') { event.preventDefault(); state.searchHistoryOpen = !state.searchHistoryOpen; state.searchHistoryManuallyOpened = state.searchHistoryOpen; state.suppressSearchHistoryFocus = !state.searchHistoryOpen; render(); return; }
-  if (action === 'fill-search-history') { event.preventDefault(); state.chatSearch = target.dataset.query || ''; state.searchHistoryOpen = false; state.searchHistoryManuallyOpened = false; state.suppressSearchHistoryFocus = true; void submitLocalSearch(); return; }
+  if (action === 'clear-full-search') { event.preventDefault(); state.chatSearch = ''; state.searchSubmittedQuery = ''; state.searchHistoryHighlighted = null; state.searchHistoryOpen = false; state.searchScrollSnapshot = null; void runFullSearch(); return; }
+  if (action === 'open-search-history') { event.preventDefault(); state.searchHistoryOpen = !state.searchHistoryOpen; state.searchHistoryManuallyOpened = state.searchHistoryOpen; state.suppressSearchHistoryFocus = !state.searchHistoryOpen; if (state.searchHistoryOpen && state.searchHistoryStatus === 'error') updateFullSearchHistory('read'); render(); return; }
+  if (action === 'fill-search-history') {
+    event.preventDefault();
+    state.chatSearch = target.dataset.query || '';
+    state.searchHistoryOpen = false;
+    state.searchHistoryManuallyOpened = false;
+    state.suppressSearchHistoryFocus = true;
+    render();
+    focusSearchAfterHistoryDismissal();
+    return;
+  }
   if (action === 'close-search-history') { event.preventDefault(); state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); return; }
-  if (action === 'clear-search-history') { event.preventDefault(); if (native && state.current) invoke('clear_desktop_local_search_history', { workspaceId: state.current.summary.id }).then(() => { state.searchHistory = []; state.searchHistoryHighlighted = null; focusSearchAfterHistoryClear(); }).catch(() => { state.searchError = '本地搜索历史清除未完成。'; render(); }); return; }
+  if (action === 'delete-search-history-entry') { event.preventDefault(); if (target.dataset.query) updateFullSearchHistory('delete', target.dataset.query); return; }
+  if (action === 'clear-search-history') { event.preventDefault(); updateFullSearchHistory('clear'); return; }
   if (action === 'close-search') { event.preventDefault(); if (fullSearchCategoryFrame !== null) { cancelAnimationFrame(fullSearchCategoryFrame); fullSearchCategoryFrame = null; } supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); return; }
-  if (action === 'return-to-search') { event.preventDefault(); state.searchPanel = true; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); queueMicrotask(restoreFullSearchScroll); return; }
+  if (action === 'return-to-search') { event.preventDefault(); state.searchPanel = true; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; state.conversationFindOpen = false; state.conversationFindQuery = ''; render(); queueMicrotask(() => restoreFullSearchScroll({ focusResult: true })); return; }
   if (action === 'open-search-result') {
     event.preventDefault();
-    await locateSearchHit(fullSearchHit(target.dataset.entryId)); return;
+    await locateSearchHit(fullSearchHitForControl(target)); return;
   }
-  if (action === 'open-search-attachment') { event.preventDefault(); if (searchAttachmentLongPressTriggered === target.dataset.entryId) { searchAttachmentLongPressTriggered = null; return; } await openSearchAttachment(fullSearchHit(target.dataset.entryId)); return; }
-  if (action === 'open-search-attachment-menu') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId); if (hit) { rememberFullSearchScroll(hit.entryId); state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(target.closest('.desktop-search-attachment-card') || target) }; render(); } return; }
-  if (action === 'preview-search-attachment') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId) || state.dialog?.hit; state.dialog = null; await openSearchAttachment(hit); return; }
-  if (action === 'save-search-attachment') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId) || state.dialog?.hit; if (!hit) return; try { if (await saveAttachmentCopy(hit)) state.dialog = null; } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.error = `附件副本未保存：${String(error)}`; } render(); return; }
-  if (action === 'locate-search-attachment') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId) || state.dialog?.hit; state.dialog = null; await locateSearchHit(hit); return; }
-  if (action === 'ask-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId) || state.dialog?.hit; if (hit) { state.dialog = { kind: 'search-attachment-delete', hit }; render(); } return; }
-  if (action === 'confirm-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHit(target.dataset.entryId) || state.dialog?.hit; if (!hit) return; state.dialog = { ...state.dialog, submitting: true, failure: '' }; render(); try { await invoke('mutate_desktop_domain', { args: { intentId: intent('search-remove-attachment'), workspaceId: hit.workspaceId, entity: 'conversation', action: 'removeAttachment', objectId: hit.conversationId, expectedRevision: Number(hit.conversationRevision), fields: { messageId: hit.messageId, attachmentId: hit.attachmentId } } }); state.dialog = null; state.status = '附件引用已删除；共享私有副本仍会保留，最后一个引用移除后进入安全清理期。'; if (state.current?.summary?.id === hit.workspaceId) state.current = await invoke('read_desktop_workspace', { workspaceId: hit.workspaceId }); await runFullSearch({ restoreScroll: true }); } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.dialog = { ...state.dialog, submitting: false, failure: String(error) }; render(); } return; }
+  if (action === 'open-search-attachment') { event.preventDefault(); if (searchAttachmentLongPressTriggered === target.dataset.entryId) { searchAttachmentLongPressTriggered = null; return; } await openSearchAttachment(fullSearchHitForControl(target)); return; }
+  if (action === 'open-search-attachment-menu') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (hit) { rememberFullSearchScroll(hit.entryId, hit.workspaceId); state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(target.closest('.desktop-search-attachment-card') || target) }; render(); } return; }
+  if (action === 'preview-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); state.dialog = null; await openSearchAttachment(hit); return; }
+  if (action === 'save-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (!hit) return; try { if (await saveAttachmentCopy(hit)) state.dialog = null; } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.error = `附件副本未保存：${String(error)}`; } render(); return; }
+  if (action === 'locate-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); state.dialog = null; await locateSearchHit(hit); return; }
+  if (action === 'ask-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (hit) { state.dialog = { kind: 'search-attachment-delete', hit }; render(); } return; }
+  if (action === 'confirm-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (!hit) return; state.dialog = { ...state.dialog, submitting: true, failure: '' }; render(); try { await invoke('mutate_desktop_domain', { args: { intentId: intent('search-remove-attachment'), workspaceId: hit.workspaceId, entity: 'conversation', action: 'removeAttachment', objectId: hit.conversationId, expectedRevision: Number(hit.conversationRevision), fields: { messageId: hit.messageId, attachmentId: hit.attachmentId } } }); state.dialog = null; state.status = '附件引用已删除；共享私有副本仍会保留，最后一个引用移除后进入安全清理期。'; if (state.current?.summary?.id === hit.workspaceId) state.current = await invoke('read_desktop_workspace', { workspaceId: hit.workspaceId }); await runFullSearch({ restoreScroll: true }); } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.dialog = { ...state.dialog, submitting: false, failure: String(error) }; render(); } return; }
   if (action === 'toggle-temporary-model') {
     event.preventDefault();
     if (!state.temporaryConversation) return;
@@ -6590,10 +6814,8 @@ app.addEventListener('input', event => {
     state.chatSearch = event.target.value;
   }
   if (event.target.id === 'full-search-input') {
-    state.chatSearch = event.target.value;
-    state.searchHistoryHighlighted = bestSearchHistoryMatch(state.chatSearch, state.searchHistory);
-    if (!state.searchHistoryManuallyOpened) state.searchHistoryOpen = Boolean(state.searchHistoryHighlighted);
-    scheduleFullSearch();
+    const input = event.target;
+    if (!event.isComposing && composingFullSearchInput !== input) updateFullSearchDraft(input);
   }
   if (event.target.id === 'model-service-api-key') {
     const storedMask = '••••••••••••••••••••••••••••••••';
@@ -6637,20 +6859,35 @@ app.addEventListener('change', event => {
   if (event.target.id === 'p6g-conversation-model') void updateP6GConversationOverride(event.target.value || null);
 });
 
-app.addEventListener('focusin', event => {
-  if (event.target.id === 'chat-search') { void openFullSearch('all'); return; }
-  if (event.target.id !== 'full-search-input') return;
-  if (state.suppressSearchHistoryFocus) return;
-  if (state.searchHistoryOpen) return;
-  if (state.searchHistoryHighlighted) { state.searchHistoryOpen = true; render(); }
-});
+function updateFullSearchDraft(input) {
+  state.chatSearch = input.value;
+  const clear = input.closest('.desktop-search-field')?.querySelector('[data-action="clear-full-search"]');
+  if (clear) clear.disabled = !input.value;
+  if (state.searchHistoryOpen) {
+    state.searchHistoryOpen = false;
+    state.searchHistoryManuallyOpened = false;
+    render();
+  }
+}
 
-app.addEventListener('pointerdown', event => {
-  if (event.target.id === 'chat-search' || event.target.id === 'full-search-input') state.suppressSearchHistoryFocus = false;
+app.addEventListener('compositionstart', event => {
+  if (event.target.id === 'full-search-input') composingFullSearchInput = event.target;
+});
+app.addEventListener('compositionend', event => {
+  if (event.target.id !== 'full-search-input') return;
+  composingFullSearchInput = null;
+  updateFullSearchDraft(event.target);
 });
 
 app.addEventListener('keydown', event => {
-  if ((event.target.id === 'chat-search' || event.target.id === 'full-search-input') && event.key === 'Enter') { event.preventDefault(); void submitLocalSearch(); }
+  if (event.target.id === 'conversation-find-input' && event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    focusCurrentFindMatch();
+  }
+  if (event.target.id === 'full-search-input') {
+    if (isSearchCompositionKey(event, event.target, composingFullSearchInput)) return;
+    if (event.key === 'Enter') { event.preventDefault(); void submitLocalSearch(); }
+  }
   if (event.key === 'Escape' && state.searchHistoryOpen) { state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); }
   else if (event.key === 'Escape' && state.searchPanel) { supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; render(); }
 });

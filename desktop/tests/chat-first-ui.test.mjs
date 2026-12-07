@@ -74,7 +74,7 @@ test('sidebar distinguishes pinned and recent conversations while keeping them i
   assert.ok(!active.includes('data-action="toggle-deleted-conversations"'));
   assert.ok(!active.includes('>归档</button>'));
   assert.ok(!active.includes('>置顶</button>'));
-  assert.ok(active.indexOf('chat-search-wrap') < active.indexOf('chat-sidebar-functions'));
+  assert.ok(active.indexOf('chat-sidebar-functions') < active.indexOf('data-action="open-full-search"'));
   const settings = renderChatFirstShell({ data: sidebarFixture, native: true, selectedConversationId: null, composerDraft: '', chatSearch: '', profileOpen: false, sidebarOpen: false, railCollapsed: false, showArchived: false, pane: 'settings', settingsSection: 'archived', status: '', error: '', connection: {} });
   for (const token of ['android-settings-main', 'aria-label="返回应用"', '对话管理', '已归档', 'data-lifecycle-action-disclosure="archived"', 'restore-conversation', '<title>恢复</title>']) assert.ok(settings.includes(token));
   for (const token of ['chat-row-actions', ':focus-within', 'toggle-rail', 'rail-collapsed', "'setPinned'", "'archive'", 'mutateConversationLifecycle']) assert.ok(`${shell}\n${css}\n${source}`.includes(token));
@@ -820,7 +820,7 @@ test('P6-F2-A renders a local-only history overlay, shared result panel and stab
   const html = renderChatFirstShell({ data: fixture, native: true, selectedConversationId: 'ordinary', composerDraft: '', chatSearch: 'fixture', searchHistory: ['fixture'], searchHistoryOpen: true, searchHistoryHighlighted: 'fixture', searchPage: { hits: [hit], textCount: 1, attachmentCount: 0, truncated: false }, searchPanel: true, profileOpen: false, sidebarOpen: false, pane: 'chat', status: '', error: '', connection: {} });
   for (const token of ['最近搜索', 'clear-search-history', '全屏搜索', 'open-search-result', 'read_desktop_local_search_history', 'clear_desktop_local_search_history', 'query_desktop_local_index', 'searchHistoryOpen']) assert.ok(`${html}\n${source}`.includes(token));
   assert.match(source, /document\.querySelector\('#full-search-input, #chat-search'\)/);
-  assert.match(source, /state\.searchHistory = \[\]; state\.searchHistoryHighlighted = null; focusSearchAfterHistoryClear\(\);/);
+  assert.match(source, /action === 'clear-search-history'[^\n]+updateFullSearchHistory\('clear'\);/);
   assert.equal(conversationLocalDate({ updatedAt: '2026-08-14T01:02:00Z' }, new Date('2026-08-14T02:00:00Z')).length > 0, true);
   for (const forbidden of ['content://', 'storageKey']) assert.ok(!html.includes(forbidden));
 });
@@ -1109,7 +1109,7 @@ test('utility pages retain the chat sidebar and render in the right work pane', 
     assert.ok(html.includes('utility-content'));
     assert.ok(html.includes('class="chat-sidebar'));
     assert.ok(html.includes('aria-label="对话导航"'));
-    assert.ok(html.includes('id="chat-search"'));
+    assert.ok(html.includes('data-action="open-full-search"'));
     assert.ok(html.includes('utility-pane-main'));
     assert.ok(html.includes('utility-pane-panel'));
     for (const forbidden of ['utility-standalone', 'workspace-sidebar', 'aria-label="工作导航"']) assert.ok(!html.includes(forbidden), forbidden);

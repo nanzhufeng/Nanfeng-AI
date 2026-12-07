@@ -121,7 +121,7 @@ commands.allow = ["stage_p6k_zip_import_selected", "retry_p6k_zip_import_task", 
 [[permission]]
 identifier = "allow-search-desktop-local-index"
 description = "Allows one normalized local query to read the Rust-owned safe search index and records history only for an explicit submitted query. It grants no filesystem, transport, credential, export, or media access."
-commands.allow = ["search_desktop_local_index", "query_desktop_local_index"]
+commands.allow = ["search_desktop_local_index", "query_desktop_local_index", "cancel_desktop_local_search", "repair_desktop_local_search_index_if_stale", "record_desktop_local_search_history"]
 
 [[permission]]
 identifier = "allow-catalog-desktop-local-index"
@@ -135,8 +135,8 @@ commands.allow = ["read_desktop_local_search_history"]
 
 [[permission]]
 identifier = "allow-clear-desktop-local-search-history"
-description = "Allows clearing only normalized owner-local search history; it cannot clear conversations, index rows, or workspace content."
-commands.allow = ["clear_desktop_local_search_history"]
+description = "Allows deleting normalized owner-local search history entries individually or clearing the history."
+commands.allow = ["clear_desktop_local_search_history", "delete_desktop_local_search_history_entry"]
 
 [[permission]]
 identifier = "allow-read-desktop-image-preview"
@@ -202,6 +202,11 @@ commands.allow = ["share_desktop_attachment"]
 identifier = "allow-open-desktop-source-link"
 description = "Allows an explicit user gesture to hand off a validated public HTTP or HTTPS source URL to the macOS system browser."
 commands.allow = ["open_desktop_source_link"]
+
+[[permission]]
+identifier = "allow-read-desktop-imported-citation-sources"
+description = "Resolves source identifiers attached to one workspace-owned imported ChatGPT reply using its verified retained ZIP."
+commands.allow = ["read_desktop_imported_citation_sources"]
 
 [[permission]]
 identifier = "allow-export-desktop-attachment-to-selected-path"

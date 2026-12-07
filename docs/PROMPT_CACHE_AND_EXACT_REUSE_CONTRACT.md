@@ -17,7 +17,7 @@
 
 - Android `LocalExactReuseIndex` 与 Desktop `local_exact_reuse_v1::LocalExactReuseIndex` 是唯一 owner。它们只接收已经计算的 canonical request hash、各项安全 hash、scope/provider/model/endpoint/template/policy 元数据与既有本地 `responseMessageId`；不接收 Prompt、回答、Key、URI/path、Provider event 或网络状态。
 - 仅非临时、非高敏感且字段完整的同一精确键可记录与命中。撤销、过期、任何字段变化、临时会话或高敏感请求均不命中；缺键或非法键为 `UNKNOWN`，绝不推断为命中。命中只返回既有本地消息引用，并明确“不请求 Provider”。
-- L1只定义领域索引，持久化由下节L2持有；L3/L4另定义分派和引用校验。当前仍未接入普通聊天的执行／renderer或Provider缓存计量，不能将已持久化本地索引说成已产生真实复用、节省或Provider命中。
+- L1负责索引，L2负责持久化，L3/L4负责分派和引用校验。Desktop 生产迁移创建精确索引表。普通聊天的执行与渲染尚未消费该分派门，缓存 Token 和费用事实由费用合同独立维护。
 
 ## P6-L2：双端 content-free 持久化与重启读回（2026-08-20）
 

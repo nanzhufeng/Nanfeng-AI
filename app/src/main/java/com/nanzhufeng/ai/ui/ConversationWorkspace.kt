@@ -26,6 +26,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -205,6 +206,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -273,7 +275,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.view.WindowCompat
+import com.nanzhufeng.ai.domain.AssistantStructureNode
 import com.nanzhufeng.ai.domain.ConversationActionKind
+import com.nanzhufeng.ai.domain.ConversationId
 import com.nanzhufeng.ai.domain.ConversationListVirtualizationContract
 import com.nanzhufeng.ai.domain.InlinePresentation
 import com.nanzhufeng.ai.domain.ModelPresetId
@@ -590,7 +594,11 @@ private data class ConversationFindTarget(
 )
 
 /** The selected occurrence is separate from the query so one long message can expose every hit. */
+private val LocalConversationFindOnlyCurrent = staticCompositionLocalOf { false }
 private val LocalConversationFindTarget = staticCompositionLocalOf<ConversationFindTarget?> { null }
+internal val LocalImportedCitationSources = staticCompositionLocalOf<
+    (suspend (ConversationId, MessageNodeId, List<String>) -> com.nanzhufeng.ai.domain.ImportedCitationLinks)?
+> { null }
 
 /** Real local Room conversations only. This is intentionally a workspace, not a permanent QA card. */
 @OptIn(
@@ -622,12 +630,14 @@ internal fun ConversationWorkspaceDialog(
     onEditUserMessage: (com.nanzhufeng.ai.domain.MessageNodeId, String) -> Unit,
     onListScope: (ConversationListScope) -> Unit,
     onSearchChanged: (String) -> Unit,
+    onBrowseSearch: (ConversationSearchCategory?) -> Unit,
     onSearchCategoryChanged: (ConversationSearchCategory) -> Unit,
     onSearchRequested: () -> Unit,
     onSearchFocus: () -> Unit,
     onCloseSearchHistory: () -> Unit,
     onFillSearchHistory: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
+    onRemoveSearchHistory: (String) -> Unit,
     onCloseSearch: () -> Unit,
     onOpenSearchHit: (com.nanzhufeng.ai.domain.ConversationSearchHit) -> Unit,
     onOpenSearchAttachment: (com.nanzhufeng.ai.domain.ConversationAttachmentReference) -> Unit,
@@ -785,6 +795,9 @@ internal fun ConversationWorkspaceDialog(
     var searchLocateAttachmentId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchLocateRequestId by rememberSaveable { mutableStateOf(0L) }
     var activeFindQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeFindConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeFindStartingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var handledSearchFindRequestId by rememberSaveable { mutableStateOf(0L) }
     var activeFindMatchIndex by rememberSaveable { mutableStateOf(0) }
     var activeFindRequestId by rememberSaveable { mutableStateOf(0L) }
     var activeFindSessionId by rememberSaveable { mutableStateOf(0L) }
@@ -803,6 +816,8 @@ internal fun ConversationWorkspaceDialog(
     var searchAttachmentFileType by rememberSaveable { mutableStateOf(ConversationAttachmentFileType.ALL) }
     // Search facts remain in the ViewModel while any search result briefly opens its owner chat.
     var returnToSearchAfterSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var openedTextSearchResult by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchTextFocusRequest by rememberSaveable { mutableStateOf<String?>(null) }
     // Chat and Work have different persisted content owners, so they also keep distinct
     // viewport owners.  Hoisting both states keeps a mode swap from recreating a list at
     // its default (latest) position, while rememberLazyListState retains them on recreation.
@@ -859,8 +874,7 @@ internal fun ConversationWorkspaceDialog(
         searchLocateMessageId = null
         searchLocateAttachmentId = null
         searchAttachmentFileType = ConversationAttachmentFileType.ALL
-        onSearchChanged("")
-        onSearchCategoryChanged(category)
+        onBrowseSearch(category)
         searchPageVisible = true
         onDrawerOpenChanged(false)
         drawerState.close()
@@ -932,6 +946,9 @@ internal fun ConversationWorkspaceDialog(
     fun returnToSearchAfterSearchOpen() {
         if (!returnToSearchAfterSearchOpen) return
         returnToSearchAfterSearchOpen = false
+        activeFindQuery = null
+        searchTextFocusRequest = openedTextSearchResult
+        openedTextSearchResult = null
         searchPageVisible = true
         onDrawerOpenChanged(false)
         drawerScope.launch { drawerState.close() }
@@ -946,8 +963,9 @@ internal fun ConversationWorkspaceDialog(
     } else {
         Modifier
     }
-    val activeFindMatches = remember(activeFindQuery, state.messages) {
-        activeFindQuery?.let { query -> conversationFindMatches(state.messages, query) }.orEmpty()
+    val visibleFindQuery = activeFindQuery.takeIf { activeFindConversationId == state.selectedConversationId?.value && !searchPageVisible }
+    val activeFindMatches = remember(visibleFindQuery, state.messages) {
+        visibleFindQuery?.let { query -> conversationFindMatches(state.messages, query) }.orEmpty()
     }
     val editableById = remember(state.editableUserMessages) {
         state.editableUserMessages.associateBy { it.messageId }
@@ -963,12 +981,12 @@ internal fun ConversationWorkspaceDialog(
     val memorySuggestion = remember(memorySummaryGenerationEnabled, state.messages) {
         if (memorySummaryGenerationEnabled) memorySummarySuggestionFor(state.messages) else null
     }
-    fun navigateToFindMatch(requestedIndex: Int) {
+    fun navigateToFindMatch(requestedIndex: Int, relocate: Boolean = false) {
         if (activeFindMatches.isEmpty()) return
         val resolvedIndex = ((requestedIndex % activeFindMatches.size) + activeFindMatches.size) % activeFindMatches.size
         val previousTarget = activeFindMatches.getOrNull(activeFindMatchIndex)
         val target = activeFindMatches[resolvedIndex]
-        val needsCoarseMessageScroll = activeFindRequestId == 0L || previousTarget?.messageId != target.messageId
+        val needsCoarseMessageScroll = relocate || activeFindRequestId == 0L || previousTarget?.messageId != target.messageId
         val messageIndex = state.messages.indexOfFirst { it.message.messageId == target.messageId }
         if (messageIndex >= 0 && needsCoarseMessageScroll) {
             val itemIndex = messageIndex + if (workMode) 0 else normalTranscriptLeadingItems
@@ -987,11 +1005,15 @@ internal fun ConversationWorkspaceDialog(
     // A find session belongs to the currently visible local transcript.  It is deliberately
     // not a repository search or a global search result: each navigation command scrolls the
     // one list the user is already reading.
-    LaunchedEffect(activeFindQuery, activeFindSessionId, activeFindMatches, workMode) {
+    LaunchedEffect(visibleFindQuery, activeFindSessionId, activeFindMatches, state.isLoading, workMode) {
         when {
-            activeFindQuery == null -> Unit
-            activeFindMatches.isEmpty() -> activeFindQuery = null
-            else -> navigateToFindMatch(0)
+            visibleFindQuery == null || state.isLoading -> Unit
+            activeFindMatches.isEmpty() && !returnToSearchAfterSearchOpen -> activeFindQuery = null
+            activeFindMatches.isEmpty() -> Unit
+            else -> {
+                val index = activeFindMatches.indexOfFirst { it.messageId.value == activeFindStartingMessageId }
+                navigateToFindMatch(if (activeFindRequestId > 0L) activeFindMatchIndex else index.coerceAtLeast(0))
+            }
         }
     }
     // The platform text-classifier toolbar is not application state. Releasing the text focus
@@ -1034,8 +1056,7 @@ internal fun ConversationWorkspaceDialog(
             searchLocateRequestId += 1L
             // This is an exact jump inside the complete catalogue, not an implicit
             // filename/type filter that hides the surrounding search results.
-            onSearchChanged("")
-            onSearchCategoryChanged(ConversationSearchCategory.ALL)
+            onBrowseSearch(ConversationSearchCategory.ALL)
             searchPageVisible = true
             onDrawerOpenChanged(false)
             drawerScope.launch { drawerState.close() }
@@ -1049,7 +1070,8 @@ internal fun ConversationWorkspaceDialog(
                 Unit
             }
         } else null,
-        LocalConversationFindQuery provides activeFindQuery,
+        LocalConversationFindQuery provides visibleFindQuery,
+        LocalConversationFindOnlyCurrent provides returnToSearchAfterSearchOpen,
         LocalConversationFindTarget provides activeFindMatches.getOrNull(activeFindMatchIndex)?.takeIf { activeFindRequestId > 0L }?.let { match ->
             ConversationFindTarget(match = match, requestId = activeFindRequestId)
         },
@@ -1098,7 +1120,7 @@ internal fun ConversationWorkspaceDialog(
                                         searchLocateConversationId = null
                                         searchLocateMessageId = null
                                         searchLocateAttachmentId = null
-                                        onSearchChanged("")
+                                        onBrowseSearch(null)
                                         searchPageVisible = true
                                         drawerScope.launch { drawerState.close() }
                                     },
@@ -1317,7 +1339,8 @@ internal fun ConversationWorkspaceDialog(
                             if (atLatest) chatFollowLatest = true
                         }
                     }
-                    LaunchedEffect(state.searchAnchorRequestId, state.messages) {
+                    LaunchedEffect(state.searchAnchorRequestId, state.messages, state.isLoading) {
+                        if (state.isLoading || state.searchAnchorRequestId == handledSearchFindRequestId) return@LaunchedEffect
                         state.searchAnchorMessageId?.let { anchor ->
                             state.messages.indexOfFirst { it.message.messageId == anchor }.takeIf { it >= 0 }?.let { index ->
                                 // A search locate is an explicit reading destination. It must
@@ -1326,6 +1349,14 @@ internal fun ConversationWorkspaceDialog(
                                 // message list in this LazyColumn.
                                 chatFollowLatest = false
                                 listState.scrollToItem(index + normalTranscriptLeadingItems)
+                                state.searchAnchorQuery?.let { query ->
+                                    activeFindQuery = query
+                                    activeFindConversationId = state.selectedConversationId?.value
+                                    activeFindStartingMessageId = anchor.value
+                                    activeFindRequestId = 0L
+                                    activeFindSessionId += 1L
+                                }
+                                handledSearchFindRequestId = state.searchAnchorRequestId
                             }
                         }
                     }
@@ -1381,6 +1412,7 @@ internal fun ConversationWorkspaceDialog(
                                     attachmentPreviews = state.attachmentPreviews,
                                     contextSelections = state.answerContextSelections[message.message.messageId].orEmpty(),
                                     responseAttributions = state.answerResponseAttributions[message.message.messageId].orEmpty(),
+                                    importedCitationConversationId = state.selectedConversationId,
                                     assistantGenerationPhaseOverride = if (
                                         state.normalSendRetryInProgress && message.message.messageId == state.currentLeafId
                                     ) (if(message.message.blocks.isNotEmpty()) "正在从断点继续…" else "正在重新生成…") else null,
@@ -1434,12 +1466,16 @@ internal fun ConversationWorkspaceDialog(
                     }
                 }
                 }
-                ConversationShellHeader(
+                val searchInHeader = returnToSearchAfterSearchOpen && !visibleFindQuery.isNullOrBlank()
+                if (!searchInHeader) ConversationShellHeader(
                     workMode = workMode,
                     onModeChanged = { enabled -> onSurfaceChanged(if (enabled) com.nanzhufeng.ai.domain.ConversationSurface.WORK else com.nanzhufeng.ai.domain.ConversationSurface.CHAT) },
-                    onLeftAction = { drawerScope.launch { drawerState.open() } },
-                    leftIcon = Icons.Rounded.Menu,
-                    leftDescription = "打开对话导航",
+                    onLeftAction = {
+                        if (returnToSearchAfterSearchOpen) returnToSearchAfterSearchOpen()
+                        else drawerScope.launch { drawerState.open() }
+                    },
+                    leftIcon = if (returnToSearchAfterSearchOpen) Icons.Rounded.ChevronLeft else Icons.Rounded.Menu,
+                    leftDescription = if (returnToSearchAfterSearchOpen) "返回搜索" else "打开对话导航",
                     onTemporaryAction = onEnterTemporary,
                     temporaryTint = ConversationControlGlyph,
                     showContentActions = hasConversationContent,
@@ -1460,18 +1496,20 @@ internal fun ConversationWorkspaceDialog(
                     },
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 18.dp, vertical = 18.dp),
                 )
-                activeFindQuery?.takeIf { activeFindMatches.isNotEmpty() }?.let { query ->
+                visibleFindQuery?.takeIf { searchInHeader || activeFindMatches.isNotEmpty() }?.let { query ->
                     ConversationFindNavigationBar(
                         query = query,
-                        currentMatch = activeFindMatchIndex + 1,
+                        currentMatch = if (activeFindMatches.isEmpty()) 0 else activeFindMatchIndex + 1,
                         matchCount = activeFindMatches.size,
+                        onRelocate = { navigateToFindMatch(activeFindMatchIndex, relocate = true) },
                         onPrevious = { navigateToFindMatch(activeFindMatchIndex - 1) },
                         onNext = { navigateToFindMatch(activeFindMatchIndex + 1) },
                         onClose = { activeFindQuery = null },
+                        onReturnToSearch = if (searchInHeader) ::returnToSearchAfterSearchOpen else null,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(start = 18.dp, top = 84.dp, end = 18.dp),
+                            .padding(start = 18.dp, top = if (searchInHeader) 18.dp else 84.dp, end = 18.dp),
                     )
                 }
                 state.branchCreation?.let { branchCreation ->
@@ -1641,6 +1679,8 @@ internal fun ConversationWorkspaceDialog(
     if (searchPageVisible) {
         ConversationSearchPage(
             state = state,
+            textFocusRequest = searchTextFocusRequest,
+            onTextFocusRestored = { searchTextFocusRequest = null },
             scrollStates = searchScrollStates,
             attachmentSortMode = searchAttachmentSortMode,
             attachmentFileType = searchAttachmentFileType,
@@ -1680,6 +1720,7 @@ internal fun ConversationWorkspaceDialog(
             onDismiss = {
                 searchPageVisible = false
                 returnToSearchAfterSearchOpen = false
+                searchTextFocusRequest = null
                 if (searchDismissesToParent) {
                     onDismiss()
                 } else {
@@ -1687,14 +1728,14 @@ internal fun ConversationWorkspaceDialog(
                     drawerScope.launch { drawerState.open() }
                 }
             },
-            onQueryChanged = { query ->
+            onQueryChanged = onSearchChanged,
+            onSubmit = {
                 searchReturnAttachmentId = null
                 searchLocateConversationId = null
                 searchLocateMessageId = null
                 searchLocateAttachmentId = null
-                onSearchChanged(query)
+                onSearchRequested()
             },
-            onSubmit = onSearchRequested,
             onSelectCategory = { category ->
                 // The search owner re-runs an existing query after a category switch.
                 searchReturnAttachmentId = null
@@ -1713,12 +1754,14 @@ internal fun ConversationWorkspaceDialog(
                 onFillSearchHistory(query)
             },
             onClearHistory = onClearSearchHistory,
+            onRemoveHistory = onRemoveSearchHistory,
             onOpenTextHit = { hit ->
                 searchReturnAttachmentId = null
                 searchLocateConversationId = null
                 searchLocateMessageId = null
                 searchLocateAttachmentId = null
                 returnToSearchAfterSearchOpen = true
+                openedTextSearchResult = hit.resultFocusKey()
                 onOpenSearchHit(hit)
                 searchPageVisible = false
             },
@@ -1927,6 +1970,8 @@ internal fun ConversationWorkspaceDialog(
         onDismiss = { findInConversationVisible = false },
         onFind = { query ->
             activeFindQuery = query
+            activeFindConversationId = state.selectedConversationId?.value
+            activeFindStartingMessageId = null
             activeFindMatchIndex = 0
             activeFindRequestId = 0L
             activeFindSessionId += 1L
@@ -4073,6 +4118,8 @@ private data class ConversationSearchScrollStates(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun ConversationSearchPage(
     state: ConversationFoundationUiState,
+    textFocusRequest: String?,
+    onTextFocusRestored: () -> Unit,
     scrollStates: ConversationSearchScrollStates,
     attachmentSortMode: ConversationAttachmentSortMode,
     attachmentFileType: ConversationAttachmentFileType,
@@ -4090,6 +4137,7 @@ private fun ConversationSearchPage(
     onCloseHistory: () -> Unit,
     onFillHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveHistory: (String) -> Unit,
     onOpenTextHit: (com.nanzhufeng.ai.domain.ConversationSearchHit) -> Unit,
     onOpenAttachmentHit: (ConversationAttachmentSearchHit) -> Unit,
     onOpenGlmOcrHit: (GlmOcrDocumentSearchHit) -> Unit,
@@ -4097,6 +4145,13 @@ private fun ConversationSearchPage(
     onLocateAttachment: (ConversationAttachmentSearchHit, androidx.compose.ui.geometry.Rect) -> Unit,
     onLocateGlmOcr: (GlmOcrDocumentSearchHit, androidx.compose.ui.geometry.Rect) -> Unit,
 ) {
+    var searchEdit by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.searchQuery)) }
+    LaunchedEffect(state.searchQuery) {
+        if (searchEdit.composition == null && searchEdit.text != state.searchQuery) {
+            searchEdit = TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length))
+        }
+    }
+    val submitDraft = { if (searchEdit.composition == null) { onQueryChanged(searchEdit.text); onSubmit() } }
     val searchPlaceholder = when (state.searchCategory) {
         ConversationSearchCategory.ALL -> "搜索全部内容"
         else -> "搜索${state.searchCategory.label}"
@@ -4204,7 +4259,7 @@ private fun ConversationSearchPage(
                             locateMessageId = locateMessageId,
                             locateAttachmentId = locateAttachmentId,
                             locateRequestId = locateRequestId,
-                            query = state.searchQuery,
+                            query = state.searchResultsQuery,
                             previews = state.searchAttachmentPreviews,
                             textPreviews = state.searchAttachmentTextPreviews,
                             onOpen = onOpenAttachmentHit,
@@ -4216,6 +4271,8 @@ private fun ConversationSearchPage(
                         )
                         ConversationSearchCategory.ALL, ConversationSearchCategory.TEXT -> SearchAllOrTextResults(
                             state = state,
+                            textFocusRequest = textFocusRequest,
+                            onTextFocusRestored = onTextFocusRestored,
                             listState = scrollStates.list(state.searchCategory),
                             sortMode = attachmentSortMode,
                             locateConversationId = locateConversationId,
@@ -4254,6 +4311,7 @@ private fun ConversationSearchPage(
                             highlightedQuery = state.searchHistoryHighlightedQuery,
                             onFill = onFillHistory,
                             onClear = onClearHistory,
+                            onRemove = onRemoveHistory,
                             onDismiss = onCloseHistory,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 68.dp),
                         )
@@ -4279,23 +4337,23 @@ private fun ConversationSearchPage(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                Icon(
-                                    Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = BodyText.copy(alpha = 0.80f),
-                                )
+                                IconButton(onClick = submitDraft, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "提交搜索", modifier = Modifier.size(18.dp), tint = BodyText.copy(alpha = 0.80f))
+                                }
                                 BasicTextField(
-                                    value = state.searchQuery,
-                                    onValueChange = onQueryChanged,
+                                    value = searchEdit,
+                                    onValueChange = { next ->
+                                        searchEdit = next
+                                        if (next.composition == null && next.text != state.searchQuery) onQueryChanged(next.text)
+                                    },
                                     modifier = Modifier.weight(1f).semantics { contentDescription = "搜索${state.searchCategory.label}" },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.labelLarge.copy(color = BodyText.copy(alpha = 0.80f)),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                                    keyboardActions = KeyboardActions(onSearch = { submitDraft() }),
                                     decorationBox = { innerTextField ->
                                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                            if (state.searchQuery.isBlank()) {
+                                            if (searchEdit.text.isBlank()) {
                                                 Text(
                                                     searchPlaceholder,
                                                     style = MaterialTheme.typography.labelLarge,
@@ -4511,9 +4569,13 @@ private fun searchHighlightedText(value: String, query: String, highlightColor: 
     }
 }
 
+private fun com.nanzhufeng.ai.domain.ConversationSearchHit.resultFocusKey() = "text:${conversationId.value}:${messageNodeId?.value.orEmpty()}"
+
 @Composable
 private fun SearchAllOrTextResults(
     state: ConversationFoundationUiState,
+    textFocusRequest: String?,
+    onTextFocusRestored: () -> Unit,
     listState: LazyListState,
     sortMode: ConversationAttachmentSortMode,
     locateConversationId: String?,
@@ -4531,6 +4593,16 @@ private fun SearchAllOrTextResults(
     val textResults = remember(state.searchResults, sortMode) {
         sortedConversationSearchHits(state.searchResults, sortMode)
     }
+    LaunchedEffect(textFocusRequest, textResults) {
+        val key = textFocusRequest ?: return@LaunchedEffect
+        val index = textResults.indexOfFirst { it.resultFocusKey() == key }
+        if (index < 0) {
+            onTextFocusRestored()
+        } else {
+            androidx.compose.runtime.withFrameNanos { }
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) listState.scrollToItem(index + 1)
+        }
+    }
     val attachmentMonthGroups = remember(state.attachmentSearchResults, state.glmOcrSearchResults) {
         unifiedSearchAttachmentMonthGroups(state.attachmentSearchResults, state.glmOcrSearchResults)
     }
@@ -4538,7 +4610,7 @@ private fun SearchAllOrTextResults(
         sortedUnifiedSearchAttachmentEntries(state.attachmentSearchResults, state.glmOcrSearchResults, sortMode)
     }
     if (state.searchResults.isEmpty() && state.attachmentSearchResults.isEmpty() && state.glmOcrSearchResults.isEmpty()) {
-        SearchHint(if (state.searchQuery.isBlank()) "暂无可浏览的本地内容" else "没有匹配的本地内容")
+        SearchHint(if (state.searchResultsQuery.isBlank()) "暂无可浏览的本地内容" else "没有匹配的本地内容")
         return
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + bottomContentPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4549,13 +4621,21 @@ private fun SearchAllOrTextResults(
                 color = SecondaryText,
             )
         }
-        items(textResults, key = { "text:${it.conversationId.value}:${it.messageNodeId?.value.orEmpty()}" }) { hit ->
+        items(textResults, key = { it.resultFocusKey() }) { hit ->
             val resultShape = RoundedCornerShape(14.dp)
-            Surface(color = ForegroundSurface, shape = resultShape, modifier = Modifier.fillMaxWidth().clip(resultShape).combinedClickable(onClick = { onOpenText(hit) })) {
+            val focusRequester = remember { FocusRequester() }
+            LaunchedEffect(textFocusRequest) {
+                if (textFocusRequest == hit.resultFocusKey()) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    focusRequester.requestFocus()
+                    onTextFocusRestored()
+                }
+            }
+            Surface(color = ForegroundSurface, shape = resultShape, modifier = Modifier.fillMaxWidth().clip(resultShape).focusRequester(focusRequester).combinedClickable(onClick = { onOpenText(hit) })) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(searchHighlightedText(hit.title, state.searchQuery, MaterialTheme.colorScheme.primary), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(searchHighlightedText(hit.title, state.searchResultsQuery, MaterialTheme.colorScheme.primary), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     hit.importSource?.let { source -> Text(source.searchLabel, color = AccentOrange, style = MaterialTheme.typography.labelSmall) }
-                    Text(searchHighlightedText(hit.snippet, state.searchQuery, MaterialTheme.colorScheme.primary), color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(searchHighlightedText(hit.snippet, state.searchResultsQuery, MaterialTheme.colorScheme.primary), color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(formatAttachmentBytes(hit.byteCount), style = MaterialTheme.typography.labelSmall, color = SecondaryText)
                         Spacer(Modifier.weight(1f))
@@ -4573,7 +4653,7 @@ private fun SearchAllOrTextResults(
                     when (entry) {
                         is UnifiedSearchAttachmentEntry.Conversation -> SearchAttachmentRow(
                             hit = entry.hit,
-                            query = state.searchQuery,
+                            query = state.searchResultsQuery,
                             preview = state.searchAttachmentPreviews[entry.attachment.id],
                             textPreview = state.searchAttachmentTextPreviews[entry.attachment.id],
                             locateConversationId = locateConversationId,
@@ -4586,7 +4666,7 @@ private fun SearchAllOrTextResults(
                         )
                         is UnifiedSearchAttachmentEntry.GlmOcr -> GlmOcrSearchAttachmentRow(
                             hit = entry.hit,
-                            query = state.searchQuery,
+                            query = state.searchResultsQuery,
                             preview = state.searchAttachmentPreviews[entry.attachment.id],
                             textPreview = state.searchAttachmentTextPreviews[entry.attachment.id],
                             onOpen = onOpenGlmOcr,
@@ -4607,7 +4687,7 @@ private fun SearchAllOrTextResults(
                 when (entry) {
                     is UnifiedSearchAttachmentEntry.Conversation -> SearchAttachmentRow(
                         hit = entry.hit,
-                        query = state.searchQuery,
+                        query = state.searchResultsQuery,
                         preview = state.searchAttachmentPreviews[entry.attachment.id],
                         textPreview = state.searchAttachmentTextPreviews[entry.attachment.id],
                         locateConversationId = locateConversationId,
@@ -4620,7 +4700,7 @@ private fun SearchAllOrTextResults(
                     )
                     is UnifiedSearchAttachmentEntry.GlmOcr -> GlmOcrSearchAttachmentRow(
                         hit = entry.hit,
-                        query = state.searchQuery,
+                        query = state.searchResultsQuery,
                         preview = state.searchAttachmentPreviews[entry.attachment.id],
                         textPreview = state.searchAttachmentTextPreviews[entry.attachment.id],
                         onOpen = onOpenGlmOcr,
@@ -5269,6 +5349,7 @@ private fun SearchHistoryPanel(
     highlightedQuery: String?,
     onFill: (String) -> Unit,
     onClear: () -> Unit,
+    onRemove: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -5292,21 +5373,26 @@ private fun SearchHistoryPanel(
             ) {
                 items(history, key = { it }) { query ->
                     val highlighted = query == highlightedQuery
-                    Surface(
-                        onClick = { onFill(query) },
-                        color = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                        contentColor = if (highlighted) MaterialTheme.colorScheme.primary else BodyText,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                            Text(
-                                query,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (highlighted) MaterialTheme.colorScheme.primary else BodyText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = { onFill(query) },
+                            color = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                            contentColor = if (highlighted) MaterialTheme.colorScheme.primary else BodyText,
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                                Text(
+                                    query,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (highlighted) MaterialTheme.colorScheme.primary else BodyText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onRemove(query) }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除搜索记录：$query", tint = SecondaryText)
                         }
                     }
                 }
@@ -6084,9 +6170,11 @@ private fun ConversationFindNavigationBar(
     query: String,
     currentMatch: Int,
     matchCount: Int,
+    onRelocate: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
+    onReturnToSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -6101,12 +6189,26 @@ private fun ConversationFindNavigationBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(Icons.Rounded.Search, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(18.dp))
-            Text(query, modifier = Modifier.padding(start = 6.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            if (onReturnToSearch != null) {
+                IconButton(onClick = onReturnToSearch, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "返回搜索")
+                }
+            } else {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(18.dp))
+            }
+            TextButton(onClick = onRelocate, enabled = matchCount > 0, modifier = Modifier.weight(1f), shape = CircleShape) {
+                Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
             Text("$currentMatch / $matchCount", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-            TextButton(onClick = onPrevious, shape = RoundedCornerShape(14.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("上一个") }
-            TextButton(onClick = onNext, shape = RoundedCornerShape(14.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("下一个") }
-            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+            if (onReturnToSearch == null || matchCount > 1) {
+                IconButton(onClick = onPrevious, enabled = onReturnToSearch == null || currentMatch > 1) {
+                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "上一个命中")
+                }
+                IconButton(onClick = onNext, enabled = onReturnToSearch == null || currentMatch < matchCount) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "下一个命中")
+                }
+            }
+            if (onReturnToSearch == null) IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Rounded.Close, contentDescription = "关闭查找", modifier = Modifier.size(18.dp), tint = SecondaryText)
             }
         }
@@ -6158,6 +6260,9 @@ private fun conversationFindTextSegments(message: PresentedMessage): List<Conver
                 }
             }
             is PresentationBlock.PlainText -> add(ConversationFindTextSegment(conversationFindBlockKey(blockIndex), block.raw))
+            is PresentationBlock.AssistantStructure -> block.root.visibleText(conversationFindBlockKey(blockIndex)).forEach { (path, text) ->
+                add(ConversationFindTextSegment(path, text))
+            }
             is PresentationBlock.SafeToolSummary -> add(ConversationFindTextSegment(conversationFindBlockKey(blockIndex), conversationSafeToolSummaryText(block)))
             is PresentationBlock.HorizontalRule,
             is PresentationBlock.Reasoning,
@@ -6240,6 +6345,7 @@ private fun MessageBubble(
     attachmentPreviews: Map<AttachmentId, ConversationAttachmentPreview>,
     contextSelections: List<ContextSelectionAuditRecord>,
     responseAttributions: List<AssistantResponseModelAttribution>,
+    importedCitationConversationId: ConversationId? = null,
     assistantGenerationPhaseOverride: String? = null,
     assistantGenerationIsRetry: Boolean = false,
     onRetryFailedAssistant: (() -> Unit)? = null,
@@ -6428,6 +6534,9 @@ private fun MessageBubble(
             }
             if (textBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth()) { textContent() }
             if (attachmentBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { assistantAttachmentContent() }
+            if (importedCitationConversationId != null && message.importedCitationReferences.isNotEmpty()) {
+                ImportedCitationShortcut(importedCitationConversationId, message.messageId, message.importedCitationReferences)
+            }
             AssistantMessageActionRow(transcript, copiedAssistantMessageId, contextSelections, responseAttributions, onCopyAssistant, onShareAssistant, onBranchAssistant)
         }
         else -> Surface(color = roleVisual.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -7374,6 +7483,7 @@ private fun presentedMessagePlainText(message: PresentedMessage): String = messa
     is PresentationBlock.CodeFence -> block.code
     is PresentationBlock.Table -> tablePlainText(block)
     is PresentationBlock.PlainText -> block.raw
+    is PresentationBlock.AssistantStructure -> block.root.plainText()
     is PresentationBlock.AttachmentReference -> "${block.attachment.displayName ?: "本地附件"} · ${block.attachment.mimeType}"
     is PresentationBlock.Reasoning -> ""
     is PresentationBlock.SafeToolSummary -> "工具结果（安全摘要）：${block.toolName} · ${block.summary}"
@@ -7463,6 +7573,7 @@ private fun presentedMessageMarkdown(message: PresentedMessage): String = messag
     is PresentationBlock.CodeFence -> "```" + (block.language ?: "") + "\n${block.code}\n```"
     is PresentationBlock.Table -> tableMarkdownText(block)
     is PresentationBlock.PlainText -> block.raw
+    is PresentationBlock.AssistantStructure -> block.root.plainText()
     is PresentationBlock.AttachmentReference -> "<${attachmentKindLabel(block.attachment.mimeType)}>"
     is PresentationBlock.Reasoning -> ""
     is PresentationBlock.SafeToolSummary -> "工具结果（安全摘要）：${block.toolName} · ${block.summary}"
@@ -7614,9 +7725,13 @@ private fun PresentationBlockView(block: PresentationBlock, attachmentPreviews: 
             )
         }
         is PresentationBlock.Table -> MarkdownTable(block, findBlockIndex)
+        is PresentationBlock.AssistantStructure -> AssistantStructureContent(block.root, bodyColor, findMessageId, blockFindKey)
         is PresentationBlock.PlainText -> {
+            val chart = remember(block.raw, assistantDocument) { if (assistantDocument) parseAssistantChart(block.raw) else null }
             val automationLabel = chatGptImportedAutomationLabel(block.raw)
-            if (automationLabel != null) {
+            if (chart != null) {
+                AssistantChart(chart)
+            } else if (automationLabel != null) {
                 ImportedChatGptAutomationSuggestion(automationLabel)
             } else {
                 InlinePresentationText(
@@ -7653,6 +7768,76 @@ private fun PresentationBlockView(block: PresentationBlock, attachmentPreviews: 
             findMessageId = findMessageId,
             findSegmentKey = blockFindKey,
         )
+    }
+}
+
+@Composable
+private fun AssistantStructureContent(
+    node: AssistantStructureNode,
+    bodyColor: Color,
+    messageId: MessageNodeId?,
+    path: String?,
+) {
+    val kind = node.kind
+    val children: @Composable () -> Unit = {
+        node.children.forEachIndexed { index, child ->
+            AssistantStructureContent(child, bodyColor, messageId, path?.let { "$it.$index" })
+        }
+    }
+    when {
+        kind == AssistantStructureNode.Kind.DIVIDER -> Box(Modifier.fillMaxWidth().height(1.dp).background(SecondaryText.copy(alpha = 0.25f)))
+        kind == AssistantStructureNode.Kind.PROPORTIONS -> Canvas(
+            Modifier.fillMaxWidth().height(12.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .semantics { contentDescription = node.text },
+        ) {
+            var left = 0f
+            node.proportions.forEach { segment ->
+                val width = size.width * segment.percent.toFloat() / 100f
+                drawRect(
+                    color = Color(segment.tint),
+                    topLeft = androidx.compose.ui.geometry.Offset(left, 0f),
+                    size = androidx.compose.ui.geometry.Size(width, size.height),
+                )
+                left += width
+            }
+        }
+        node.text.isNotEmpty() -> {
+            val typography = MaterialTheme.typography
+            val color = when (node.tone) {
+                "danger", "error" -> MaterialTheme.colorScheme.error
+                "success", "positive" -> if (MaterialTheme.colorScheme.surface.luminance() < 0.25f) Color(0xFF79CCB2) else Color(0xFF076B52)
+                "secondary", "muted" -> SecondaryText
+                else -> if (kind == AssistantStructureNode.Kind.ARROW) SecondaryText else bodyColor
+            }
+            val style = when {
+                node.large -> typography.headlineSmall
+                kind == AssistantStructureNode.Kind.TITLE -> typography.titleMedium
+                kind == AssistantStructureNode.Kind.CAPTION || kind == AssistantStructureNode.Kind.BADGE -> typography.bodySmall
+                else -> typography.bodyMedium
+            }
+            InlinePresentationText(
+                spans = listOf(InlinePresentation.Text(node.text)),
+                color = color,
+                style = style,
+                fontWeight = if (node.large || kind == AssistantStructureNode.Kind.TITLE) FontWeight.SemiBold else null,
+                findMessageId = messageId,
+                findSegmentKey = path,
+            )
+        }
+        kind == AssistantStructureNode.Kind.CARD -> Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { children() }
+        }
+        kind == AssistantStructureNode.Kind.ROW && node.children.all { it.text.isNotEmpty() } -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) { children() }
+        else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { children() }
     }
 }
 
@@ -7999,6 +8184,8 @@ private fun inlineText(
     appendSourceShortcut: Boolean = false,
     suppressEmphasis: Boolean = false,
     highlightQuery: String? = null,
+    onlyCurrentHighlight: Boolean = false,
+    currentHighlightIndex: Int? = null,
     emphasis: List<com.nanzhufeng.ai.domain.ReplyEmphasisSelection> = emptyList(),
     darkEmphasis: Boolean = false,
 ) = buildAnnotatedString {
@@ -8030,10 +8217,12 @@ private fun inlineText(
         append(" ")
         appendInlineContent(SourceShortcutInlineContentId, "来源")
     }
-    conversationFindOccurrenceStarts(toAnnotatedString().text, highlightQuery.orEmpty()).forEach { matchStart ->
+    conversationFindOccurrenceStarts(toAnnotatedString().text, highlightQuery.orEmpty()).forEachIndexed { index, matchStart ->
         val matchEnd = matchStart + highlightQuery.orEmpty().trim().length
         addStringAnnotation(ConversationFindHighlightAnnotationTag, highlightQuery.orEmpty().trim(), matchStart, matchEnd)
-        addStyle(SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold), matchStart, matchEnd)
+        if (!onlyCurrentHighlight || index == currentHighlightIndex) {
+            addStyle(SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold), matchStart, matchEnd)
+        }
     }
 }
 
@@ -8068,6 +8257,7 @@ private fun InlinePresentationText(
         chatGptImportedMarkers(value)
     }.distinctBy { it.inlineContentId }
     val findQuery = LocalConversationFindQuery.current
+    val onlyCurrentHighlight = LocalConversationFindOnlyCurrent.current
     val darkCode = ForegroundSurface.red < 0.5f
     val codeText = remember(literalCode, codeLanguage, darkCode) {
         literalCode?.let { source -> buildAnnotatedString {
@@ -8085,26 +8275,30 @@ private fun InlinePresentationText(
             }
         } }
     }
+    val findTarget = LocalConversationFindTarget.current
+    val selectedOccurrenceIndex = findTarget?.match?.takeIf { match ->
+        match.messageId == findMessageId && match.segmentKey == findSegmentKey
+    }?.occurrenceIndex
     val text = if (codeText != null) buildAnnotatedString {
         append(codeText)
-        conversationFindOccurrenceStarts(codeText.text, findQuery.orEmpty()).forEach { start ->
+        conversationFindOccurrenceStarts(codeText.text, findQuery.orEmpty()).forEachIndexed { index, start ->
             val end = start + findQuery.orEmpty().trim().length
             addStringAnnotation(ConversationFindHighlightAnnotationTag, findQuery.orEmpty().trim(), start, end)
-            addStyle(SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold), start, end)
+            if (!onlyCurrentHighlight || index == selectedOccurrenceIndex) {
+                addStyle(SpanStyle(color = AccentOrange, fontWeight = FontWeight.Bold), start, end)
+            }
         }
     } else inlineText(
         spans,
         appendSourceShortcut = sources.isNotEmpty(),
         suppressEmphasis = suppressEmphasis,
         highlightQuery = findQuery,
+        onlyCurrentHighlight = onlyCurrentHighlight,
+        currentHighlightIndex = selectedOccurrenceIndex,
         emphasis = LocalReplyEmphasisPlan.current,
         darkEmphasis = darkCode,
     )
     var textLayoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    val findTarget = LocalConversationFindTarget.current
-    val selectedOccurrenceIndex = findTarget?.match?.takeIf { match ->
-        match.messageId == findMessageId && match.segmentKey == findSegmentKey
-    }?.occurrenceIndex
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val selectedHighlightStrength = remember { Animatable(0f) }
     val density = LocalDensity.current
@@ -8158,7 +8352,7 @@ private fun InlinePresentationText(
         modifier = modifier
             .bringIntoViewRequester(bringIntoViewRequester)
             .inlineCodeChipBackgrounds(text, textLayoutResult)
-            .conversationFindHighlightBackgrounds(text, textLayoutResult, selectedOccurrenceIndex, selectedHighlightStrength.value),
+            .conversationFindHighlightBackgrounds(text, textLayoutResult, selectedOccurrenceIndex, selectedHighlightStrength.value, onlyCurrentHighlight),
         color = color,
         style = style,
         fontWeight = fontWeight,
@@ -8209,10 +8403,11 @@ private fun Modifier.conversationFindHighlightBackgrounds(
     layoutResult: TextLayoutResult?,
     selectedOccurrenceIndex: Int?,
     selectedHighlightStrength: Float,
+    onlyCurrentHighlight: Boolean,
 ): Modifier = drawBehind {
     val layout = layoutResult ?: return@drawBehind
     text.getStringAnnotations(ConversationFindHighlightAnnotationTag, 0, text.length).forEachIndexed { index, matchRange ->
-        if (matchRange.start >= matchRange.end) return@forEachIndexed
+        if ((onlyCurrentHighlight && index != selectedOccurrenceIndex) || matchRange.start >= matchRange.end) return@forEachIndexed
         val firstLine = layout.getLineForOffset(matchRange.start)
         val lastLine = layout.getLineForOffset(matchRange.end - 1)
         for (line in firstLine..lastLine) {
@@ -8366,7 +8561,51 @@ private fun SourceLinkShortcut(sources: List<InlinePresentation.Link>) {
 }
 
 @Composable
-private fun SourceLinksDialog(sources: List<InlinePresentation.Link>, onDismiss: () -> Unit) {
+private fun ImportedCitationShortcut(conversationId: ConversationId, messageId: MessageNodeId, references: List<String>) {
+    val read = LocalImportedCitationSources.current ?: return
+    var open by remember(conversationId, messageId, references) { mutableStateOf(false) }
+    var result by remember(conversationId, messageId, references) {
+        mutableStateOf<Result<com.nanzhufeng.ai.domain.ImportedCitationLinks>?>(null)
+    }
+    TextButton(
+        onClick = { result = null; open = true },
+        modifier = Modifier.padding(start = ConversationAssistantReadingStartInset),
+        shape = P5AInteractiveShape,
+    ) {
+        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("查看来源")
+    }
+    if (!open) return
+    val close = { open = false }
+    LaunchedEffect(conversationId, messageId, references) {
+        result = try {
+            Result.success(read(conversationId, messageId, references))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+    val links = result?.getOrNull()
+    if (links != null && links.sources.isNotEmpty()) {
+        SourceLinksDialog(links.sources, onDismiss = close, replyWide = links.replyWide)
+    } else {
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("来源网站") },
+            text = { Text(when {
+                result == null -> "正在读取本机原包…"
+                links != null -> "原包中没有这条回复可打开的来源。"
+                else -> "本机原包或这条回复的来源暂不可读取。"
+            }) },
+            confirmButton = { TextButton(onClick = close) { Text("关闭") } },
+        )
+    }
+}
+
+@Composable
+private fun SourceLinksDialog(sources: List<InlinePresentation.Link>, onDismiss: () -> Unit, replyWide: Boolean = false) {
     val context = LocalContext.current
     Dialog(
         onDismissRequest = onDismiss,
@@ -8383,6 +8622,7 @@ private fun SourceLinksDialog(sources: List<InlinePresentation.Link>, onDismiss:
             ) {
                 Column(Modifier.padding(start = 24.dp, top = 22.dp, end = 24.dp, bottom = 12.dp)) {
                     Text("来源网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (replyWide) Text("含原包为整条回复保存的来源。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                     Column(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(top = 18.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

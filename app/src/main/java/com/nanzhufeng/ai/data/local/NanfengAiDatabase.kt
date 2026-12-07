@@ -1240,6 +1240,13 @@ data class P6KZipImportProvenanceEntity(@androidx.room.PrimaryKey val conversati
  * cumulative ChatGPT export without recreating a conversation or guessing node identity. */
 @Entity(tableName = "p6k_zip_import_message_provenance", primaryKeys = ["conversationId", "sourceMessageId"], indices = [Index("conversationId"), Index("messageId")])
 data class P6KZipImportMessageProvenanceEntity(val conversationId: String, val sourceMessageId: String, val messageId: String, val contentHash: String)
+data class ChatGptZipCitationOwner(
+    val taskId: String,
+    val packageHash: String,
+    val byteCount: Long,
+    val sourceConversationId: String,
+    val sourceMessageId: String,
+)
 @Entity(tableName = "p6k_zip_import_receipts", primaryKeys = ["sourceConversationId", "packageHash"])
 data class P6KZipImportReceiptEntity(val sourceConversationId: String, val packageHash: String, val taskId: String, val itemId: String, val conversationId: String, val contentHash: String, val committedAtEpochMs: Long)
 
@@ -1672,6 +1679,17 @@ interface P6KZipImportTaskDao {
     @Query("SELECT * FROM p6k_zip_import_provenance WHERE taskId=:taskId ORDER BY conversationId ASC") fun provenanceForTask(taskId: String): List<P6KZipImportProvenanceEntity>
     @Query("SELECT * FROM p6k_zip_import_provenance ORDER BY importedAtEpochMs ASC, conversationId ASC") fun allProvenance(): List<P6KZipImportProvenanceEntity>
     @Query("SELECT * FROM p6k_zip_import_message_provenance WHERE conversationId=:conversationId ORDER BY sourceMessageId ASC") fun messageProvenanceForConversation(conversationId: String): List<P6KZipImportMessageProvenanceEntity>
+    @Query("""
+        SELECT p.taskId, p.packageHash, t.byteCount, p.sourceConversationId, m.sourceMessageId
+        FROM p6k_zip_import_provenance p
+        JOIN p6k_zip_import_message_provenance m ON m.conversationId=p.conversationId
+        JOIN p6k_zip_import_tasks t ON t.id=p.taskId AND t.packageHash=p.packageHash
+        JOIN conversations c ON c.id=p.conversationId
+        JOIN message_nodes n ON n.id=m.messageId AND n.conversationId=c.id
+        WHERE c.id=:conversationId AND n.id=:messageId AND c.deletedAtEpochMs IS NULL
+            AND n.role='ASSISTANT' AND t.provider='CHATGPT'
+    """)
+    fun citationOwners(conversationId: String, messageId: String): List<ChatGptZipCitationOwner>
     @Query("DELETE FROM p6k_zip_import_receipts WHERE taskId=:taskId") fun deleteReceiptsForTask(taskId: String)
     @Query("DELETE FROM p6k_zip_import_provenance WHERE taskId=:taskId") fun deleteProvenanceForTask(taskId: String)
     @Query("DELETE FROM p6k_zip_import_message_provenance WHERE conversationId=:conversationId") fun deleteMessageProvenanceForConversation(conversationId: String)

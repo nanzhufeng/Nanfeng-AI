@@ -156,6 +156,29 @@ class ConversationEntryViewModelTest {
         assertTrue(viewModel.state.messages.isEmpty())
     }
 
+    @Test fun `editing the search draft preserves history focus and the last submitted results`() = fixture { container, pinned ->
+        val viewModel = model(container)
+        ready(viewModel)
+        val keyword = pinned.conversation.title
+        container.localSearchHistory.record(keyword, viewModel.state.listScope)
+        viewModel.updateSearchQuery(keyword)
+        assertTrue(!viewModel.state.searchHistoryOpen)
+        assertEquals("", viewModel.state.searchSubmittedQuery)
+        assertTrue(viewModel.state.searchResults.isEmpty())
+
+        viewModel.submitSearch()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (viewModel.state.searchResults.none { it.conversationId == pinned.conversation.id }) {
+            check(System.nanoTime() < deadline) { "Explicit search did not project the matching conversation" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        val hits = viewModel.state.searchResults
+        viewModel.updateSearchQuery("another unfinished draft")
+        assertEquals(hits, viewModel.state.searchResults)
+        assertEquals(keyword, viewModel.state.searchResultsQuery)
+    }
+
     @Test fun `hidden work navigation leaves current chat and retained work data untouched`() = fixture { container, pinned ->
         val viewModel = model(container, retained = pinned.conversation.id)
         ready(viewModel)
@@ -167,6 +190,26 @@ class ConversationEntryViewModelTest {
         assertEquals(pinned.conversation.id, viewModel.state.selectedConversationId)
         assertEquals(messagesBefore, viewModel.state.messages)
         assertEquals(workBefore, runBlocking(Dispatchers.IO) { container.conversationRepository.listActive(ConversationSurface.WORK) })
+    }
+
+    @Test fun `recent search fills the draft and explicit submit immediately records it`() = fixture { container, _ ->
+        val viewModel = model(container)
+        ready(viewModel)
+        val scope = viewModel.state.listScope
+        val recent = "isolated history term"
+        container.localSearchHistory.record(recent, scope)
+        viewModel.openSearchHistory()
+        viewModel.fillSearchHistory(recent)
+        assertEquals(recent, viewModel.state.searchQuery)
+        assertEquals("", viewModel.state.searchSubmittedQuery)
+        assertFalse(viewModel.state.searchHistoryOpen)
+        assertTrue(viewModel.state.searchResults.isEmpty())
+
+        val submitted = "isolated query with no results"
+        viewModel.updateSearchQuery(submitted)
+        viewModel.submitSearch()
+        assertEquals(submitted, viewModel.state.searchSubmittedQuery)
+        assertEquals(submitted, container.localSearchHistory.recent(scope).first())
     }
 
     @Test fun `short return keeps exact selection and expired return clears it synchronously`() = fixture { container, pinned ->

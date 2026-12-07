@@ -6,7 +6,8 @@
       "authority": "docs/ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md",
       "owners": [
         "app/src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt",
-        "app/src/main/java/com/nanzhufeng/ai/domain/ChatModelRouting.kt"
+        "app/src/main/java/com/nanzhufeng/ai/domain/ChatModelRouting.kt",
+        "app/src/main/java/com/nanzhufeng/ai/ui/ConversationFoundationViewModel.kt"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },
@@ -15,7 +16,9 @@
       "authority": "docs/DESKTOP_CHAT_FIRST_UI_CONTRACT.md",
       "owners": [
         "desktop/src/chat-shell.mjs",
-        "desktop/src/app.mjs"
+        "desktop/src/app.mjs",
+        "desktop/src/chat-shell.css",
+        "desktop/src/search-result-anchor.mjs"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },
@@ -161,7 +164,13 @@
         "desktop/src-tauri/src/desktop_local_backup_v1.rs",
         "desktop/src/local-data-view.mjs",
         "app/src/main/java/com/nanzhufeng/ai/domain/ClaudeExportJson.kt",
-        "app/src/main/java/com/nanzhufeng/ai/app/AppContainer.kt"
+        "app/src/main/java/com/nanzhufeng/ai/app/AppContainer.kt",
+        "app/src/main/java/com/nanzhufeng/ai/ui/P6KZipImportUi.kt",
+        "app/src/main/java/com/nanzhufeng/ai/data/AndroidP6KZipIntakeStore.kt",
+        "app/src/main/java/com/nanzhufeng/ai/domain/ChatGptZipShards.kt",
+        "app/src/main/java/com/nanzhufeng/ai/data/local/RoomP6KZipMappedAssetLinkOwner.kt",
+        "desktop/src-tauri/src/desktop_p6k_official_assets.rs",
+        "desktop/src-tauri/src/desktop_imported_sources.rs"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },
@@ -218,7 +227,11 @@
       "owners": [
         "app/src/main/java/com/nanzhufeng/ai/domain/LocalContextIndex.kt",
         "desktop/src/desktop-attachment-preview-owner.mjs",
-        "desktop/src/desktop-search-page.mjs"
+        "desktop/src/desktop-search-page.mjs",
+        "app/src/main/java/com/nanzhufeng/ai/data/local/AndroidLocalSearchHistoryStore.kt",
+        "app/src/main/java/com/nanzhufeng/ai/data/local/RoomConversationRepository.kt",
+        "desktop/src/app.mjs",
+        "desktop/src-tauri/src/lib.rs"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },
@@ -232,7 +245,11 @@
         "app/src/main/java/com/nanzhufeng/ai/domain/TranscriptPresentation.kt",
         "app/src/main/java/com/nanzhufeng/ai/domain/ConversationRuntime.kt",
         "app/src/main/java/com/nanzhufeng/ai/domain/Ports.kt",
-        "app/src/main/java/com/nanzhufeng/ai/data/local/RoomConversationRepository.kt"
+        "app/src/main/java/com/nanzhufeng/ai/data/local/RoomConversationRepository.kt",
+        "app/src/main/java/com/nanzhufeng/ai/domain/MessagePresentation.kt",
+        "app/src/main/java/com/nanzhufeng/ai/domain/AssistantStructure.kt",
+        "desktop/src/safe-markdown.mjs",
+        "desktop/src/assistant-chart.mjs"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },

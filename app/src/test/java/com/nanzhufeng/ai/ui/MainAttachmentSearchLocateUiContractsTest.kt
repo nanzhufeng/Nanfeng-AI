@@ -24,8 +24,7 @@ class MainAttachmentSearchLocateUiContractsTest {
         assertTrue(provider.contains("searchReturnAttachmentId = attachmentId.value"))
         assertTrue(provider.contains("searchLocateAttachmentId = attachmentId.value"))
         assertTrue(provider.contains("searchLocateRequestId += 1L"))
-        assertTrue(provider.contains("onSearchChanged(\"\")"))
-        assertTrue(provider.contains("onSearchCategoryChanged(ConversationSearchCategory.ALL)"))
+        assertTrue(provider.contains("onBrowseSearch(ConversationSearchCategory.ALL)"))
         assertFalse(provider.contains("conversationAttachmentSearchCategory"))
         assertTrue(provider.contains("searchPageVisible = true"))
 

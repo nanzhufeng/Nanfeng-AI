@@ -29,5 +29,16 @@ class P6HChatGptExportJsonContractsTest {
     @Test fun `raw ZIP bytes are not a supported JSON export substitute`() {
         assertEquals(ChatGptImportFailure.MALFORMED_JSON, rejected("PK\u0003\u0004conversations.json"))
     }
+    @Test fun `only the ZIP import projects official visible audio transcripts`() {
+        val archiveEntry = source().replace(
+            """{"parts":["world"]}""",
+            """{"content_type":"multimodal_text","parts":[{"content_type":"audio_transcription","text":"可见转写"}]}""",
+        )
+        fun messages(result: ChatGptParseResult) = (result as ChatGptParseResult.Parsed).items.single().candidate!!.messages.map { it.text }
+        assertEquals(listOf("hello"), messages(adapter.parse(archiveEntry.toByteArray())))
+        assertEquals(listOf("hello", "可见转写"), messages(adapter.parseArchive(archiveEntry.toByteArray())))
+        val hidden = archiveEntry.replace("\"model_slug\":", "\"is_visually_hidden_from_conversation\":true,\"model_slug\":")
+        assertEquals(listOf("hello"), messages(adapter.parseArchive(hidden.toByteArray())))
+    }
     private fun rejected(value: String): ChatGptImportFailure = (adapter.parse(value.toByteArray()) as ChatGptParseResult.Rejected).failure
 }

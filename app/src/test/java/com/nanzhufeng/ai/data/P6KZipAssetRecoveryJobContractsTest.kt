@@ -38,6 +38,39 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class P6KZipAssetRecoveryJobContractsTest {
     @Test
+    fun `unattributed asset is a completed zero linking batch with no failure`() {
+        val database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            NanfengAiDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val at = Instant.parse("2026-08-28T06:00:00Z")
+            val tasks = RoomP6KZipImportTaskRepository(database)
+            val jobs = RoomP6KZipAssetRecoveryJobRepository(database)
+            val task = tasks.save(P6KZipImportTask(
+                id = P6KZipTaskId.new(), provider = ThirdPartyZipProvider.CHATGPT,
+                displayName = "unknown-attachment.zip", byteCount = 100, packageHash = "fixture",
+                status = P6KZipTaskStatus.COMPLETED, createdAt = at, updatedAt = at,
+                assets = listOf(P6KZipAssetCandidate("unbound.dat", "", 10, "application/octet-stream")),
+            ))
+            val job = jobs.save(P6KZipAssetRecoveryJob(
+                task.id, P6KZipAssetRecoveryState.LINKING, unattributedCandidates = 1, updatedAtMs = at.toEpochMilli(),
+            ))
+            val owner = RoomP6KZipMappedAssetLinkOwner(database, RoomConversationRepository(database))
+            owner.reconcileResumable(task, P6KZipAssetMapping(emptyList(), emptyMap()), emptyMap(), job, at)
+
+            val completed = requireNotNull(jobs.find(task.id))
+            assertEquals(P6KZipAssetRecoveryState.COMPLETED, completed.state)
+            assertEquals(1, completed.unattributedCandidates)
+            val receipt = requireNotNull(tasks.find(task.id)?.receipt)
+            assertEquals(0, receipt.failed)
+            assertEquals(0, receipt.importedNewAttachments)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun `linking failure preserves the previous conversation checkpoint and resumes without duplicates`() {
         val database = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext<Context>(),

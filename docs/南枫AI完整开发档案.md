@@ -1,10 +1,14 @@
 # 南枫 AI 完整开发档案
 
-> 复盘日期：2026-10-30。当前本地 HEAD 为 `0c5afbdbf61c7d50fd8f257720f3b92763901083`，业务代码 checkpoint 为 `2c22021c861ce2e74022e94cf116dfa47ada1201`，本地标签 `checkpoint-model-service-20261030`。本次只修改文档与项目 Skill，不修改业务源码、配置、schema或应用测试，不安装、收费调用、提交或发布。旧版本正文可从上述 Git 基线恢复。
+> 2026-12-07 更新技术配置与已核实的搜索、附件导入和合同结论。当前基准与验证层见[合同审计与 checkpoint 回执](verification/2026-12-07-contract-checkpoint/REPORT.md)。
+
+> 2026-10-30 历史复盘基线为 `0c5afbdbf61c7d50fd8f257720f3b92763901083`，当时业务 checkpoint 为 `2c22021c861ce2e74022e94cf116dfa47ada1201`，本地标签 `checkpoint-model-service-20261030`。下文保留旧阶段的代码与审计证据。
 
 当前行为以[合同索引](contracts/CONTRACT_INDEX.md)和适用领域合同为准；模型维护从[统一架构](model-service/MODEL_SERVICE_ARCHITECTURE.md)进入。本档案解释目标、实现和演进，不建立第二套行为规则。动态交接见[项目状态](PROJECT_STATUS.md)、[当前交接](CURRENT_HANDOFF.md)。
 
 ## 1. 复盘方法、范围与证据等级
+
+以下为 2026-10-30 的取证样本。2026-12-07 的 114 份合同、40 领域与跨端回归以当次回执为准。
 
 | 检查层 | 本轮实际范围 | 能证明什么／限制 |
 |---|---|---|
@@ -33,11 +37,11 @@
 
 | 层 | 当前配置／实现 | 依据 |
 |---|---|---|
-| Android构建 | 单`:app`；AGP9.3.1、Gradle9.5.0、Compose plugin2.2.10、KSP2.2.10-2.0.2；minSdk26、compile／targetSdk36；产品1.0.32/code96 | [根Gradle](../build.gradle.kts)、[wrapper](../gradle/wrapper/gradle-wrapper.properties)、[app Gradle](../app/build.gradle.kts) |
+| Android构建 | 单`:app`；AGP9.3.1、Gradle9.5.0、Compose plugin2.2.10、KSP2.2.10-2.0.2；minSdk26、compile／targetSdk36；产品 1.0.52/code116 | [根Gradle](../build.gradle.kts)、[wrapper](../gradle/wrapper/gradle-wrapper.properties)、[app Gradle](../app/build.gradle.kts) |
 | Android业务 | Kotlin、Compose／Material3、Room2.8.4、WorkManager、Credentials／Google ID、PDFBox Android；Keystore与私有文件 | [依赖／签名／验收sourceSet](../app/build.gradle.kts)、[Manifest](../app/src/main/AndroidManifest.xml) |
 | Android持久化 | `NanfengAiDatabase` version72；连续迁移与Room schemas；CHAT／WORK独立文件和区域身份 | [数据库](../app/src/main/java/com/nanzhufeng/ai/data/local/NanfengAiDatabase.kt)、[分区owner](../app/src/main/java/com/nanzhufeng/ai/data/local/ConversationAreaDatabaseOwner.kt)、[schemas](../app/schemas) |
 | Desktop | HTML／CSS／ESM；Tauri2、Rust2021、rusqlite0.37、reqwest0.12、serde及PDF／ZIP／XML adapter；没有React／Vite构建层 | [package](../desktop/package.json)、[Cargo](../desktop/src-tauri/Cargo.toml) |
-| Desktop身份／数据 | 产品1.0.32、`com.nanzhufeng.ai.desktop`；主store迁移至user_version45；TEMP、模型等其他store分别有owner | [Tauri配置](../desktop/src-tauri/tauri.conf.json)、[主库迁移](../desktop/src-tauri/src/lib.rs)、[数据区](../desktop/src-tauri/src/desktop_data_area.rs) |
+| Desktop身份／数据 | 产品 1.0.52、`com.nanzhufeng.ai.desktop`；主store迁移至user_version45；TEMP、模型等其他store分别有owner | [Tauri配置](../desktop/src-tauri/tauri.conf.json)、[主库迁移](../desktop/src-tauri/src/lib.rs)、[数据区](../desktop/src-tauri/src/desktop_data_area.rs) |
 | 协议／治理 | exchange v1/v2、sync golden；模型维护manifest、合同registry／owner map | [protocol](../protocol)、[模型架构](model-service/MODEL_SERVICE_ARCHITECTURE.md)；不是共享运行时数据库或第二套动态ModelRegistry |
 | 云服务 | Supabase SQL／账号RPC／RLS；Google头像Edge Function与来源策略 | [migrations](../supabase/migrations)、[头像函数](../supabase/functions/google-avatar/index.ts) |
 | 附件网关 | Go1.24声明、Docker、offset续传、SHA-256完整性与短时签名URL | [go.mod](../upload-gateway/go.mod)、[服务](../upload-gateway/main.go)、[部署说明](../upload-gateway/README.md) |
@@ -80,11 +84,14 @@ flowchart LR
 
 1. 草稿和材料本地准备 → 路由／精确身份冻结 → 材料及接收方校验 → 持久Attempt → 实际Adapter／Transport → 完成、已知失败、取消或UNKNOWN → 正文／来源与独立计量事实持久化 → UI回读。[Android执行器](../app/src/main/java/com/nanzhufeng/ai/ai/NormalChatOpenRouterExecutor.kt)、[Desktop执行器](../desktop/src-tauri/src/desktop_ordinary_chat_v1.rs)、[P3B](P3B_RUNTIME_EVENT_STATE_MACHINE_CONTRACT.md)。
 2. 材料需要清点／识读时，先由适用原生或已披露辅助接收方取得可用材料；事项计划分批检索、绑定来源与检查点，再交回原选模型回答。不限主题不等于未经实现的任意格式可读；局部来源也不等于所有事项核实。[清点](../app/src/main/java/com/nanzhufeng/ai/ai/AttachmentSearchInventory.kt)、[Android聚合](../app/src/main/java/com/nanzhufeng/ai/ai/AttachmentWebSearchCoordinator.kt)、[Desktop聚合](../desktop/src-tauri/src/attachment_web_search_execution_v1.rs)。
-3. 当前维护manifest有23聊天部署：OpenRouter10、官方7、RC6；另1独立OCR、7凭据组。它描述精确部署与维护约束，不证明上游当前可用。[manifest](../protocol/model-service/model-service-v1.json)、[生成矩阵](model-service/MODEL_SERVICE_MATRIX.md)。Terra、Mercury、Gemini展示名及部署ID不能混为一谈。
-4. 正常OpenRouter／官方路线各自保持；RC普通文字Sol／Astra自身Responses，其他四款RC文字及六款RC附件使用登记的Luna检索后交回原模型。Muse、Gemini、Haiku等精确协议例外只沿对应Adapter／C12使用，不推广为品牌级fallback。[RC合同](RELAYCORE_MODEL_CURRENT_CONTRACT.md)、[Adapter](../app/src/main/java/com/nanzhufeng/ai/ai/ChatProviderAdapters.kt)、[统一架构](model-service/MODEL_SERVICE_ARCHITECTURE.md)。
+3. 当前仓库模型门核对 22 项普通聊天、2 项专项及 7 个凭据分组。运行身份和参数从生成目录及适用 Adapter 核对。[manifest](../protocol/model-service/model-service-v1.json)、[生成矩阵](model-service/MODEL_SERVICE_MATRIX.md)。Terra、Mercury、Gemini展示名及部署ID不能混为一谈。
+4. OpenRouter、官方和 RelayCore 的普通发送、协作检索和附件路由由接口合同管理。执行与历史归因按精确模型及授权接收方核对。[RC合同](RELAYCORE_MODEL_CURRENT_CONTRACT.md)、[Adapter](../app/src/main/java/com/nanzhufeng/ai/ai/ChatProviderAdapters.kt)、[统一架构](model-service/MODEL_SERVICE_ARCHITECTURE.md)。
 5. 阶段聚合必须保留失败确定性；UNKNOWN、取消、本地持久化或外发授权失败不能因已有部分结果变Ready并继续收费。已知明确检索失败可否分析材料由C12裁决。已完成检查点和已知计量不因此抹去。[当前修复](verification/2026-10-30-risk-boundary-audit/REPORT.md)。
 
 ### 费用、导入、同步与后台
+
+- 全局搜索由输入草稿、显式提交、索引响应和结果锚点组成。历史词持久化独立于结果请求。返回定位保留工作区及结果身份，设置过滤另走自己的 UI owner。[P6-F2](P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md)
+- ZIP 导入依次确认图关系、消息归属、媒体完整性和批次终态。已留存原包可在本机按源回复解析引用，旁支和完成状态的差异交由平台 owner。[P6-K](P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md)
 
 - 费用从物理Call的实际模型、输入／缓存／推理Token、Provider金额与币种冻结。原始账本和展示聚合分开；检索可按任务合并展示，原回答独立，未知不伪造零。中断事实保留以实际支持的失败类型为准，不宣称所有取消／超限已具备partial计量。[费用合同](AI_USAGE_COST_AND_BALANCE_LEDGER_CONTRACT.md)、[Android估价](../app/src/main/java/com/nanzhufeng/ai/domain/ConversationCostEstimator.kt)、[Desktop账本](../desktop/src-tauri/src/chat_call_accounting_v1.rs)。
 - 导入／备份：显式选择 → 格式／大小／路径校验 → 私有暂存 → hash／source identity／引用与occurrence → 事务或journal提交 → receipt与重开。两端独立资产生命周期不靠复制数据库兼容。[P2A](P2A_LOCAL_DATA_AND_ATTACHMENT_CONTRACT.md)、[P5D](P5D_LOCAL_BACKUP_RESTORE_DELIVERY_CONTRACT.md)、[P6K](P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md)、[Android备份owner](../app/src/main/java/com/nanzhufeng/ai/data/AndroidLocalBackupRestoreManager.kt)。

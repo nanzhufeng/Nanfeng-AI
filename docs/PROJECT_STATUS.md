@@ -2,6 +2,10 @@
 
 ## Current
 
+- 2026-12-07 Mac 与 OPPO 已同签名保数据覆盖至 1.0.52（OPPO 116），冷启动与可读数据指纹核对通过。[双端覆盖回执](verification/2026-12-07-windows-parity-cover/REPORT.md#1052-双端同签名覆盖)
+- 当前 checkout 已纳入双端搜索、Mac 侧栏、ZIP 导入和回复结构的既有实现。现行规则分别进入 [P6-F2](P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md)、[Mac 会话界面](DESKTOP_CHAT_FIRST_UI_CONTRACT.md)、[P6-K](P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md)和 [P3-D](P3D_PRESENTATION_VIRTUALIZATION_DRAFT_RECOVERY_CONTRACT.md)。1.0.48–1.0.51 的中间口径和各端隔离证据见[原差异对齐报告](verification/2026-12-07-windows-parity-cover/REPORT.md)。
+- 全合同复核与代码 checkpoint 的底层基线为 `98b5927766ca81241fa27a2a08e7902768352aaf` 加冻结工作树。提交范围、哈希与回归见[合同审计与 checkpoint 回执](verification/2026-12-07-contract-checkpoint/REPORT.md)。
+
 - 2026-12-03 [GitHub Android 1.0.47](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.47) 对应同签名 OPPO 覆盖验收的冻结正式 APK 和本次 Android 源码。README Android 预览取自该 APK 在隔离模拟器的运行画面。macOS 下载仍为 1.0.44。
 
 - 2026-12-03 本地加宽 Android 普通侧栏右下的搜索／设置胶囊。两个独立点击区均为 64dp × 48dp，胶囊总宽 136dp。开发 APK 和 90 项定向测试通过，隔离模拟器在 413dp、320dp 窗口均实点两项外缘，进入各自页面。OPPO 已同签名保数据覆盖至 1.0.47（111）并正常启动。[覆盖回执](verification/2026-12-03-android-drawer-controls-cover/REPORT.md)。
@@ -39,6 +43,12 @@
 
 ## Tests
 
+- 2026-12-07 本地 checkpoint 回归。Android JVM 1,619 通过／12 跳过，Debug APK、Release Kotlin 编译和 Lint 通过。Mac Node 579 通过／12 跳过，Rust 489 通过／46 忽略，Lint、类型检查、入口清单、前端构建及原生开发编译通过。治理 29 项、三套协议 golden、Supabase 6 项静态合同和模型门均通过。[最终回归](verification/2026-12-07-contract-checkpoint/REPORT.md#最终回归)
+
+- 2026-12-07 Android 接续增量以 `98b5927` 加工作树核验。JVM 1,619 通过／12 跳过，Debug APK、Release Kotlin 编译和 Release Lint 通过。Android 35 隔离环境独立验证系统选档返回、精确来源、旁支 PDF、指标与比例、图表、长会话、批选与回执。见[第 58 聊天回执](verification/2026-12-07-windows-parity-cover/REPORT.md#第-58-聊天的-android-修复与隔离验收)。
+- 2026-12-07 Windows 差异对齐，本地 `98b5927` 加工作树。Desktop Node 571 通过／12 跳过，Rust 488 通过／46 忽略，前端检查与原生开发构建通过。Android JVM 1,612 通过／12 跳过，开发 APK 构建通过。用合成输入核验桌面侧栏等宽、窄栏换行和图表三色。正式设备和真实 ZIP 回放待验。
+- 2026-12-07 遗漏复查后重跑 Desktop Node 573 通过／12 跳过，Lint、类型检查、原生开发构建通过。合成浏览器验证跨样式命中、同一句逐处定位以及同 ID 不同工作区的焦点。Android JVM 1,612 通过／12 跳过，开发 APK 重建通过。Android 原结果键盘焦点的设备交互待验。
+
 - 2026-12-03 侧栏磨砂过渡修正。开发 APK 构建通过，JVM 1,610 通过、12 跳过。隔离 Android 35 模拟器以 1140×2616、宿主 GPU 验证横向跟手及左右滑往返。逐帧检查侧栏聚焦、底页左重右轻、移动边缘过渡与浅色中性基底。一次拖动采样 275 帧，95 分位 18ms，2 帧超过预算。软件渲染仍有明显掉帧，OPPO 本轮实际手感未验。
 
 - 2026-12-03 全屏磨砂侧栏。Android 开发 APK 构建与 JVM 测试通过，1,608 通过、12 跳过。隔离 Android 35 模拟器导入 18 条合成会话，在 1140×2616 与 2248×2480 核验窗口覆盖、浅／深色、横向跟手、短滑吸附、右滑会话操作、左滑和系统返回、末项滚动到浮钮上方、搜索与设置入口。1.0.45 正式 APK 构建、Lint、OPPO 同签名保数据覆盖与启动通过。真机侧栏手感待验。[覆盖回执](verification/2026-12-03-android-drawer-cover/REPORT.md)。
@@ -58,7 +68,7 @@
 
 ## Next
 
-1. 双端 1.0.42 覆盖已完成，旧版本安装证据留作历史；后续真实业务问题沿现有来源／费用回执定向核验，不重复收费或恢复定时跟进。
+1. 后续真实业务问题沿现有来源与费用回执定向核验。Windows 原生交互与真实 ZIP 容量缺口继续沿记录保留。
 2. 自然到期时只读核验原失败恢复、真实Memory修订与手动保护、连续第二周期；不可用安装／NO_CANDIDATE冒充成功。
 3. 对新的真实业务失败定向复用回执定位，保留UNKNOWN，不擅自扩大模型／材料／付费矩阵。
 

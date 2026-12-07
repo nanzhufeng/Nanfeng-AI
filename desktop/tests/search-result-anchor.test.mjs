@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { resolveSearchResultAnchor } from '../src/search-result-anchor.mjs';
+import { resolveSearchPageHit, resolveSearchResultAnchor, searchPhrasePattern } from '../src/search-result-anchor.mjs';
+
+test('duplicate result IDs resolve only inside the clicked workspace', () => {
+  const first = { entryId: 'shared-entry', workspaceId: 'archive' };
+  const second = { entryId: 'shared-entry', workspaceId: 'active' };
+  assert.equal(resolveSearchPageHit([first, second], 'shared-entry', 'active'), second);
+  assert.equal(resolveSearchPageHit([first, second], 'shared-entry'), null);
+});
+
+test('search phrases treat punctuation literally and match rendered whitespace', () => {
+  const pattern = new RegExp(searchPhrasePattern('  a+b   c.  '), 'giu');
+  assert.deepEqual([...('a+b\nc. a+b c. aab c!').matchAll(pattern)].map(item => item[0]), ['a+b\nc.', 'a+b c.']);
+});
 
 function messageWith(attachmentId, attachment) {
   return {

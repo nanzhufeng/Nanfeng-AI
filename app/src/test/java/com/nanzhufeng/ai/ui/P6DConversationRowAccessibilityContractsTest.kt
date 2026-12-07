@@ -553,7 +553,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(page.contains("bottom = if (imeVisible) 8.dp else 14.dp"))
         assertTrue(page.contains("Text(\"历史\""))
         val openSearch = source.substring(source.indexOf("onOpenSearchPage = {"), source.indexOf("onManage = onManage"))
-        assertTrue(openSearch.contains("onSearchChanged(\"\")"))
+        assertTrue(openSearch.contains("onBrowseSearch(null)"))
         assertFalse(openSearch.contains("onSearchRequested()"))
     }
 
@@ -585,6 +585,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertFalse(drawer.contains("width(ConversationDrawerNewConversationPillWidth)"))
         assertTrue(drawer.contains("onClick = { if (!dismissRevealedConversation()) onOpenRoute(P5ARoute.SETTINGS) }"))
         assertTrue(drawer.contains("val utilityButtonSize = Modifier.size(width = 64.dp, height = 48.dp)"))
+        assertTrue(drawer.contains(".height(singleLineControlHeight(44.dp"))
         assertEquals(2, "modifier = utilityButtonSize".toRegex().findAll(drawer).count())
         assertTrue(drawer.contains("modifier = Modifier.align(Alignment.BottomCenter)"))
         assertTrue(drawer.contains(".conversationDrawerScrollFade(drawerListState,"))
@@ -812,8 +813,9 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(find.contains("conversationFindOccurrenceStarts"))
         assertTrue(find.contains("KeyboardOptions(imeAction = ImeAction.Search)"))
         assertTrue(find.contains("Text(\"查找\")"))
-        assertTrue(find.contains("Text(\"上一个\")"))
-        assertTrue(find.contains("Text(\"下一个\")"))
+        assertTrue(find.contains("contentDescription = \"上一个命中\""))
+        assertTrue(find.contains("contentDescription = \"下一个命中\""))
+        assertTrue(find.contains("TextButton(onClick = onRelocate"))
         assertTrue(source.contains("activeFindQuery = query"))
         assertTrue(source.contains("activeTranscriptListState.scrollToItem(itemIndex)"))
         assertTrue(source.contains("bringIntoViewRequester.bringIntoView(matchRect)"))

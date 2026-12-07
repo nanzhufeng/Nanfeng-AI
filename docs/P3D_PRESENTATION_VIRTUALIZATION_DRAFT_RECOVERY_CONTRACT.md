@@ -6,7 +6,7 @@
 <!-- contract-governance:end -->
 
 日期：2026-08-13  
-状态：P3 的下一本地增量；不含真实 Provider、Key、RunSpec、HTTP、图片外发或 P4 能力
+范围：本地安全展示、惰性渲染与草稿恢复。消息动作归 [P6-F](P6F_CONVERSATION_TRANSCRIPT_PRESENTATION_AND_MESSAGE_ACTIONS_CONTRACT.md)，外发和 Provider 边界归 [C12](C12_MODEL_NETWORK_PARITY_CONTRACT.md)。
 
 ## 目标、边界与唯一所有权
 
@@ -37,10 +37,11 @@ AiRuntimeEvent → ConversationRuntimeStateMachine（运行和错误终态）
 
 ## 展示 IR 与安全策略
 
-- `MessagePresentationRenderer` 只接收已持久化 `ContentBlock`，生成 `parserVersion=1` 的 `PresentedMessage` / `PresentationBlock`；稳定身份为 `(messageId, contentBlockPosition, parserVersion)`，不是文字内容或列表下标。
-- 最小支持：段落、标题、无序/有序列表、引用、行内代码、围栏代码块与受限语言标签。链接只作为可见文本与 URL 的 IR，**没有点击、自动打开、URI handler、HTML、JavaScript 或工具调用**。
-- HTML、未知、畸形或未闭合围栏一律以原文 `PlainText` 降级；不得丢字、执行或“修复”成另一段业务正文。表格和公式在 P3-D 作为纯文本降级类型保留，不引入引擎。
-- 正文与代码 IR 均由 `SelectionContainer` 提供平台可用的选择/复制能力；链接不是可执行控件。
+- `MessagePresentationRenderer` 将消息中的 `ContentBlock` 转为 `PresentedMessage` 和 `PresentationBlock`。稳定身份为 `(messageId, contentBlockPosition, parserVersion)`，解析器版本由实现中的 `MESSAGE_PRESENTATION_PARSER_VERSION` 持有。
+- 渲染器支持段落、标题、列表、引用、行内代码、围栏代码块和安全链接。链接在 IR 中只保存标签和已校验的 HTTP(S) URL。Android 展示层允许用户明确点按行内链接或来源面板中的网址，具体交互以 [Android 会话界面合同](ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md) 为准。
+- 未识别、畸形或未闭合的输入保留可读原文。受限 Markdown 表格使用结构化投影，超出支持范围时保留文本。不执行 HTML、JavaScript 或工具调用。
+- Android 对保存的 Assistant 指标卡、流程和有效比例条生成受限结构，比例条保留明确的分段数据及无障碍描述。柱形图和折线图沿用本地数据面板查看原始数值。未识别的结构继续显示原文。
+- Android 正文与代码通过 `SelectionContainer` 提供平台选择与复制。链接和结构化块的用户交互由展示层处理，渲染器不执行外部动作。
 - Renderer 的内存缓存仅保存输入指纹和 IR。只有同一稳定 block 的正文/`schemaVersion` 或 parser version 改变时才失效；消息消失时移除缓存。缓存不进 Room、Ledger、日志、导出或消息真值。
 
 ## 长会话与增量规则

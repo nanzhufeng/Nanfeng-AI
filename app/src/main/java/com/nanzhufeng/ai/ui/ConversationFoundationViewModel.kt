@@ -175,6 +175,8 @@ data class ConversationFoundationUiState(
     val watchLaterAtEpochMs: Map<com.nanzhufeng.ai.domain.ConversationId, Long> = emptyMap(),
     val listScope: ConversationListScope = ConversationListScope.ACTIVE,
     val searchQuery: String = "",
+    val searchSubmittedQuery: String = "",
+    val searchResultsQuery: String = "",
     val searchCategory: ConversationSearchCategory = ConversationSearchCategory.ALL,
     val searchResults: List<ConversationSearchHit> = emptyList(),
     val attachmentSearchResults: List<ConversationAttachmentSearchHit> = emptyList(),
@@ -190,6 +192,7 @@ data class ConversationFoundationUiState(
     /** A manual History tap keeps the panel open even while input has no automatic match. */
     val searchHistoryManuallyOpened: Boolean = false,
     val searchAnchorMessageId: MessageNodeId? = null,
+    val searchAnchorQuery: String? = null,
     /** A quick-locate request owns the exact attachment, not merely its containing message. */
     val searchAnchorAttachmentId: AttachmentId? = null,
     /** Monotonic identity lets locating the same attachment twice replay its visible cue. */
@@ -350,9 +353,7 @@ class ConversationFoundationViewModel(
     private val saveAppEntryCheckpoint: (com.nanzhufeng.ai.domain.ConversationId, Boolean) -> Boolean = { _, _ -> true },
 ) : ViewModel() {
     private var streamJob: Job? = null
-    private var searchDebounceJob: Job? = null
     private var searchExecutionJob: Job? = null
-    private var searchInputGeneration = 0L
     /** Search keeps the full lightweight catalogue; only composed rows request local bytes. */
     private val searchPreviewRequests = mutableSetOf<AttachmentId>()
     /** Transcript previews follow the same rule: off-screen history must not read or decode files. */
@@ -612,6 +613,7 @@ class ConversationFoundationViewModel(
                 runtimeByMessage,
                 responseAttributions,
                 cloudModelUsages,
+                importedFromChatGptZip = loaded.importedFromChatGptZip,
             )
             val attachmentReferences = snapshot?.draft?.attachments.orEmpty() + path.flatMap { node ->
                 node.content.filterIsInstance<ContentBlock.Attachment>().map { it.attachment }
@@ -797,6 +799,8 @@ class ConversationFoundationViewModel(
                         runtimeByMessage,
                         responseAttributions,
                         cloudModelUsages,
+                        importedFromChatGptZip = (repository as? ImportedConversationProvenanceReader)
+                            ?.isP6KZipImported(conversationId) == true,
                     ),
                     draft = snapshot.draft,
                 )
@@ -1629,43 +1633,30 @@ class ConversationFoundationViewModel(
     fun setListScope(scope: ConversationListScope) {
         if (state.listScope == scope) return
         cancelPendingSearch()
-        state = state.copy(listScope = scope, searchResults = emptyList(), attachmentSearchResults = emptyList(), glmOcrSearchResults = emptyList(), searchAttachmentPreviews = emptyMap(), searchAttachmentTextPreviews = emptyMap(), searchQuery = "", searchPanelOpen = false, searchHistoryOpen = false, searchHistoryHighlightedQuery = null, searchHistoryManuallyOpened = false)
+        state = state.copy(listScope = scope, searchResults = emptyList(), attachmentSearchResults = emptyList(), glmOcrSearchResults = emptyList(), searchAttachmentPreviews = emptyMap(), searchAttachmentTextPreviews = emptyMap(), searchQuery = "", searchSubmittedQuery = "", searchResultsQuery = "", searchPanelOpen = false, searchHistoryOpen = false, searchHistoryHighlightedQuery = null, searchHistoryManuallyOpened = false)
         reload()
     }
 
     fun updateSearchQuery(query: String) {
-        cancelPendingSearch()
-        val generation = ++searchInputGeneration
-        searchPreviewRequests.clear()
-        val recentHistory = searchHistory.recent(state.listScope)
-        val matchedHistory = bestSearchHistoryMatch(query, recentHistory)
         state = state.copy(
             searchQuery = query,
-            searchResults = emptyList(),
-            attachmentSearchResults = emptyList(),
-            glmOcrSearchResults = emptyList(),
-            searchAttachmentPreviews = emptyMap(),
-            searchAttachmentTextPreviews = emptyMap(),
-            searchPanelOpen = false,
-            searchHistory = recentHistory,
-            searchHistoryOpen = state.searchHistoryManuallyOpened || matchedHistory != null,
-            searchHistoryHighlightedQuery = matchedHistory,
+            searchHistoryOpen = false,
+            searchHistoryHighlightedQuery = null,
+            searchHistoryManuallyOpened = false,
         )
-        searchDebounceJob = viewModelScope.launch {
-            if (query.isNotBlank()) delay(180)
-            if (generation == searchInputGeneration && state.searchQuery == query) {
-                executeSearch(recordHistory = false, closeHistoryOnComplete = false)
-            }
-        }
+    }
+
+    fun browseSearch(category: ConversationSearchCategory? = null) {
+        state = state.copy(searchQuery = "", searchSubmittedQuery = "", searchCategory = category ?: state.searchCategory)
+        executeSearch(closeHistoryOnComplete = true)
     }
 
     fun selectSearchCategory(category: ConversationSearchCategory) {
         if (state.searchCategory == category) return
         cancelPendingSearch()
-        searchInputGeneration += 1
         searchPreviewRequests.clear()
         state = state.copy(searchCategory = category, searchResults = emptyList(), attachmentSearchResults = emptyList(), glmOcrSearchResults = emptyList(), searchAttachmentPreviews = emptyMap(), searchAttachmentTextPreviews = emptyMap(), searchPanelOpen = false, searchHistoryOpen = false, searchHistoryHighlightedQuery = null, searchHistoryManuallyOpened = false)
-        executeSearch(recordHistory = false, closeHistoryOnComplete = true)
+        executeSearch(closeHistoryOnComplete = true)
     }
 
     fun openSearchHistory() {
@@ -1678,31 +1669,37 @@ class ConversationFoundationViewModel(
         )
     }
     fun closeSearchHistory() { state = state.copy(searchHistoryOpen = false, searchHistoryHighlightedQuery = null, searchHistoryManuallyOpened = false) }
-    fun fillSearchHistory(query: String) {
-        cancelPendingSearch()
-        searchInputGeneration += 1
-        state = state.copy(searchQuery = query, searchHistoryOpen = false, searchHistoryHighlightedQuery = null, searchHistoryManuallyOpened = false)
-        executeSearch(recordHistory = true, closeHistoryOnComplete = true)
-    }
+    fun fillSearchHistory(query: String) { updateSearchQuery(query) }
     fun clearSearchHistory() { searchHistory.clear(state.listScope); state = state.copy(searchHistory = emptyList(), searchHistoryHighlightedQuery = null) }
+    fun removeSearchHistory(query: String) {
+        val scope = state.listScope
+        searchHistory.remove(query, scope)
+        val recent = searchHistory.recent(scope)
+        state = state.copy(searchHistory = recent, searchHistoryHighlightedQuery = bestSearchHistoryMatch(state.searchQuery, recent))
+    }
 
-    /** Opening and category changes browse local records; typing debounces the same local filter. */
+    /** IME Search and the explicit search control commit the completed draft. */
     fun submitSearch() {
-        searchDebounceJob?.cancel()
-        searchDebounceJob = null
-        searchInputGeneration += 1
-        executeSearch(recordHistory = true, closeHistoryOnComplete = true)
+        val query = state.searchQuery.trim()
+        val scope = state.listScope
+        if (query.isNotEmpty()) searchHistory.record(query, scope)
+        state = state.copy(
+            searchSubmittedQuery = query,
+            searchHistory = searchHistory.recent(scope),
+            searchHistoryOpen = false,
+            searchHistoryHighlightedQuery = null,
+            searchHistoryManuallyOpened = false,
+        )
+        executeSearch(closeHistoryOnComplete = false)
     }
 
     private fun cancelPendingSearch() {
-        searchDebounceJob?.cancel()
-        searchDebounceJob = null
         searchExecutionJob?.cancel()
         searchExecutionJob = null
     }
 
-    private fun executeSearch(recordHistory: Boolean, closeHistoryOnComplete: Boolean) {
-        val query = state.searchQuery
+    private fun executeSearch(closeHistoryOnComplete: Boolean) {
+        val query = state.searchSubmittedQuery
         val browsing = query.isBlank()
         val category = state.searchCategory
         val scope = state.listScope
@@ -1724,11 +1721,11 @@ class ConversationFoundationViewModel(
                 val ocr = async(Dispatchers.IO) { glmOcr.searchDocuments(query, category) }
                 Triple(text.await(), attachment.await(), ocr.await())
             }
-            if (state.searchQuery == query && state.searchCategory == category && state.listScope == scope) {
-                if (recordHistory && !browsing) searchHistory.record(query, scope)
+            if (state.searchSubmittedQuery == query && state.searchCategory == category && state.listScope == scope) {
                 searchPreviewRequests.clear()
                 state = state.copy(
                     searchResults = results,
+                    searchResultsQuery = query,
                     attachmentSearchResults = attachments,
                     glmOcrSearchResults = glmOcrDocuments,
                     searchAttachmentPreviews = emptyMap(),
@@ -1767,6 +1764,7 @@ class ConversationFoundationViewModel(
     fun closeSearchPanel() { state = state.copy(searchPanelOpen = false) }
 
     fun openSearchHit(hit: ConversationSearchHit) {
+        val query = state.searchResultsQuery.takeIf { it.isNotEmpty() && hit.messageNodeId != null }
         viewModelScope.launch {
             val target = withContext(Dispatchers.IO) {
                 val snapshot = repository.findById(hit.conversationId) ?: return@withContext null
@@ -1788,6 +1786,7 @@ class ConversationFoundationViewModel(
                 selectedConversationId = hit.conversationId,
                 searchPanelOpen = false,
                 searchAnchorMessageId = hit.messageNodeId,
+                searchAnchorQuery = query,
                 searchAnchorAttachmentId = null,
                 searchAnchorRequestId = state.searchAnchorRequestId + 1L,
             )
@@ -1802,6 +1801,7 @@ class ConversationFoundationViewModel(
             selectedConversationId = hit.conversationId,
             searchPanelOpen = false,
             searchAnchorMessageId = hit.messageNodeId,
+            searchAnchorQuery = null,
             searchAnchorAttachmentId = hit.attachment.id,
             searchAnchorRequestId = state.searchAnchorRequestId + 1L,
         )
@@ -1860,7 +1860,7 @@ class ConversationFoundationViewModel(
                             "南枫转写记录及其本机文件已删除。"
                         },
                     )
-                    executeSearch(recordHistory = false, closeHistoryOnComplete = false)
+                    executeSearch(closeHistoryOnComplete = false)
                 }
             }
         }

@@ -6,11 +6,15 @@
 <!-- contract-governance:end -->
 
 日期：2026-08-16  
-状态：**Android 已实现 ZIP→严格文本→原子 Conversation/Message Tree 提交，并于 2026-08-28 补齐官方源关系附件恢复。2026-09-01 的 Room Schema 64 再增加独立、不含内容的永久身份账本与 `USER_DELETED` 墓碑：已导入内容即使业务行被用户删除，也不得被后续累积 ZIP 复活。稳定基线 `c1c9ae0`／Room Schema 56 又将数分钟附件恢复迁到持久化后台 job：状态、进度、失败类型与按会话 checkpoint 均不含正文，页面退出后可续跑和显式重试。新实包复查发现，`message.metadata.attachments[].id` 可与 ZIP entry 精确对应，`conversation_asset_file_names.json` 提供原始显示名；这推翻了 K7“全部无可证明关系”的旧结论。只有当前导出路径上、ID 唯一且 entry/hash/size 一致的附件才恢复为普通 `ContentBlock.Attachment`；无官方归属的 entry 仍不猜测。Desktop 仍保持其现有人工精确关联边界，不得由 Android 结论冒充已同步。**
+状态：ChatGPT／Claude ZIP 已接入本机导入。持久化会话、附件和原包来源读取按以下现行范围维护。早期 Schema 与实包结果保留在原有阶段记录。
 
 ## 0. 结论与范围
 
-用户明确选择的 ChatGPT 或 Claude 官方数据导出 ZIP，直接导入为南枫 AI 的真实 `Conversation + Message Tree`。Android 对 ChatGPT 官方导出中有精确 source-message ID 归属的图片、视频、PDF、音频和文件，写入既有附件目录与消息树，从而复用原生对话渲染、搜索分组、预览、定位、下载与分享链路。附件本体保留在 app-private 导入 ZIP 中，按需 hash 校验后流式打开，不额外常驻复制数 GiB。无官方归属或冲突的 entry 继续保持未关联，不从文件名、时间或相邻消息猜测。账户资料与偏好默认不导入，不得覆盖帐号、Key、Provider、模型、同步或现有设置。
+用户明确选择 ChatGPT 或 Claude ZIP 后，经版本化解析将合法会话提交到现有 `Conversation + Message Tree`。ChatGPT 明确归属的附件落在源消息，复用普通附件渲染和本机预览。Claude ZIP 未登记自动媒体归属格式，未关联候选继续按 K8 的明确选择流程处理。
+
+- Android 将可流式读取的附件留在受管原包，旁支只接受明确的官方附件 ID 或有效内容指针。当前路径的资料库图片还可按受限资料库元数据归属，且不扩展到旁支。Desktop 的官方挂接由 `desktop_p6k_official_assets.rs` 校验现存工作区、会话、消息和附件标识后写入既有附件持久层，K8 仍负责人工关联未归属候选。
+- 两端都能从已留存的 ChatGPT 原包回读当前回复的来源。只处理本地已保存的引用和同一源回复，校验私有包身份后解析。读取来源面板是本机动作，明确点击有效网址后才交给浏览器。
+- 凭据、账号、Provider、模型和同步设置不从第三方 ZIP 恢复。产品设置独立。已登记的受限个性化资料另由本地 profile owner 处理。
 
 本合同不把“官方数据导出”为“稳定公开 JSON schema”的断言。OpenAI 官方说明确认个人导出是含聊天和其他账户数据的 ZIP；其 Edu 文档还明确大包可为 `conversations.json` 或多个编号会话 JSON，并可含会话资产与账户/会话元数据。Anthropic 官方说明 Claude 导出包含 conversation data 与 user data，但未公开本合同可据以实现的 ZIP 文件表、媒体路径或版本 manifest。因此 v1 不猜测目录、字段或关联关系：只有已登记的 provider+formatVersion+manifest 指纹才可进入解析；未知、缺失、冲突或超限包在清单阶段失败关闭。
 
@@ -39,10 +43,12 @@
 
 ## 2. P6-K 分期架构与唯一所有权
 
-### K0：格式登记与无副作用预检（已实现，2026-08-16）
+<a id="k0格式登记与无副作用预检已实现2026-08-16"></a>
+
+### K0：格式登记与无副作用预检（历史范围）
 
 - 唯一 owner：`ThirdPartyExportZipFormatRegistry`（纯领域）与 provider 专属 `ChatGptZipManifestAdapter` / `ClaudeZipManifestAdapter`。它们只接受调用方给出的有限 entry metadata/manifest bytes，不持有外部路径、URI、picker token、Key 或数据库。
-- 当前仅登记“官方说明存在 ZIP、但官方未给出可实现 manifest schema”的事实，故 registry 没有可导入版本。所有 ZIP 版本为 `UNKNOWN_VERSION`，不进入解压、文本 JSON parser、会话/附件/profile 写入或 UI 确认。
+- K0 当时尚无可导入版本，统一返回 `UNKNOWN_VERSION`。当前已登记变体及失败边界见 K1。
 - 最小安全门：用户显式选择 ZIP 后，先在隔离私有 staging 读取 central-directory 元数据；拒绝 symlink、绝对/`..` 路径、重复规范化路径、加密/多磁盘、超 entry 数、超单 entry/总解压大小、超压缩比、未知压缩法、无 manifest、重复 manifest、manifest/hash/version 不匹配。禁止全量解压、禁止写到用户目录。
 - Android `AndroidP6KZipIntakeStore` 仅保存 app-private archive、task properties 与 entry metadata（安全 entry name、compressed/uncompressed bytes、MIME 推断、package hash）；Desktop SQLite 16 新增独立 `p6k_zip_import_tasks` / `p6k_zip_import_entries`。两端都不保存外部 path/URI，并停在 `WAITING_FORMAT_EVIDENCE / UNKNOWN_MANIFEST_SCHEMA`；取消/清除删除私有 archive 与 metadata，不产生 receipt、Conversation、Attachment 或 profile。
 
@@ -50,11 +56,12 @@
 
 - **已实现 ChatGPT 变体：** OpenAI 官方说明所列 ZIP 根 `conversations.json` 与实包验证的编号 `conversations-*.json`。entry 必须逐个通过既有 P6-H `ChatGptExportJsonAdapter`；其他 JSON 不进入 mapping。
 - **P6-K graph normalization：** 一个用户选择 ZIP 是唯一 graph scope。编号 entry/candidate 的跨 parent 只在 source node/message ID 全局唯一、可唯一解析、全路径无环/可达且 parent 时间不晚于 child 时合并；只含结构节点的 parent 可折叠至最近可导入文本祖先。不可解析项单独拒绝，已合并片段标记为跳过，绝不把外部/歧义 parent 猜成 root。
+- **2026-12-07 对齐：** Desktop 允许各自闭合且来源不同的独立分支保留相同祖先。祖先的父节点、角色、正文、来源模型和时间必须一致。跨分片父节点继续要求唯一解析。Android 与 Desktop 在 ChatGPT ZIP 中读取用户或助手可见的 `multimodal_text` 音频转写，过滤标记为隐藏的消息和内部摘要。独立 JSON 导入沿用原映射范围。
 - **已实现 Claude 变体：** 实包验证的 ZIP 根 `conversations.json` 数组，逐个通过既有 P6-I `ClaudeExportJsonAdapter`；其 38.4 MiB / 282 对话证据使严格边界调整为 64 MiB / 1,000 对话。没有公开媒体 manifest，故不推断附件关联。
 - K1 只持久化 `p6k_zip_import_tasks/items/messages/asset_candidates/profile_candidates`，不复用 P6-H/I/J 表、provenance 或 receipt。
-- ZIP 预检上限以实包证据收窄设定为 **6 GiB archive、6 GiB total、256 MiB single entry**。2026-08 用户选择的累积 ChatGPT ZIP 为约 4.91 GB archive／5.17 GB total，最大单 entry 仍约 247 MB；entry 只流式 hash，不解压到业务资产。
+- 通用 ZIP 预检的单条目上限为 256 MiB。Android 的 archive／总展开量均为 6 GiB。Desktop 的 ChatGPT 使用同样两个上限，Claude 分别为 2 GiB／4 GiB。格式解析另有限额。2026-08 的累积 ChatGPT 样本为约 4.91 GB archive／5.17 GB total，最大单 entry 约 247 MB。
 - P1 采用两阶段读取：前台只保存受限 ZIP 目录元数据；后台打开 ZIP 后先从官方 JSON 建立 source-confirmed 归属，再只对命中的 entry 流式校验 path/hash/size/MIME。2026-08-27 新包中，当前路径上 `metadata.attachments` 共 `855` 条记录、`854` 个唯一 ID；其中 `853` 个 entry 实际存在，`851` 个还有官方原始显示名。Android 只恢复这 `853` 个 source-confirmed 附件；其余 `822` 个候选与 `1` 个缺失 entry 不自动关联。禁止从文件名、时间或相邻消息猜关联。
-- profile candidate 固定为 `NOT_EVALUATED_NO_REGISTERED_SCHEMA / 0`，不解析/保留 profile 原文。
+- 普通未登记的 profile 维持不可映射状态。专门登记的 `profile-personalization-v1.json` 走 K6 的受限本机 owner。
 - Android 早期 Schema 33→34→35 建立 K0 journal；稳定基线已连续迁移到 Schema 56。`RoomP6KZipImportTaskRepository` 保存导入事实，`RoomP6KZipAssetRecoveryJobRepository` 保存内容无关恢复状态；旧 app-private properties journal 在 IO 下迁入 Room 后删除，archive 本身保持 private staging。Settings 入口显示导入进度／恢复状态／结果与“删除导入批次”，而非确认按钮。
 
 ### K2：直接、原子、可恢复提交（已实现）
@@ -64,6 +71,7 @@
 - 任一旧 source message 被改写／删除、source→node provenance 缺失或歧义、树无法维持，均标为 `CONFLICT_REIMPORT` 并保持现有本地会话不变；不覆盖用户可见历史、草稿、附件、Key、Provider 或设置。删除旧批次不会删除已转移给新累计批次的会话；删除最新 owner 批次才按既有软删除和 receipt/provenance 撤销规则处理。
 - ChatGPT 的 `multimodal_text` 只接纳明确 string 文本部件；非文本对象、`thoughts`／`reasoning_recap` 等不形成消息，也不能因单个非文本节点否决整段对话。结构但无文本的节点折叠到最近可导入文本祖先；完全没有可安全文本的对话保留为 `EMPTY_CONTENT`，不伪造空会话。
 - `AndroidP6KZipAssetRecoveryScheduler` 是 P1 后台调度 owner；`RoomP6KZipMappedAssetLinkOwner` 每完成一个 source conversation 就更新 checkpoint。中断保留已提交会话与 job，续跑从下一个会话开始且不得重复挂载；失败只保存枚举化原因与时间，不保存正文、路径、文件名或外部 ID。
+- Android 系统选档的会话写入或撤销批次结算后，既有会话列表读取 Room 最新投影。没有可挂接附件且没有其他错误的批次正常完成，未关联数量独立显示。恢复任务和批次回执共用附件恢复事务的完成结果。
 - Desktop Schema 16→17 仅追加 P6-K task/item/message/asset/profile/provenance/receipt journal；其 commit 将安全 title、TEXT blocks、parent/sibling/time 写入既有 `workspace_exchange`，重建既有本地搜索索引。没有新的会话/消息业务表或另一条渲染路径。
 
 ### K2.1：永久身份账本与删除墓碑（Android 已实现，2026-09-01）
@@ -81,6 +89,8 @@
 - 附件只通过 `PrivateAttachmentRepository` / Desktop asset owner 私有复制，Message `ContentBlock.Attachment` 只持有 ID、MIME、安全显示名、大小、hash。既有 P6-F2 projection 负责 image/PDF/video/audio/text；未知/Office 先是安全文件卡，不假装可原位预览。
 - Android 搜索删除只由 `ConversationMessageAttachmentRepository → DeletePersistedConversationAttachmentUseCase → PrivateAttachmentRepository` 处理：先校验当前路径上的精确 conversation/message/attachment/hash，原子移除该消息附件块和对应 ZIP occurrence receipt，并重建既有搜索索引；绝不删除消息节点、会话或其他引用。附件目录同时统计普通草稿、普通消息、临时聊天、ZIP occurrence receipt 与 `PENDING/UPLOADING/FAILED/UNKNOWN` 可重试上传；仅引用总数归零时删除受管私有文件与目录行。仅附件消息以“附件已删除”文本占位保留原节点；文件删除失败时保留目录行并如实报告，不能伪装物理清理成功。
 - 每项归属缺失、MIME/content mismatch、重复 hash 的策略由专属 asset receipt 决定；无归属资产不导入、不成为孤儿文件。
+- Android 保留可验证的非当前分支附件。只有官方附件 ID 或明确内容指针才可跨到旁支，且保留对应消息的父子关系。资料库图片候选的推断仍仅应用于当前路径。已完成批次可由用户重新选择原包补齐，沿用会话和附件身份的去重规则。
+- Android 从已留存的 ChatGPT ZIP 回读回复来源。校验当前消息中保存的编号、消息与包的原始归属、包大小和 SHA-256，读取同一回复的元数据。引用能精确解析时展示对应网址，编号无法逐项解析时可展示同回复附带的来源并标明范围。打开来源面板仅访问本机，选中网址后才交给浏览器。
 
 ### K4/K6：profile / personalization 映射
 

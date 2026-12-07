@@ -32,6 +32,10 @@ import com.nanzhufeng.ai.domain.AttachmentImportResult
 import com.nanzhufeng.ai.domain.PrivateAttachmentStore
 import com.nanzhufeng.ai.domain.AttachmentId
 import com.nanzhufeng.ai.domain.AttachmentReference
+import com.nanzhufeng.ai.domain.ChatGptZipCitations
+import com.nanzhufeng.ai.domain.ConversationId
+import com.nanzhufeng.ai.domain.ImportedCitationLinks
+import com.nanzhufeng.ai.domain.MessageNodeId
 import com.nanzhufeng.ai.data.local.RoomConversationRepository
 import java.io.File
 import java.io.InputStream
@@ -53,6 +57,7 @@ interface P6KZipImportUiStore {
     fun cancel(id: String): Boolean
     fun manualLinkTargets(taskId: String): List<P6KZipManualLinkTarget>
     fun linkUnmappedAsset(taskId: String, entryName: String, conversationId: String, messageId: String): P6KZipImportTask
+    fun readCitationSources(conversationId: ConversationId, messageId: MessageNodeId, references: List<String>): ImportedCitationLinks
 }
 
 class AndroidP6KZipIntakeStore(
@@ -74,6 +79,34 @@ class AndroidP6KZipIntakeStore(
     private val archives = File(root, "archives").also { it.mkdirs() }
     private val legacyTasks = File(root, "tasks").also { it.mkdirs() }
     private val legacyEntries = File(root, "entries").also { it.mkdirs() }
+
+    override fun readCitationSources(
+        conversationId: ConversationId,
+        messageId: MessageNodeId,
+        references: List<String>,
+    ): ImportedCitationLinks {
+        require(references.isNotEmpty() && references.size <= 64)
+        val owner = requireNotNull(conversations.findChatGptZipCitationOwner(conversationId, messageId, references))
+        require(owner.taskId.matches(Regex("[A-Za-z0-9-]{1,64}")))
+        val archive = File(archives, "${owner.taskId}.zip").canonicalFile
+        require(archive.parentFile == archives.canonicalFile && archive.isFile && archive.length() == owner.byteCount)
+        require(ThirdPartyZipInventoryPolicy.inspect(archive) is ThirdPartyZipInventoryResult.InventoriedUnsupported)
+        val digest = MessageDigest.getInstance("SHA-256")
+        archive.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        require(digest.digest().hex() == owner.packageHash)
+        val links = ZipFile(archive).use { zip ->
+            ChatGptZipCitations.read(zip, owner.sourceConversationId, owner.sourceMessageId, references)
+        }
+        require(conversations.findChatGptZipCitationOwner(conversationId, messageId, references) == owner)
+        return links
+    }
 
     override fun stage(provider: ThirdPartyZipProvider, displayName: String, mimeType: String, input: InputStream): P6KZipImportTask {
         migrateLegacyJournal()
@@ -191,7 +224,7 @@ class AndroidP6KZipIntakeStore(
             updatedAt = clock.instant(),
         ))
         val sourceOccurrenceKeys = mapping.conversations.flatMap { conversation ->
-            conversation.currentPath.flatMap { message ->
+            conversation.messages.flatMap { message ->
                 message.entryNames.map { entryName -> Triple(conversation.sourceConversationId, message.sourceMessageId, entryName) }
             }
         }.toSet()
@@ -199,7 +232,7 @@ class AndroidP6KZipIntakeStore(
             .filterNot(mapping.assets::containsKey).toSet()
         val occurrenceKeys = sourceOccurrenceKeys.filterTo(linkedSetOf()) { key -> mapping.assets.containsKey(key.third) }
         val recoveryConversations = mapping.conversations.filter { conversation ->
-            conversation.currentPath.any { message -> message.entryNames.any(mapping.assets::containsKey) }
+            conversation.messages.any { message -> message.entryNames.any(mapping.assets::containsKey) }
         }
         job = repository.save(job.copy(
             state = P6KZipAssetRecoveryState.MAPPING,
@@ -209,7 +242,7 @@ class AndroidP6KZipIntakeStore(
             missingEntries = missingEntryNames.size,
             unattributedCandidates = (task.assets.size - mapping.assets.size).coerceAtLeast(0),
             sourceReferenceRecords = mapping.conversations.sumOf { conversation ->
-                conversation.currentPath.sumOf { it.sourceReferenceRecords }
+                conversation.messages.sumOf { it.sourceReferenceRecords }
             },
             fallbackNamedAssets = mapping.fallbackNamedEntries.size,
             inferredGeneratedImages = mapping.inferredGeneratedImageEntries.size,
@@ -230,21 +263,9 @@ class AndroidP6KZipIntakeStore(
             )
         }
         job = repository.save(job.copy(state = P6KZipAssetRecoveryState.LINKING, updatedAtMs = clock.millis()))
-        val summary = mappedAssetLinks.reconcileResumable(task, mapping, prepared, job, clock.instant())
+        mappedAssetLinks.reconcileResumable(task, mapping, prepared, job, clock.instant())
         job = repository.find(id) ?: job
-        if (summary.failedConversationCount > 0) return job
-        val refreshedTask = tasks.find(id) ?: task
-        val linked = refreshedTask.assets.count { it.attachmentId != null }
-        job = repository.save(job.copy(
-            state = P6KZipAssetRecoveryState.COMPLETED,
-            linkedOccurrences = linked,
-            processedConversations = recoveryConversations.size,
-            failedConversations = 0,
-            lastFailureKind = null,
-            lastFailureAtMs = null,
-            updatedAtMs = clock.millis(),
-        ))
-        legacyAssetMarker(taskId).delete()
+        if (job.state == P6KZipAssetRecoveryState.COMPLETED) legacyAssetMarker(taskId).delete()
         return job
     }
     /** Only messages in this ZIP task's already committed conversations can be chosen.  No body or source ID leaves this store. */

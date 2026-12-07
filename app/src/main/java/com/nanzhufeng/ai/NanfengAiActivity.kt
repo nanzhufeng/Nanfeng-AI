@@ -404,7 +404,13 @@ open class NanfengAiActivity : ComponentActivity() {
         jsonKnowledgeExportViewModel = ViewModelProvider(this, JsonKnowledgeExportViewModel.Factory(container.manageKnowledge, container.exportJsonKnowledge))[JsonKnowledgeExportViewModel::class.java]
         chatGptExportImportViewModel = ViewModelProvider(this, ChatGptExportImportViewModel.Factory(container.manageChatGptExportImport))[ChatGptExportImportViewModel::class.java]
         claudeExportImportViewModel = ViewModelProvider(this, ClaudeExportImportViewModel.Factory(container.manageClaudeExportImport))[ClaudeExportImportViewModel::class.java]
-        p6kZipImportViewModel = ViewModelProvider(this, P6KZipImportViewModel.Factory(container.p6kZipIntakeStore))[P6KZipImportViewModel::class.java]
+        val conversationModel = conversationFoundationViewModel
+        p6kZipImportViewModel = ViewModelProvider(
+            this,
+            P6KZipImportViewModel.Factory(container.p6kZipIntakeStore) {
+                conversationModel.reload(keepSending = conversationModel.state.isSending)
+            },
+        )[P6KZipImportViewModel::class.java]
         nanfengKnowledgeExportImportViewModel = ViewModelProvider(this, NanfengKnowledgeExportImportViewModel.Factory(container.manageNanfengKnowledgeExportImport))[NanfengKnowledgeExportImportViewModel::class.java]
         pdfTextImportViewModel = ViewModelProvider(this, PdfTextImportViewModel.Factory(container.managePdfTextKnowledgeImport))[PdfTextImportViewModel::class.java]
         webTextSnapshotViewModel = ViewModelProvider(this, WebTextSnapshotViewModel.Factory(container.manageWebTextSnapshot))[WebTextSnapshotViewModel::class.java]

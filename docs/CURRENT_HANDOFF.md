@@ -2,6 +2,24 @@
 
 > 当前合同读取门 · [合同索引](contracts/CONTRACT_INDEX.md) · [治理](CONTRACT_GOVERNANCE_CURRENT.md) · [项目状态](PROJECT_STATUS.md)。
 
+<a id="2026-12-07-全合同一致性复核"></a>
+
+## 2026-12-07 合同复核与本地 checkpoint
+
+全合同审计按 114 份登记、40 个领域完成结构扫描和定向核对。当前变更和验证见[合同审计与 checkpoint 回执](verification/2026-12-07-contract-checkpoint/REPORT.md)。底层基线为 `98b5927` 加原有工作树，checkpoint 纳入两端已验证增量与合同治理。逐路径清单和完整哈希存于本机审计目录 `~/Downloads/Nanfeng-AI-contract-audit-20261207.NH75pd/`。
+
+## 2026-12-07 Windows 差异对齐
+
+- 当前 Mac 和 OPPO 均已同签名保数据覆盖至 1.0.52（OPPO 116）。当前 checkout 的正式构建输入与冻结覆盖输入的比对、安装及签名证据分别见[checkpoint 回执](verification/2026-12-07-contract-checkpoint/REPORT.md)和[双端覆盖回执](verification/2026-12-07-windows-parity-cover/REPORT.md#1052-双端同签名覆盖)。
+- 双端全局搜索、Mac 侧栏固定宽度、Android 旁支附件与原包回读的当前规则见 [P6-F2](P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md)、[Mac 会话界面](DESKTOP_CHAT_FIRST_UI_CONTRACT.md)及 [P6-K](P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md)。1.0.48–1.0.51 过程及 Windows 来源标签均保存在原[差异对齐报告](verification/2026-12-07-windows-parity-cover/REPORT.md)。
+- Windows WebView2 原生、OPPO 实体交互、用户真实导出和接近 6 GiB 的容量矩阵仍缺适用证据。Mac 和 Android 的合成输入与隔离环境实证见同一报告第 57、58 聊天回执。
+
+## 2026-12-07 发布回执接续
+
+- **基线** `main` 和 `v1.0.47` 对应 `98b5927766ca81241fa27a2a08e7902768352aaf`。Android 签名包已公开发布，远端重新下载与 OPPO 同签名覆盖过的 APK 字节一致。macOS GitHub 下载为 1.0.44。隔离模拟器已验证侧栏动态与两个 64×48 dp 点击区。真机手势观感与 WORK 私有库仍待实际验证。
+- **本次接续** 补录 [GitHub Actions 47114791004](https://github.com/nanzhufeng/Nanfeng-AI/actions/runs/47114791004) 的最终结果。12 月 7 日只读回查显示 Android、协议／网关及 Desktop 源码检查全部成功。新聊天先核对对应 SHA 和现有报告，再补录该条本地验收回执。安全入口是 `gh run view 47114791004 --repo nanzhufeng/Nanfeng-AI --json headSha,status,conclusion,jobs`。
+- **边界** 保留脏工作区、历史验收缺口和已冻结产物。本轮收尾限本地记录。新增安装、真实请求、服务操作、源码提交或 GitHub 写入需要相应授权。
+
 ## 当前目标与已完成
 
 - 2026-12-03 [GitHub Android 1.0.47](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.47) 对应同签名 OPPO 覆盖验收的冻结正式 APK 和本次 Android 源码。README Android 预览取自该 APK 在隔离模拟器的运行画面。macOS 下载仍为 1.0.44。

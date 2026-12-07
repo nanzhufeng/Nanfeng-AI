@@ -3,7 +3,7 @@ import { autoCandidate, conversationAutoMimeTypes } from "./auto-chat-routing.mj
 import { RELAYCORE_MODELS, RELAYCORE_KNOWN_MODELS, relayCoreUiModelName, relayCoreFooterName, relayCoreShortModelName, relayCoreModel, relayCoreCompactName, relayCorePickerName, relayCoreNeedsCompanion } from "./relaycore-models.mjs";
 import { WORKSPACES_VISIBLE } from './product-scope.mjs';
 import { icon, icons, settingsIcons } from './icon-source.mjs';
-import { renderSafeMarkdown } from './safe-markdown.mjs';
+import { renderReplySourcesFooter, renderSafeMarkdown } from './safe-markdown.mjs';
 import { createReplyEmphasisBudget } from './reply-text-emphasis.mjs';
 import { APPEARANCE_MODES, CONVERSATION_TONES, DESKTOP_SETTINGS_CAPABILITIES, FONT_SIZES, THEME_COLORS, conversationToneDefinition } from './desktop-parity-preferences.mjs';
 import { MODEL_SERVICE_PREVIEW_SETTINGS, renderAndroidSettingsShell } from './android-settings-shell.mjs';
@@ -685,7 +685,7 @@ function messageList(conversation, options = {}) {
         const metadata = transcriptMetadata(message);
         const payload = messagePlainText(message);
         const reasoningBlocks = message.blocks.filter(block => block.kind === 'REASONING');
-        const textBlocks = message.blocks.filter(block => !['ASSET_REF', 'REASONING'].includes(block.kind));
+        const textBlocks = message.blocks.filter(block => !['ASSET_REF', 'REASONING'].includes(block.kind) && String(block.text || '').trim());
         const attachmentBlocks = message.blocks.filter(block => block.kind === 'ASSET_REF');
         const assistantImageBlocks = isAssistant ? attachmentBlocks.filter(block => String(block.asset?.mimeType || '').startsWith('image/')) : [];
         const remainingAttachmentBlocks = isAssistant ? attachmentBlocks.filter(block => !String(block.asset?.mimeType || '').startsWith('image/')) : attachmentBlocks;
@@ -738,6 +738,12 @@ function messageList(conversation, options = {}) {
         const messageTools = role === 'user'
           ? messageMetadata + messageActions
           : messageActions + messageMetadata;
+        const replySources = [];
+        const replyReferences = isAssistant && interactive && conversation.importedFrom === 'CHATGPT_ZIP' ? new Set() : null;
+        const replyBody = textBlocks.map(block => isAssistant
+          ? renderSafeMarkdown(block.text || '', { query: findQuery, emphasis: replyEmphasis, assistantRich: true, replySources, replyReferences })
+          : `<p>${highlightedText(block.text || '', findQuery)}</p>`).join('');
+        const replyFooter = renderReplySourcesFooter(replySources, replyReferences || []);
         return `
         ${dateKey !== previousDateKey ? `<div class="chat-date-divider" role="separator">${escapeHtml(dateKey)}</div>` : ''}
         <article class="chat-message ${escapeHtml(role)}${matchesFind ? ' find-match' : ''}${activeFindMessageId === message.id ? ' find-active' : ''}" data-message-id="${escapeHtml(message.id)}" data-message-index="${index}" tabindex="0">
@@ -746,7 +752,8 @@ function messageList(conversation, options = {}) {
             ${metadata.workDuration ? `<p class="chat-message-work-duration">${escapeHtml(metadata.workDuration)}</p>` : ''}
             ${attachmentBlocks.length ? `${assistantImageBlocks.length ? assistantImageGallery(message.id, assistantImageBlocks, imageThumbnails, selectedAssistantImageId) : ''}${remainingAttachmentBlocks.length ? `<div class="chat-message-attachments" aria-label="本地附件预览">${remainingAttachmentBlocks.map(block => localAttachmentDisplay(block.asset, imageThumbnails, videoThumbnails, attachmentPreviews)).join('')}</div>` : ''}` : ''}
             ${reasoningBlocks.length ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-markdown-body">${reasoningBlocks.map(block => renderSafeMarkdown(block.text || '', { query: findQuery })).join('')}</div></details>` : ''}
-            ${textBlocks.length ? `<div class="chat-message-bubble"><div class="chat-message-body ${isAssistant ? 'chat-markdown-body' : ''}">${textBlocks.map(block => isAssistant ? renderSafeMarkdown(block.text || '', { query: findQuery, emphasis: replyEmphasis }) : `<p>${highlightedText(block.text || '', findQuery)}</p>`).join('')}</div></div>` : ''}
+            ${replyBody ? `<div class="chat-message-bubble"><div class="chat-message-body ${isAssistant ? 'chat-markdown-body' : ''}">${replyBody}</div></div>` : ''}
+            ${replyFooter}
             ${runtimeStatus}
             ${messageTools ? `<div class="chat-message-tools">${messageTools}</div>` : ''}
             ${reminderSuggestion}
@@ -800,6 +807,7 @@ export function renderChatFirstShell({
   searchCategory = null,
   searchHistory = [],
   searchHistoryOpen = false,
+  searchHistoryStatus = '',
   searchPage = globalThis.__nanfengDesktopSearchState?.searchPage || { hits: searchResults, textCount: 0, attachmentCount: 0 },
   searchSortMode = globalThis.__nanfengDesktopSearchState?.searchSortMode || 'default',
   searchFileType = globalThis.__nanfengDesktopSearchState?.searchFileType || 'all',
@@ -900,6 +908,7 @@ export function renderChatFirstShell({
 }) {
   if (searchPanel) return renderDesktopSearchPage({
     query: chatSearch,
+    resultQuery: globalThis.__nanfengDesktopSearchState?.searchResultsQuery ?? chatSearch,
     category: searchCategory || 'all',
     sortMode: searchSortMode,
     fileType: searchFileType,
@@ -911,6 +920,7 @@ export function renderChatFirstShell({
     evidenceLabel: searchEvidenceLabel,
     history: searchHistory,
     historyOpen: searchHistoryOpen,
+    historyStatus: searchHistoryStatus,
     historyHighlighted: searchHistoryHighlighted,
     thumbnails: imageThumbnails,
     videoThumbnails,
@@ -1067,7 +1077,7 @@ export function renderChatFirstShell({
   const allBatchSelected = batchCandidateKeys.length > 0 && batchSelectedCount === batchCandidateKeys.length;
   // Batch actions stay in the fixed footer, like Android's selection strip.
   // Keeping them after the scrollable history made them disappear below long lists.
-  const sidebarBatchControls = activeWorkMode || !batchEditing ? '' : `<div class="chat-sidebar-batch-controls" aria-label="批量编辑对话"><button data-action="toggle-batch-select-all">${icon(icons.selectAll, allBatchSelected ? '取消全选' : '全选')}<span>${allBatchSelected ? '取消全选' : '全选'}</span></button><button class="danger" data-action="request-batch-conversation-delete" ${batchSelectedCount ? '' : 'disabled'}>${icon(sidebarConversationList === 'cloud' ? icons.cloudOff : icons.trash, sidebarConversationList === 'cloud' ? '取消同步' : '删除')}<span>${sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${batchSelectedCount}</span></button><button class="done" data-action="toggle-conversation-batch-edit">${icon(icons.check, '完成')}<span>完成</span></button></div>`;
+  const sidebarBatchControls = activeWorkMode || !batchEditing ? '' : `<div class="chat-sidebar-batch-controls" aria-label="批量编辑对话" data-batch-total="${batchCandidateKeys.length}" data-batch-selected="${batchSelectedCount}"><button data-action="toggle-batch-select-all">${icon(icons.selectAll, allBatchSelected ? '取消全选' : '全选')}<span>${allBatchSelected ? '取消全选' : '全选'}</span></button><button class="danger" data-action="request-batch-conversation-delete" ${batchSelectedCount ? '' : 'disabled'}>${icon(sidebarConversationList === 'cloud' ? icons.cloudOff : icons.trash, sidebarConversationList === 'cloud' ? '取消同步' : '删除')}<span>${sidebarConversationList === 'cloud' ? '取消同步' : '删除'} ${batchSelectedCount}</span></button><button class="done" data-action="toggle-conversation-batch-edit">${icon(icons.check, '完成')}<span>完成</span></button></div>`;
   const sidebarListTabs = `<div class="chat-sidebar-list-selector"><div class="chat-sidebar-list-tabs" role="tablist" aria-label="会话来源"><button data-action="show-recent-conversation-list" role="tab" aria-label="本地会话" aria-selected="${sidebarConversationList !== 'cloud'}" class="${sidebarConversationList !== 'cloud' ? 'selected' : ''}">本地</button><button data-action="show-cloud-conversation-list" role="tab" aria-label="云端会话" aria-selected="${sidebarConversationList === 'cloud'}" class="${sidebarConversationList === 'cloud' ? 'selected' : ''}">云端</button></div><div class="chat-sidebar-list-utilities"><button class="chat-sidebar-list-utility ${batchEditing ? 'selected' : ''}" data-action="toggle-conversation-batch-edit" aria-label="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" title="${batchEditing ? '退出批量编辑' : '批量编辑对话'}" aria-pressed="${batchEditing}" ${batchCandidates.length ? '' : 'disabled'}>${icon(icons.listChecks, '批量编辑对话')}</button><button class="chat-sidebar-list-utility chat-sidebar-cloud-read" data-action="load-account-cloud-documents" aria-label="读取云端列表" title="读取云端列表">${icon(icons.cloudDownloadSolid, '读取云端列表')}</button></div></div>`;
   const composer = `
     <section class="chat-composer-wrap" aria-label="消息输入">
@@ -1099,10 +1109,21 @@ export function renderChatFirstShell({
   const transcript = temporaryConversation ? temporaryTranscript(temporaryConversation) : conversation;
   const hasConversationContent = Boolean(transcript?.messages?.length) && !temporaryConversation;
   const activeFindMatch = conversationFindMatches[conversationFindIndex] || null;
-  const findBar = conversationFindOpen && conversation ? `<section class="conversation-find" aria-label="在当前对话中查找"><label>${icon(icons.search, '查找')}<input id="conversation-find-input" type="search" placeholder="在当前对话中查找" value="${escapeHtml(conversationFindQuery)}"></label><span>${conversationFindMatches.length ? `${conversationFindIndex + 1} / ${conversationFindMatches.length}` : '0 / 0'}</span><button data-action="conversation-find-previous" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="上一个匹配">${icon(icons.chevronLeft, '上一个匹配')}</button><button data-action="conversation-find-next" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="下一个匹配">${icon(icons.chevronRight, '下一个匹配')}</button><button data-action="close-conversation-find" aria-label="关闭查找">${icon(icons.close, '关闭查找')}</button></section>` : '';
+  const searchDrilldown = Boolean(globalThis.__nanfengDesktopSearchState?.searchReturnActive && pane === 'chat' && conversation && !temporaryConversation);
+  const searchKeyword = searchDrilldown && conversationFindOpen ? conversationFindQuery : '';
+  const searchHeader = searchDrilldown ? `<div class="chat-search-header-tools">
+    <button type="button" class="chat-search-return" data-action="return-to-search" aria-label="返回搜索" title="返回搜索">${icon(icons.chevronLeft, '返回搜索')}</button>
+    ${searchKeyword ? `<button type="button" class="chat-search-keyword" data-action="relocate-conversation-find" title="定位当前命中">${escapeHtml(searchKeyword)}</button>
+      <div class="chat-search-hit-navigation" data-search-hit-navigation role="group" aria-label="关键词命中导航">
+        <span data-conversation-find-progress role="status"></span>
+        <button type="button" data-action="conversation-find-previous" aria-label="上一处命中" title="上一处命中">${icon(icons.chevronUp, '上一处命中')}</button>
+        <button type="button" data-action="conversation-find-next" aria-label="下一处命中" title="下一处命中">${icon(icons.chevronDown, '下一处命中')}</button>
+      </div>` : ''}
+  </div>` : '';
+  const findBar = conversationFindOpen && conversation && !searchDrilldown ? `<section class="conversation-find" aria-label="在当前对话中查找"><label>${icon(icons.search, '查找')}<input id="conversation-find-input" type="text" role="searchbox" inputmode="search" placeholder="在当前对话中查找" value="${escapeHtml(conversationFindQuery)}"></label><span role="status">${conversationFindMatches.length ? `${conversationFindIndex + 1} / ${conversationFindMatches.length}` : '0 / 0'}</span><button data-action="conversation-find-previous" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="上一个匹配">${icon(icons.chevronLeft, '上一个匹配')}</button><button data-action="conversation-find-next" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="下一个匹配">${icon(icons.chevronRight, '下一个匹配')}</button><button data-action="close-conversation-find" aria-label="关闭查找">${icon(icons.close, '关闭查找')}</button></section>` : '';
   const transcriptSurface = preserveTranscript
     ? '<div data-preserved-transcript-slot aria-hidden="true"></div>'
-    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation ? '' : conversationFindQuery, activeFindMessageId: activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings: { ...productSettings, webSearchEnabled: effectiveWebSearch }, settingsCapabilities, reminders })}</div>`;
+    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation || searchDrilldown ? '' : conversationFindQuery, activeFindMessageId: searchDrilldown ? null : activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings: { ...productSettings, webSearchEnabled: effectiveWebSearch }, settingsCapabilities, reminders })}</div>`;
   const cloudOpeningStage = cloudConversationOpening
     ? `<section class="chat-cloud-opening" aria-live="polite" aria-label="正在打开云端对话"><i aria-hidden="true"></i><span>正在打开云端对话</span></section>`
     : '';
@@ -1115,11 +1136,11 @@ export function renderChatFirstShell({
       : ordinaryChatContent
     : ordinaryChatContent;
   const header = `
-      <header class="chat-main-header">
+      <header class="chat-main-header${searchDrilldown ? ' chat-main-header-search' : ''}">
         <button class="chat-sidebar-toggle" data-action="toggle-chat-sidebar" aria-label="${sidebarOpen ? '关闭导航' : '打开导航'}" title="${sidebarOpen ? '关闭导航' : '打开导航'}" aria-expanded="${sidebarOpen}">${icon(icons.menu, '打开导航')}</button>
-        <div class="chat-title">${editingHeaderTitle ? `<input class="chat-inline-title-input" data-inline-conversation-rename aria-label="编辑会话标题" maxlength="120" value="${escapeHtml(inlineRename.draft)}">` : `<h1${conversation && !lifecycleReadOnly ? ' title="双击重命名"' : ''}>${escapeHtml(title)}</h1>`}</div>
+        ${searchHeader}
+        <div class="chat-title">${editingHeaderTitle ? `<input class="chat-inline-title-input" data-inline-conversation-rename aria-label="编辑会话标题" maxlength="120" value="${escapeHtml(inlineRename.draft)}">` : `<h1${searchKeyword ? ' class="sr-only"' : ''}${conversation && !lifecycleReadOnly ? ' title="双击重命名"' : ''}>${escapeHtml(title)}</h1>`}</div>
         ${settingsConversationReturn ? `<button class="chat-search-return" data-action="return-to-settings-conversation-list" aria-label="返回${escapeHtml(settingsConversationReturn.label)}">${icon(icons.chevronLeft, `返回${settingsConversationReturn.label}`)}<span>${escapeHtml(settingsConversationReturn.label)}</span></button>` : ''}
-        ${globalThis.__nanfengDesktopSearchState?.searchReturnActive ? `<button class="chat-search-return" data-action="return-to-search" aria-label="返回搜索">${icon(icons.chevronLeft, '返回搜索')}<span>搜索</span></button>` : ''}
         ${WORKSPACES_VISIBLE && !activeWorkMode && !hasConversationContent ? `<div class="chat-mode-switch" aria-label="产品模式">
           <button class="${activeWorkMode ? '' : 'selected'}" data-action="show-chat" aria-pressed="${!activeWorkMode}">对话</button>
           <button class="${activeWorkMode ? 'selected' : ''}" data-action="show-work" aria-pressed="${activeWorkMode}">工作</button>
@@ -1223,14 +1244,22 @@ export function renderChatFirstShell({
         ${sidebarOpen ? `<button class="chat-sidebar-close" data-action="toggle-chat-sidebar" aria-label="关闭导航">${icon(icons.close, '关闭导航')}</button>` : ''}
       </header>
       ${`<section class="chat-sidebar-fixed-tools" aria-label="固定侧栏功能">
-        <div class="chat-search-wrap"><label><span class="chat-search-glyph" aria-hidden="true">${icon(icons.search, '搜索')}</span><input id="chat-search" class="chat-search" type="search" placeholder="搜索" aria-label="搜索" value="${escapeHtml(chatSearch)}"></label>${searchHistoryOpen ? `<div class="chat-search-history" role="dialog" aria-label="最近搜索"><div><strong>最近搜索</strong><button data-action="clear-search-history" ${searchHistory.length ? '' : 'disabled'}>清空</button><button data-action="close-search-history">关闭</button></div>${searchHistory.length ? searchHistory.map(query => `<button data-action="fill-search-history" data-query="${escapeHtml(query)}">${escapeHtml(query)}</button>`).join('') : '<p>暂无已提交的本地搜索。</p>'}</div>` : ''}</div>
         ${activeWorkMode ? '' : sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn })}
       </section>`}
       <div class="chat-sidebar-scroll">
         ${activeWorkMode ? sidebarFunctions({ activeWorkMode, pane, data, workspaces, selectedWorkProjectId, selectedConversationId, workspaceReturn }) : ''}
         ${`<section class="chat-history ${batchEditing ? 'batch-editing' : ''}" aria-label="会话列表">${sidebarListTabs}${conversationList}</section>`}
       </div>
-      ${`<footer class="chat-sidebar-footer">${sidebarBatchControls}<div class="chat-sidebar-bottom-actions"><button class="chat-profile chat-sidebar-settings" data-action="show-settings" aria-label="设置" title="设置"><span aria-hidden="true">${icon(icons.settings, '设置')}</span></button><button class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"><span aria-hidden="true">${icon(icons.edit, '新对话')}</span><span class="rail-label">新对话</span></button></div></footer>`}
+      <footer class="chat-sidebar-footer">
+        ${sidebarBatchControls}
+        <div class="chat-sidebar-bottom-actions">
+          <button class="chat-sidebar-function" data-action="new-chat" aria-label="新对话"><span aria-hidden="true">${icon(icons.edit, '新对话')}</span><span class="rail-label">新对话</span></button>
+          <div class="chat-sidebar-utilities" role="group" aria-label="搜索和设置">
+            <button data-action="open-full-search" aria-label="搜索" title="搜索">${icon(icons.search, '搜索')}</button>
+            <button data-action="show-settings" aria-label="设置" title="设置">${icon(icons.settings, '设置')}</button>
+          </div>
+        </div>
+      </footer>
     </aside>`}
     <button type="button" class="chat-sidebar-divider" role="separator" aria-label="调整对话导航宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow="${Math.max(220, Math.min(440, Number(sidebarWidth) || 256))}" title="拖拽调整导航宽度；双击恢复默认"></button>
     <button class="chat-sidebar-scrim" data-action="toggle-chat-sidebar" aria-label="关闭导航"></button>`;

@@ -11,8 +11,8 @@
 
 - 两端复用既有 Conversation/Message/Attachment private-copy owner。UI 只传 `workspaceId + attachmentId`（Android 仅 `AttachmentId`）给 typed owner；不接收或显示 source path、URI、Key、隐藏 metadata 或媒体字节的持久化副本。
 - Audio 仅允许受控、magic-verified 的 MP3、WAV 与 M4A。卡片显示安全文件名、类型、大小、真实时长与“点击播放 · 仅本地”；仅显式点击才开始，关闭/Back/Escape/外点统一保存实际非零未结束位置，重启后按同一 owner 恢复。没有第二层媒体中心、自动播放、扫描、上传或 Prompt 输入。
-- Generic File 只接受既有受控 PDF 与文本类型（TXT、Markdown、JSON、CSV）。PDF 保持 P6-F2-C 阅读器；文本只使用有上限的 UTF-8 受控解码及 inert plain-text 视图，不解析 Markdown/JSON/CSV 为指令、不执行 HTML、脚本、工具调用或远端资源。未知、二进制、损坏、超限或校验不一致的文件不伪造封面/摘要/系统打开成功，而是原位保留安全失败说明。
-- 因当前 private-copy owner 没有可安全证明的跨端系统打开发布路径，本 Adapter 不展示“系统打开”作为虚假后备；不支持的 generic binary 在 picker/import 时诚实拒绝。未来若新增该动作，必须为 Desktop/Android 分别建立仅 attachment-ID、真实外部结果和失败恢复的独立合同。
+- Generic File 复用平台的安全类型和解码 owner。Android 的安全文本、Markdown 和受控 Office 抽取见 [Android 会话合同](ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md#7-全屏搜索与本地预览)，Desktop 的全屏预览及边界见 [P6-F2](P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md)。未知、超限或校验失败的内容保留安全失败说明，不执行文档内指令、脚本、工具或远端资源。
+- 选择与预览分别按附件和平台能力判定。不支持的本机预览保留安全失败出口。显式下载和分享由已有原件 owner 执行。
 
 ## 共同安全与状态
 
@@ -22,7 +22,7 @@
 
 ## 退出门
 
-Desktop 与 Android 都须有 domain/owner/UI 自动契约、lint/build、真实 picker → private-copy → 草稿 → 消息卡 → 显式操作 → 完整退出或 force-stop restart/readback。Android 还须正式签名 Debug/Release、当次隔离模拟器上的 `install -r --user 0` 和回拉 `base.apk` hash；Desktop须按当前交付入口验签的隔离 `.app`。模拟器不替代 OPPO，所有证据写入独立 P6F2E evidence 后才能将 P6-F2-E 标为完成。
+验证覆盖正常选择、私有资产、草稿、消息卡、显式播放和重开读回。各平台的测试分层、签名和设备授权见 [测试交付](../.agents/skills/nanfeng-ai-testing-delivery/SKILL.md)。
 
 ## 完成记录
 

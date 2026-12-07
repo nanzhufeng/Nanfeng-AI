@@ -63,10 +63,10 @@ class ConversationSearchSurfaceContractsTest {
         assertTrue(externalLocate.contains("searchReturnAttachmentId = attachmentId.value"))
         assertTrue(externalLocate.contains("searchLocateConversationId = state.selectedConversationId?.value"))
         assertTrue(externalLocate.contains("searchLocateMessageId = messageNodeId.value"))
-        assertTrue(externalLocate.contains("onSearchChanged(\"\")"))
-        assertTrue(externalLocate.contains("onSearchCategoryChanged(ConversationSearchCategory.ALL)"))
+        assertTrue(externalLocate.contains("onBrowseSearch(ConversationSearchCategory.ALL)"))
         assertFalse(externalLocate.contains("conversationAttachmentSearchCategory"))
-        assertTrue(source.contains("onQueryChanged = { query ->\n                searchReturnAttachmentId = null\n                searchLocateConversationId = null\n                searchLocateMessageId = null\n                searchLocateAttachmentId = null"))
+        assertTrue(source.contains("onQueryChanged = onSearchChanged"))
+        assertTrue(source.contains("onSubmit = {\n                searchReturnAttachmentId = null\n                searchLocateConversationId = null\n                searchLocateMessageId = null\n                searchLocateAttachmentId = null\n                onSearchRequested()"))
         assertTrue(source.contains("onSelectCategory = { category ->") && source.contains("searchReturnAttachmentId = null\n                searchLocateConversationId = null\n                searchLocateMessageId = null\n                searchLocateAttachmentId = null\n                onSearchCategoryChanged(category)"))
 
         assertTrue(position.contains("internal fun searchAllAttachmentItemIndex"))
