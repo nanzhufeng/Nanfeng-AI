@@ -5,15 +5,15 @@
 
 ## Windows
 
-[下载 Windows x64 1.0.44 更新 3](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.44-windows.3/Nanfeng-AI-Windows-1.0.44-Setup.exe)（未签名）。此版改进长消息搜索、同一对话逐处定位和侧栏操作。
+[下载 Windows x64 1.0.53](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.53/Nanfeng-AI-Windows-1.0.53-Setup.exe)（未签名）。此版加快长对话、侧栏批量操作和搜索定位，并改善导入聊天的排版与历史卡片显示。
 
-[Windows 源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/codex/windows-release-1.0.44-windows.3) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.44-windows.3)
+[Windows 发布源码](https://github.com/nanzhufeng/Nanfeng-AI/tree/v1.0.53) · [版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.53)
 
-以下两张图来自与发布版前端输入一致的 Windows 隔离实窗，使用合成会话，视口为 1230 × 770。
+下图为同一界面源码的 Windows WebView2 隔离实窗预览，使用合成对话，视口为 1230 × 770。
 
-| 浅色聊天与侧栏 | 历史对话搜索 |
+| 聊天正文与侧栏 | 历史对话搜索 |
 | --- | --- |
-| ![Windows 浅色聊天与侧栏](docs/release-previews/v1.0.44-windows.3/windows-chat-light.jpg) | ![Windows 历史对话搜索](docs/release-previews/v1.0.44-windows.3/windows-search.jpg) |
+| ![Windows 聊天正文与侧栏](docs/release-previews/v1.0.53/windows-chat-light.jpg) | ![Windows 历史对话搜索](docs/release-previews/v1.0.53/windows-search.jpg) |
 
 ## 下载
 
