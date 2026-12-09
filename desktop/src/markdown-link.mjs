@@ -40,3 +40,38 @@ export function replaceMarkdownLinks(text, replace) {
   }
   return result + text.slice(cursor);
 }
+
+// Stop before prose punctuation and a pasted second URL. ASCII punctuation
+// inside a destination remains available for paths, query strings and anchors.
+const plainWebLink = /<https?:\/\/[^\s<>]+>|(?<![\w@\\/:])https?:\/\/(?:(?![,;]https?:\/\/)[^\s<>"'\x60*，。、；！？：（）【】《》〈〉「」『』“”‘’…])+/gi;
+
+export function replacePlainWebLinks(text, replace) {
+  return text.replace(plainWebLink, candidate => {
+    const angled = candidate.startsWith('<');
+    let address = angled ? candidate.slice(1, -1) : candidate;
+    if (!angled) {
+      const unpaired = { ')': 0, ']': 0 };
+      for (const char of address) {
+        if (char === '(') unpaired[')'] -= 1;
+        else if (char === '[') unpaired[']'] -= 1;
+        else if (Object.hasOwn(unpaired, char)) unpaired[char] += 1;
+      }
+      let end = address.length;
+      while (end) {
+        const char = address[end - 1];
+        if (/[.,;:!?]/.test(char)) end -= 1;
+        else if (unpaired[char] > 0) { unpaired[char] -= 1; end -= 1; }
+        else break;
+      }
+      address = address.slice(0, end);
+    }
+    try {
+      const url = new URL(address);
+      if (!url.hostname || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return candidate;
+      const rendered = replace(url.href, address);
+      return rendered == null ? candidate : rendered + (angled ? '' : candidate.slice(address.length));
+    } catch {
+      return candidate;
+    }
+  });
+}

@@ -11,6 +11,6 @@ test('UI/schema diagnostic boot keeps page reads but suppresses automatic writes
   assert.match(source, /state\.runtimeInfo\?\.automaticWorkSuppressed/);
   assert.match(rustSource, /startup_mode == DesktopStartupMode::UiSchemaDiagnostic \{\s*builder\s*\} else \{\s*builder\.plugin\(tauri_plugin_notification::init\(\)\)/s);
   assert.match(source, /if \(Number\(projection\.revision \|\| 0\) === 0 && !state\.runtimeInfo\?\.automaticWorkSuppressed\)/);
-  assert.match(boot, /if \(!state\.runtimeInfo\?\.automaticWorkSuppressed\) \{[\s\S]*readReminderNotificationPermission\(\)[\s\S]*installReminderNotificationActionListener\(\)[\s\S]*flushReminderNotifications\(\)/);
-  assert.match(boot, /if \(state\.productSettings\.historyLibraryEnabled && !state\.runtimeInfo\?\.automaticWorkSuppressed\)/);
+  assert.match(boot, /if \(state === owner && !owner\.runtimeInfo\?\.automaticWorkSuppressed\) \{[\s\S]*readReminderNotificationPermission\(owner\)[\s\S]*installReminderNotificationActionListener\(\)[\s\S]*flushReminderNotifications\(\)/);
+  assert.match(source, /isEnabled: \(\) => native && state\.productSettings\.historyLibraryEnabled[\s\S]*?!state\.runtimeInfo\?\.automaticWorkSuppressed/);
 });

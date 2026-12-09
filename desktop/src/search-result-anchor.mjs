@@ -13,16 +13,12 @@ export function searchPhrasePattern(query) {
 }
 
 export function resolveSearchPageButton(root, { entryId, workspaceId } = {}) {
-  if (!root || !entryId || !workspaceId) return null;
+  if (!entryId || !workspaceId) return null;
   const entry = escapeAttributeValue(entryId);
   const workspace = escapeAttributeValue(workspaceId);
-  return root.querySelector(`button[data-entry-id="${entry}"][data-workspace-id="${workspace}"], [data-thumbnail-workspace-id="${workspace}"] > button[data-entry-id="${entry}"]`);
-}
-
-export function resolveSearchPageHit(hits, entryId, workspaceId) {
-  if (!entryId) return null;
-  const matches = hits.filter(hit => hit.entryId === entryId && (!workspaceId || hit.workspaceId === workspaceId));
-  return matches.length === 1 ? matches[0] : null;
+  return root.querySelector?.(
+    `[data-search-scroll-owner] button[data-entry-id="${entry}"][data-workspace-id="${workspace}"], [data-search-scroll-owner] [data-thumbnail-workspace-id="${workspace}"] > button[data-entry-id="${entry}"]`,
+  ) || null;
 }
 
 function searchTextWalk(root) {
@@ -80,6 +76,35 @@ export function searchPhraseRange({ startNode, startOffset, endNode, endOffset }
   range.setStart(startNode, startOffset);
   range.setEnd(endNode, endOffset);
   return range;
+}
+
+export function findSearchPhraseRange(root, query) {
+  const { value } = searchPhraseMatches(root, query).next();
+  return value ? searchPhraseRange(value) : null;
+}
+
+export function collectConversationSearchPositions(scroll, hit, { message: originMessage, target } = {}) {
+  const positions = [];
+  if (!hit.messageId) positions.push({ messageId: null, occurrence: null, anchor: null });
+  let originIndex = 0;
+  for (const message of scroll.querySelectorAll('.chat-thread .chat-message[data-message-id]')) {
+    const messageId = message.dataset.messageId;
+    const isOrigin = message === originMessage;
+    if (isOrigin) {
+      originIndex = positions.length;
+      if (hit.attachmentId) positions.push({ messageId, occurrence: null, anchor: target });
+    }
+    const body = message.querySelector('.chat-message-body');
+    let occurrence = 0;
+    for (const match of searchPhraseMatches(body, hit.query)) {
+      if (!searchPhraseRange(match).getClientRects().length) continue;
+      positions.push({ messageId, occurrence: occurrence++, anchor: message, match });
+    }
+    if (isOrigin && !hit.attachmentId && !occurrence) {
+      positions.push({ messageId, occurrence: null, anchor: target });
+    }
+  }
+  return { positions, originIndex };
 }
 
 // Wrap just the matching text slices so the normal inline CSS works in WebView2.
@@ -141,7 +166,7 @@ export function resolveSearchResultAnchor(documentRoot, { conversationId, messag
   const scope = conversationId
     ? documentRoot.querySelector?.(`.chat-scroll[data-conversation-id="${escapeAttributeValue(conversationId)}"]`)
     : documentRoot;
-  const message = scope?.querySelector?.(`[data-message-id="${escapeAttributeValue(safeMessageId)}"]`) || null;
+  const message = scope?.querySelector?.(`.chat-message[data-message-id="${escapeAttributeValue(safeMessageId)}"]`) || null;
   if (!message) return { message: null, attachment: null, target: null };
   const safeAttachmentId = String(attachmentId || '');
   const attachment = safeAttachmentId

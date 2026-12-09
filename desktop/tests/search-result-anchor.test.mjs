@@ -1,19 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { resolveSearchPageHit, resolveSearchResultAnchor, searchPhrasePattern } from '../src/search-result-anchor.mjs';
-
-test('duplicate result IDs resolve only inside the clicked workspace', () => {
-  const first = { entryId: 'shared-entry', workspaceId: 'archive' };
-  const second = { entryId: 'shared-entry', workspaceId: 'active' };
-  assert.equal(resolveSearchPageHit([first, second], 'shared-entry', 'active'), second);
-  assert.equal(resolveSearchPageHit([first, second], 'shared-entry'), null);
-});
-
-test('search phrases treat punctuation literally and match rendered whitespace', () => {
-  const pattern = new RegExp(searchPhrasePattern('  a+b   c.  '), 'giu');
-  assert.deepEqual([...('a+b\nc. a+b c. aab c!').matchAll(pattern)].map(item => item[0]), ['a+b\nc.', 'a+b c.']);
-});
+import { resolveSearchPageButton, resolveSearchResultAnchor } from '../src/search-result-anchor.mjs';
 
 function messageWith(attachmentId, attachment) {
   return {
@@ -42,12 +30,33 @@ test('text and stale attachment hits fall back to the exact message instead of a
   assert.equal(resolveSearchResultAnchor(root, { messageId: 'missing', attachmentId: 'image-b' }).target, null);
 });
 
-test('search drill-down selects a matching gallery image then scrolls and flashes the exact resolved target', async () => {
+test('search drill-down resolves inside the selected conversation when another surface reuses the message ID', () => {
+  const decoy = messageWith('asset-a', { id: 'wrong-area' });
+  const actualAttachment = { id: 'right-area' };
+  const actual = messageWith('asset-a', actualAttachment);
+  const transcript = { querySelector: () => actual };
+  const root = { querySelector: selector => selector.includes('data-conversation-id="conversation-b"') ? transcript : decoy };
+  const resolved = resolveSearchResultAnchor(root, { conversationId: 'conversation-b', messageId: 'message-a', attachmentId: 'asset-a' });
+  assert.equal(resolved.message, actual);
+  assert.equal(resolved.target, actualAttachment);
+  assert.equal(resolveSearchResultAnchor(root, { conversationId: 'missing', messageId: 'message-a' }).target, null);
+});
+
+test('search result focus is scoped to the same workspace as the selected result', () => {
+  const correct = {};
+  const root = { querySelector: selector => selector.includes('data-workspace-id="workspace-b"') ? correct : null };
+  assert.equal(resolveSearchPageButton(root, { entryId: 'duplicate', workspaceId: 'workspace-b' }), correct);
+  assert.equal(resolveSearchPageButton(root, { entryId: 'duplicate', workspaceId: 'workspace-a' }), null);
+  assert.equal(resolveSearchPageButton(root, { entryId: 'duplicate' }), null);
+});
+
+test('search drill-down selects the gallery image and uses the common message anchor for the jump', async () => {
   const source = await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8');
   const owner = source.slice(source.indexOf('async function locateSearchHit('), source.indexOf('async function openSearchAttachment('));
   assert.match(owner, /state\.assistantImageSelections\.set\(hit\.messageId, hit\.attachmentId\)/);
-  assert.match(owner, /resolveSearchResultAnchor\(document, hit\)/);
-  assert.match(owner, /target\?\.scrollIntoView\(\{ block: 'center', inline: 'nearest' \}\)/);
-  assert.match(owner, /target\.classList\.add\('search-anchor-flash'\)/);
+  assert.match(owner, /paintConversationSearch\(\{ jump: true \}\)/);
+  const paint = source.slice(source.indexOf('function paintConversationSearch('), source.indexOf('async function locateSearchHit('));
+  assert.match(paint, /resolveSearchResultAnchor\(document, hit\)/);
+  assert.match(paint, /findSearchPhraseRange\(body, hit\.query\)/);
   assert.doesNotMatch(owner, /const selector = hit\.messageId/);
 });

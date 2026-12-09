@@ -8,18 +8,22 @@ const [shell, css] = await Promise.all([
   readFile(new URL('src/chat-shell.css', root), 'utf8'),
 ]);
 
-test('expanded sidebar uses one 120px width for new chat and search/settings', () => {
+test('FB-P6-051 keeps new chat separate from the bottom search and settings group', () => {
   const footer = shell.slice(shell.indexOf('<footer class="chat-sidebar-footer">'), shell.indexOf('</footer>', shell.indexOf('<footer class="chat-sidebar-footer">')));
-  assert.match(footer, /data-action="new-chat" aria-label="新对话"/);
-  assert.match(footer, /class="chat-sidebar-utilities" role="group"[\s\S]*data-action="open-full-search"[\s\S]*data-action="show-settings"/);
-  assert.match(css, /\.chat-sidebar-bottom-actions \{ --chat-sidebar-action-width: 120px;/);
-  assert.match(css, /\.chat-sidebar-bottom-actions \.chat-sidebar-function\[data-action="new-chat"\] \{[^}]*width: var\(--chat-sidebar-action-width\);/);
-  assert.match(css, /\.chat-sidebar-utilities \{[^}]*width: var\(--chat-sidebar-action-width\);/);
+  assert.match(footer, /chat-sidebar-bottom-actions/);
+  assert.match(footer, /data-action="new-chat" aria-label="新对话"[\s\S]*class="chat-sidebar-utilities" role="group"[\s\S]*data-action="open-full-search" aria-label="搜索"[\s\S]*data-action="show-settings" aria-label="设置"/);
+  assert.match(css, /\.chat-sidebar-bottom-actions \{[^}]*justify-content: space-between/);
+  assert.match(css, /\.chat-sidebar-utilities \{[^}]*border-radius: 999px;[^}]*background: var\(--foreground-surface\)/);
 });
 
-test('collapsed sidebar keeps independent circular actions that fit the rail', () => {
-  assert.match(css, /\.chat-sidebar\.rail-collapsed \.chat-sidebar-utilities \{[^}]*flex-direction: column;/);
-  assert.match(css, /\.chat-sidebar\.rail-collapsed \.chat-sidebar-utilities > button \{ width: 44px;/);
+test('FB-P6-051 collapsed sidebar stacks the shared search/settings group under new chat', () => {
+  for (const token of [
+    'grid-template-columns: 72px 2px minmax(0, 1fr);',
+    'flex-flow: column nowrap; justify-content: flex-end; gap: 10px; padding: 0;',
+    'flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px;',
+    'border-radius: 50%;',
+    '.chat-sidebar.rail-collapsed .chat-sidebar-utilities { flex: 0 0 auto; width: 44px; min-width: 44px; flex-direction: column; margin: 0; padding: 0; }',
+  ]) assert.ok(css.includes(token), token);
 });
 
 test('FB-P6-051 collapsed brand icon is the only expand control', () => {

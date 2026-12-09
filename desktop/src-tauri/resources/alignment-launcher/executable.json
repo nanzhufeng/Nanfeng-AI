@@ -1,0 +1,12 @@
+{
+  "identifier": "com.nanzhufeng.ai.desktop.windowsacceptance",
+  "sha256": "E5DC4C24DC1B7E56B5AE620EB01717B3C4D97D35D63FC8A9858EF1C5E373037B",
+  "version": "0.6.0-p6d-dev",
+  "buildProfile": "release",
+  "entryRootPolicy": "shared-alignment-root-v1",
+  "sourceInputSha256": "26bf4195f6c98092237024d671c7996b04f48923456f5542ab361d205800c95d",
+  "sourceInputFileCount": 404,
+  "sourceInputRecipe": "nfai.desktop.source-input.v1",
+  "gitCommit": "2873f051cbea91c0122f14a08f807f374b28da75",
+  "gitWorktreeDirty": true
+}

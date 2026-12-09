@@ -1,3 +1,4 @@
+import { attachmentPreviewKey } from '../src/attachment-preview-key.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -55,14 +56,26 @@ test('history matching is deterministic: exact, prefix, then contains', () => {
   assert.equal(bestSearchHistoryMatch('', history), null);
 });
 
-test('highlight escapes source text while marking literal query', () => {
-  assert.equal(highlightSearchText('<script>Needle</script>', 'needle'), '&lt;script&gt;<mark>Needle</mark>&lt;/script&gt;');
+test('app history distinguishes loading from an empty history and owns search form suggestions', () => {
+  const loading = renderDesktopSearchPage({ query: '关键词', historyOpen: true, historyStatus: 'loading' });
+  assert.match(loading, /id="full-search-input" type="search" autocomplete="off"/);
+  assert.match(loading, /正在读取最近搜索/);
+  assert.doesNotMatch(loading, /暂无最近搜索/);
+  const ready = renderDesktopSearchPage({ query: '关键词', historyOpen: true, history: ['关键词'] });
+  assert.match(ready, /data-action="fill-search-history" data-query="关键词"/);
+  assert.equal((ready.match(/data-action="clear-full-search"/g) || []).length, 1);
 });
 
-test('each recent search can be deleted independently of opening the query', () => {
-  const html = renderDesktopSearchPage({ historyOpen: true, history: ['旧 <查询>', '保留'] });
-  assert.match(html, /data-action="fill-search-history" data-query="旧 &lt;查询&gt;"[^>]*>[^]*<\/button>\s*<button[^>]*data-action="delete-search-history-entry" data-query="旧 &lt;查询&gt;"/);
-  assert.match(html, /data-action="delete-search-history-entry" data-query="保留"/);
+test('selected history offers an independently clickable delete action for the same escaped entry', () => {
+  const query = '搜索 "报告"';
+  const html = renderDesktopSearchPage({ query, historyOpen: true, history: [query], historyHighlighted: query });
+  assert.match(html, /desktop-search-history-entry selected[^>]*>\s*<button[^>]*data-action="fill-search-history" data-query="搜索 &quot;报告&quot;"[^>]*>[\s\S]*?<\/button>\s*<button[^>]*data-action="delete-search-history-entry" data-query="搜索 &quot;报告&quot;" aria-label="删除搜索记录 搜索 &quot;报告&quot;"/);
+});
+
+test('highlight escapes source text while marking literal query', () => {
+  assert.equal(highlightSearchText('<script>Needle</script>', 'needle'), '&lt;script&gt;<mark>Needle</mark>&lt;/script&gt;');
+  assert.equal(highlightSearchText('…İ A+B 过去…', 'a+b   过去'), '…İ <mark>A+B 过去</mark>…');
+  assert.equal(highlightSearchText('…i\u0307 过去…', 'İ'), '…<mark>i\u0307</mark> 过去…');
 });
 
 test('full-screen search renders six categories, counts, stable facts and actions', () => {
@@ -137,7 +150,7 @@ test('image search cards copy the mobile hierarchy: dominant preview, name, cont
   const html = renderDesktopSearchPage({
     category: 'image',
     page: { hits: [imageAttachmentHit], textCount: 0, attachmentCount: 1, truncated: false },
-    thumbnails: { 'attachment-image-facts': { dataUrl: 'data:image/png;base64,AA==' } },
+    thumbnails: { [attachmentPreviewKey(imageAttachmentHit.workspaceId, 'attachment-image-facts')]: { dataUrl: 'data:image/png;base64,AA==' } },
   });
   const css = await readFile(resolve(import.meta.dirname, '../src/chat-shell.css'), 'utf8');
 
@@ -183,7 +196,7 @@ test('audio search cards use the same shared media canvas as video with real dur
   const html = renderDesktopSearchPage({
     category: 'audio',
     page: { hits: [audioAttachmentHit], textCount: 0, attachmentCount: 1, truncated: false },
-    attachmentPreviews: { 'attachment-audio-facts': { durationMillis: 932_911 } },
+    attachmentPreviews: { [attachmentPreviewKey(audioAttachmentHit.workspaceId, 'attachment-audio-facts')]: { durationMillis: 932_911 } },
   });
 
   assert.match(html, /desktop-search-audio-preview/);
@@ -204,8 +217,8 @@ test('file search cards preview verified file content instead of index snippets'
     category: 'file',
     page: { hits: [markdownAttachmentHit, attachmentHit], textCount: 0, attachmentCount: 2, truncated: false },
     attachmentPreviews: {
-      'attachment-markdown-facts': { text: '# 真实复盘\n这里是文件开头' },
-      'attachment-real-facts': { dataUrl: 'data:image/png;base64,PDF=' },
+      [attachmentPreviewKey(markdownAttachmentHit.workspaceId, 'attachment-markdown-facts')]: { text: '# 真实复盘\n这里是文件开头' },
+      [attachmentPreviewKey(attachmentHit.workspaceId, 'attachment-real-facts')]: { dataUrl: 'data:image/png;base64,PDF=' },
     },
   });
 
@@ -216,6 +229,35 @@ test('file search cards preview verified file content instead of index snippets'
   assert.doesNotMatch(html, /这不是文件正文预览/);
   assert.match(html, /复盘记录\.md/);
   assert.match(html, /隐藏分支会话/);
+});
+
+test('Office search cards show the actual format and locally extracted text', () => {
+  for (const [extension, mimeType] of [
+    ['DOCX', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['XLSX', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ['PPTX', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ]) {
+    const hit = { ...attachmentHit, entryId: `office-${extension}`, attachmentId: `attachment-${extension}`,
+      displayName: `资料.${extension.toLowerCase()}`, mimeType, fileType: 'other' };
+    const html = renderDesktopSearchPage({
+      category: 'file', page: { hits: [hit], textCount: 0, attachmentCount: 1, truncated: false },
+      attachmentPreviews: { [attachmentPreviewKey(hit.workspaceId, hit.attachmentId)]: { text: `${extension} 本机正文` } },
+    });
+    assert.match(html, new RegExp(`<b>${extension}</b><pre>${extension} 本机正文</pre>`));
+  }
+});
+
+test('same attachment ID in two workspaces renders only its own cached content', () => {
+  const other = { ...markdownAttachmentHit, entryId: 'other-workspace-entry', workspaceId: 'other-workspace' };
+  const previews = {
+    [attachmentPreviewKey(markdownAttachmentHit.workspaceId, markdownAttachmentHit.attachmentId)]: { text: 'FIRST WORKSPACE ONLY' },
+    [attachmentPreviewKey(other.workspaceId, other.attachmentId)]: { text: 'SECOND WORKSPACE ONLY' },
+  };
+  const render = hit => renderDesktopSearchPage({ category: 'file', page: { hits: [hit], textCount: 0, attachmentCount: 1 }, attachmentPreviews: previews });
+  assert.match(render(markdownAttachmentHit), /FIRST WORKSPACE ONLY/);
+  assert.doesNotMatch(render(markdownAttachmentHit), /SECOND WORKSPACE ONLY/);
+  assert.match(render(other), /SECOND WORKSPACE ONLY/);
+  assert.doesNotMatch(render(other), /FIRST WORKSPACE ONLY/);
 });
 
 test('attachment catalogue copies mobile total and month counts', () => {
@@ -258,11 +300,11 @@ test('category click paints the selected pill before scheduling its local-index 
   const categoryOwner = source.slice(source.indexOf('function selectFullSearchCategory('), source.indexOf('function paintSearchLoadingState('));
   assert.match(categoryOwner, /paintSearchCategorySelection\(category\);/);
   assert.match(categoryOwner, /requestAnimationFrame\(\(\) => \{[\s\S]*runFullSearch\(\{ inPlace: true \}\)/);
-  const closeOwner = source.slice(source.indexOf("if (action === 'close-search')"), source.indexOf("if (action === 'return-to-search')"));
+  const closeOwner = source.slice(source.indexOf('function closeFullSearch()'), source.indexOf('function rememberFullSearchScroll('));
   assert.match(closeOwner, /cancelAnimationFrame\(fullSearchCategoryFrame\)/);
 });
 
-test('explicit searches cancel the superseded native SQLite statement', async () => {
+test('rapid search changes cancel the native SQLite statement instead of only dropping its result', async () => {
   const app = await readFile(resolve(import.meta.dirname, '../src/app.mjs'), 'utf8');
   const rust = await readFile(resolve(import.meta.dirname, '../src-tauri/src/lib.rs'), 'utf8');
   const searchOwner = app.slice(app.indexOf('function cancelDesktopLocalSearch('), app.indexOf('function openFullSearch('));
@@ -270,8 +312,7 @@ test('explicit searches cancel the superseded native SQLite statement', async ()
   assert.match(app, /let fullSearchRequestId = 0;/);
   assert.match(searchOwner, /invoke\('cancel_desktop_local_search', \{ requestId \}\)/);
   assert.match(searchOwner, /const requestId = \+\+fullSearchRequestId;[\s\S]{0,180}cancelDesktopLocalSearch\(requestId - 1\);/);
-  assert.doesNotMatch(app, /scheduleFullSearch|fullSearchDebounce/);
-  assert.match(searchOwner, /query: state.searchSubmittedQuery/);
+  assert.match(searchOwner, /function scheduleFullSearch\(\) \{\s*supersedeFullSearch\(\);/);
   assert.match(searchOwner, /invoke\('query_desktop_local_index',[\s\S]*requestId/);
   assert.match(searchOwner, /withFullSearchDeadline\(pending, requestId\)/);
   assert.match(rust, /fn cancel_desktop_local_search\(state: AreaState<'_>, request_id: u64\)/);

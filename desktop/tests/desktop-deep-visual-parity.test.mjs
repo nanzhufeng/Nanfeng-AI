@@ -78,7 +78,7 @@ test('the six screenshot-heavy settings surfaces share spacious cards and comple
     '模型设置', '费用与用量', '上下文记录', '运行诊断',
     '收藏', '已归档', '回收站',
     '导入 ChatGPT ZIP', '导入工作区', '导出工作区', '本机备份与恢复',
-    '多模型聊天 AI', '已有工作区数据保留', '本次 Context 控制', '离线评测',
+    '管理 Projects', '管理知识库', '本次 Context 控制', '离线评测',
   ]) assert.ok(html.includes(token), token);
 });
 
@@ -104,7 +104,7 @@ test('assistant Markdown owns a desktop reading measure and stable scrollable ta
     'max-width: var(--chat-reading-width)',
     'font-size: 15px',
     'line-height: 1.72',
-    'min-width: 140px',
+    'min-width: 7.5em',
     'overflow-x: auto',
   ]) assert.ok(css.includes(token), token);
   assert.match(css, /\.chat-scroll \{[^}]*scrollbar-gutter: stable both-edges;[^}]*padding: 0 max\(24px, calc\(\(100% - var\(--chat-reading-width\)\) \/ 2\)\) 24px;/s);

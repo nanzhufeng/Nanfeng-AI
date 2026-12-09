@@ -183,10 +183,10 @@
           "markdownDescription": "Allows Settings 本机数据 to open a blank-query category catalogue from the same Rust-owned safe search index across local workspaces. It records no search history and grants no body, filesystem, transport, credential, export or media access."
         },
         {
-          "description": "Allows deleting normalized owner-local search history entries individually or clearing the history.",
+          "description": "Allows clearing only normalized owner-local search history; it cannot clear conversations, index rows, or workspace content.",
           "type": "string",
           "const": "allow-clear-desktop-local-search-history",
-          "markdownDescription": "Allows deleting normalized owner-local search history entries individually or clearing the history."
+          "markdownDescription": "Allows clearing only normalized owner-local search history; it cannot clear conversations, index rows, or workspace content."
         },
         {
           "description": "Allows explicit Google system-browser sign-in, safe account status readback, direct selected-conversation sync, an explicit cloud-list read, and changing only the account-owned cloud-list pin projection for an authenticated listed conversation. It grants no webview credential access, arbitrary endpoint, hidden account switching, local deletion or broad filesystem access.",
@@ -289,12 +289,6 @@
           "type": "string",
           "const": "allow-export-desktop-workspace-to-selected-path",
           "markdownDescription": "Allows a typed workspace ID to export only to a user-selected .nfai-exchange path."
-        },
-        {
-          "description": "Read content-free generation metadata and open or stop only registered tasks.",
-          "type": "string",
-          "const": "allow-generation-island",
-          "markdownDescription": "Read content-free generation metadata and open or stop only registered tasks."
         },
         {
           "description": "Allows only a user-mediated native-picker selection, focused-Composer clipboard File bytes, or a current-window PNG camera frame into the same private content-addressed owner; it grants no clipboard path or URI, arbitrary camera control, filesystem API, transport, or credential access.",
@@ -409,12 +403,6 @@
           "type": "string",
           "const": "allow-read-desktop-image-preview",
           "markdownDescription": "Allows a workspace-owned image attachment ID to produce verified local thumbnail or user-requested original display bytes; no path, URI or arbitrary file read is granted."
-        },
-        {
-          "description": "Resolves source identifiers attached to one workspace-owned imported ChatGPT reply using its verified retained ZIP.",
-          "type": "string",
-          "const": "allow-read-desktop-imported-citation-sources",
-          "markdownDescription": "Resolves source identifiers attached to one workspace-owned imported ChatGPT reply using its verified retained ZIP."
         },
         {
           "description": "Allows read-only projection of normalized owner-local search history.",

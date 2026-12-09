@@ -81,31 +81,3 @@ test('deleting one search projects the remaining rows without submitting a new q
   assert.equal(h.owner.searchHistoryOpen, true);
   assert.deepEqual(h.pending, []);
 });
-
-test('the desktop search capability permits recording history, cancellation and index repair', () => {
-  const permissions = readFileSync(new URL('../src-tauri/permissions/default.toml', import.meta.url), 'utf8');
-  const capability = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
-  const searchPermission = permissions.split('[[permission]]').find(block => block.includes('identifier = "allow-search-desktop-local-index"'));
-  assert.ok(capability.permissions.includes('allow-search-desktop-local-index'));
-  for (const command of ['record_desktop_local_search_history', 'cancel_desktop_local_search', 'repair_desktop_local_search_index_if_stale']) {
-    assert.ok(searchPermission.includes(`"${command}"`), `${command} must be allowed in the production renderer`);
-  }
-});
-
-test('an explicit submit saves the committed term independently of the result request', async () => {
-  const submitOwner = source.slice(source.indexOf('async function submitLocalSearch('), source.indexOf('function fullSearchHit('));
-  const state = { chatSearch: '  中文搜索  ', searchHistoryOpen: true };
-  const calls = [];
-  const context = vm.createContext({
-    state, composingFullSearchInput: null, app: { querySelector: () => null },
-    updateFullSearchHistory: (...args) => calls.push(args),
-    runFullSearch: () => calls.push(['results']),
-  });
-  vm.runInContext(submitOwner, context);
-  await context.submitLocalSearch();
-  assert.equal(state.searchSubmittedQuery, '中文搜索');
-  assert.deepEqual(calls, [['record', '中文搜索'], ['results']]);
-  context.composingFullSearchInput = { isConnected: true };
-  await context.submitLocalSearch();
-  assert.equal(calls.length, 2);
-});

@@ -63,7 +63,7 @@ mod tests {
         ).await;
         let safe=match result {
             Ok(r)=>{write_private(&output.join("answer.json"),&json!({"text":r.reply.text,"sources":r.reply.native_sources}));json!({"state":"COMPLETED","complete_scope":r.complete,"planned":r.planned,"covered":r.covered,"actual_answer_model":r.reply.actual_model_id,"input_tokens":r.reply.usage.input_tokens,"output_tokens":r.reply.usage.output_tokens,"answer_chars":r.reply.text.chars().count(),"source_count":r.reply.native_sources.len(),"search_events":events.lock().unwrap().clone()})},
-            Err(e)=>{let(code,unknown)=match &e {Failure::Cancelled=>("USER_CANCELLED",false),Failure::Unknown{code}=>(*code,true),Failure::Explicit{code,..}|Failure::Quantified{code,..}=>(*code,false)};json!({"state":"FAILED","code":code,"unknown":unknown,"search_events":events.lock().unwrap().clone()})}
+            Err(e)=>{let(code,unknown)=match &e {Failure::Cancelled | Failure::MeasuredCancelled{..}=>("USER_CANCELLED",false),Failure::Unknown{code} | Failure::MeasuredUnknown{code,..}=>(*code,true),Failure::Explicit{code,..}|Failure::MeasuredExplicit{code,..}=>(*code,false)};json!({"state":"FAILED","code":code,"unknown":unknown,"search_events":events.lock().unwrap().clone()})}
         };
         write_private(&output.join("result.json"),&safe);
         println!("PUBLIC_QUESTION_RESULT {}",json!({"state":safe["state"],"code":safe["code"],"complete_scope":safe["complete_scope"],"planned":safe["planned"],"covered":safe["covered"]}));
@@ -117,7 +117,7 @@ mod tests {
             }).await;
         let safe=match result {
             Ok(r)=>{if paid {write_private(&dir.join("repaired-answer.private.json"),&json!({"text":r.reply.text,"sources":r.reply.native_sources}));}json!({"state":"COMPLETED","live_answer":paid,"new_search_calls":0,"complete_scope":r.complete,"planned":r.planned,"covered":r.covered,"actual_answer_model":r.reply.actual_model_id,"input_tokens":r.reply.usage.input_tokens,"output_tokens":r.reply.usage.output_tokens,"answer_chars":r.reply.text.chars().count(),"source_count":r.reply.native_sources.len()})},
-            Err(e)=>{let(code,unknown)=match &e {Failure::Cancelled=>("USER_CANCELLED",false),Failure::Unknown{code}=>(*code,true),Failure::Explicit{code,..}|Failure::Quantified{code,..}=>(*code,false)};json!({"state":"FAILED","code":code,"unknown":unknown,"live_answer":paid,"new_search_calls":0})}
+            Err(e)=>{let(code,unknown)=match &e {Failure::Cancelled | Failure::MeasuredCancelled{..}=>("USER_CANCELLED",false),Failure::Unknown{code} | Failure::MeasuredUnknown{code,..}=>(*code,true),Failure::Explicit{code,..}|Failure::MeasuredExplicit{code,..}=>(*code,false)};json!({"state":"FAILED","code":code,"unknown":unknown,"live_answer":paid,"new_search_calls":0})}
         };
         write_private(&dir.join(if paid {"repaired-result.json"} else {"replay-result.json"}),&safe);
         println!("REPLAY_RESULT {safe}");assert_eq!(safe["state"],"COMPLETED");assert_eq!(safe["complete_scope"],true);

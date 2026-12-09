@@ -183,10 +183,16 @@
           "markdownDescription": "Allows Settings 本机数据 to open a blank-query category catalogue from the same Rust-owned safe search index across local workspaces. It records no search history and grants no body, filesystem, transport, credential, export or media access."
         },
         {
-          "description": "Allows deleting normalized owner-local search history entries individually or clearing the history.",
+          "description": "Allows an explicit system-picker directory to be scheduled as the next application data root after native validation. It copies the complete private root only during the next controlled startup, retains the source, and grants no arbitrary path listing, deletion, export or network access.",
+          "type": "string",
+          "const": "allow-choose-desktop-storage-location",
+          "markdownDescription": "Allows an explicit system-picker directory to be scheduled as the next application data root after native validation. It copies the complete private root only during the next controlled startup, retains the source, and grants no arbitrary path listing, deletion, export or network access."
+        },
+        {
+          "description": "Allows deleting one entry or clearing only normalized owner-local search history; it cannot clear conversations, index rows, or workspace content.",
           "type": "string",
           "const": "allow-clear-desktop-local-search-history",
-          "markdownDescription": "Allows deleting normalized owner-local search history entries individually or clearing the history."
+          "markdownDescription": "Allows deleting one entry or clearing only normalized owner-local search history; it cannot clear conversations, index rows, or workspace content."
         },
         {
           "description": "Allows explicit Google system-browser sign-in, safe account status readback, direct selected-conversation sync, an explicit cloud-list read, and changing only the account-owned cloud-list pin projection for an authenticated listed conversation. It grants no webview credential access, arbitrary endpoint, hidden account switching, local deletion or broad filesystem access.",
@@ -231,16 +237,46 @@
           "markdownDescription": "Allows the opted-in low-frequency history-library owner to read content-free candidate projections, wake the fixed model route, explicitly retry UNKNOWN/failed work, and accept/reject/delete one candidate. It grants no arbitrary URL, credential projection, attachment/tool content, silent retry, direct Memory write, or Knowledge write before explicit acceptance."
         },
         {
+          "description": "Explicit versioned Knowledge JSON private task and item review operations",
+          "type": "string",
+          "const": "allow-desktop-json-knowledge",
+          "markdownDescription": "Explicit versioned Knowledge JSON private task and item review operations"
+        },
+        {
+          "description": "Explicit ACTIVE Knowledge JSON export to a user selected destination",
+          "type": "string",
+          "const": "allow-desktop-json-knowledge-export",
+          "markdownDescription": "Explicit ACTIVE Knowledge JSON export to a user selected destination"
+        },
+        {
           "description": "Allows only native-picker-selected .nfai-backup export, strict private-inbox preflight, explicit replacement restore, cancellation, and restart-status readback. It grants no arbitrary path discovery, credential export, network, merge, background retry, or silent continuation.",
           "type": "string",
           "const": "allow-desktop-local-backup-restore",
           "markdownDescription": "Allows only native-picker-selected .nfai-backup export, strict private-inbox preflight, explicit replacement restore, cancellation, and restart-status readback. It grants no arbitrary path discovery, credential export, network, merge, background retry, or silent continuation."
         },
         {
-          "description": "Allows the latest Android model-service settings contract: safe provider projections, revisioned local selection, system-Keychain credential save or explicit reveal, and an explicit fixed-endpoint connection probe. It grants no arbitrary URL, hidden credential read, background test, prompt, conversation or model invocation.",
+          "description": "Allows one explicit message text snapshot from the request area to be appended to the other area's unsent draft with a source revision check. It grants no attachments, automatic send, provider, credential, or broad cross-area search.",
+          "type": "string",
+          "const": "allow-desktop-manual-area-reference",
+          "markdownDescription": "Allows one explicit message text snapshot from the request area to be appended to the other area's unsent draft with a source revision check. It grants no attachments, automatic send, provider, credential, or broad cross-area search."
+        },
+        {
+          "description": "Allows explicit local Markdown selection, pending private candidates and per-item confirmation, skip, cancellation or retry in the selected data area; no network or automatic Knowledge write.",
+          "type": "string",
+          "const": "allow-desktop-markdown-knowledge",
+          "markdownDescription": "Allows explicit local Markdown selection, pending private candidates and per-item confirmation, skip, cancellation or retry in the selected data area; no network or automatic Knowledge write."
+        },
+        {
+          "description": "Allows the latest model-service settings contract: safe provider projections, revisioned local selection, app-private credential save, provider-scoped delete or explicit reveal, and an explicit fixed-endpoint connection probe. It grants no arbitrary URL, hidden credential read, background test, prompt, conversation or model invocation.",
           "type": "string",
           "const": "allow-desktop-model-service-settings",
-          "markdownDescription": "Allows the latest Android model-service settings contract: safe provider projections, revisioned local selection, system-Keychain credential save or explicit reveal, and an explicit fixed-endpoint connection probe. It grants no arbitrary URL, hidden credential read, background test, prompt, conversation or model invocation."
+          "markdownDescription": "Allows the latest model-service settings contract: safe provider projections, revisioned local selection, app-private credential save, provider-scoped delete or explicit reveal, and an explicit fixed-endpoint connection probe. It grants no arbitrary URL, hidden credential read, background test, prompt, conversation or model invocation."
+        },
+        {
+          "description": "Allows reading the saved public OpenRouter registry status and explicitly refreshing the fixed no-auth HTTPS models endpoint. It grants no credential, prompt, attachment, arbitrary URL or provider inference access.",
+          "type": "string",
+          "const": "allow-desktop-openrouter-registry-verification",
+          "markdownDescription": "Allows reading the saved public OpenRouter registry status and explicitly refreshing the fixed no-auth HTTPS models endpoint. It grants no credential, prompt, attachment, arbitrary URL or provider inference access."
         },
         {
           "description": "Allows one user send or explicit retry to atomically persist an ordinary-chat Attempt and use only the fixed provider/model registry, scoped system credential, verified message attachments and bounded streaming transport. Stop and latest-attempt readback are conversation/Attempt scoped; no arbitrary URL, path, credential value, silent retry or raw payload is exposed.",
@@ -255,6 +291,12 @@
           "markdownDescription": "Allows only revisioned local catalog candidates, global tier, one ordinary-conversation manual model override, conversation-local style/web-search preferences, and safe route metadata. It grants no API key, URL, request body, Prompt, HTTP, Provider invocation, cache body, export, filesystem or temporary-conversation access."
         },
         {
+          "description": "Explicit private PDF task, bounded local text worker, progress, cancellation and per-page Knowledge confirmation in the captured data area",
+          "type": "string",
+          "const": "allow-desktop-pdf-knowledge",
+          "markdownDescription": "Explicit private PDF task, bounded local text worker, progress, cancellation and per-page Knowledge confirmation in the captured data area"
+        },
+        {
           "description": "Allows Android-parity local cleanup only through an aggregate fingerprinted preview and one of three fixed scopes: explicitly selected terminal failed-task assets, deleted knowledge/memory trash, or all app-private business data with the exact confirmation phrase. It grants no arbitrary path, wildcard command, content projection, export, transport or provider invocation.",
           "type": "string",
           "const": "allow-desktop-privacy-cleanup",
@@ -267,16 +309,34 @@
           "markdownDescription": "Allows only reviewable reminder drafts, explicit confirm/reject/edit, persisted local schedules, runtime due execution through the existing fixed Provider transport and usage ledger, pause/resume/delete/retry, content-safe notification receipts and exact opaque-id routing. It grants no silent plan creation, arbitrary URL/model/credential/path access, notification permission bypass or UNKNOWN auto-resend."
         },
         {
-          "description": "Allows only the isolated P6-E temporary recovery owner: local enter, draft/message update, native-picker or focused-Composer clipboard File attachment binding/removal, and irreversible clear. It grants no clipboard path or URI, normal Conversation, workspace, search, export, cache, credential, or transport command.",
+          "description": "Allows only the isolated P6-E temporary recovery owner: local enter, draft/message update, attachment binding/removal, verified image display, and irreversible clear. It grants no arbitrary path or URI, normal Conversation, workspace, search, export, cache, credential, or transport command.",
           "type": "string",
           "const": "allow-desktop-temporary-conversation",
-          "markdownDescription": "Allows only the isolated P6-E temporary recovery owner: local enter, draft/message update, native-picker or focused-Composer clipboard File attachment binding/removal, and irreversible clear. It grants no clipboard path or URI, normal Conversation, workspace, search, export, cache, credential, or transport command."
+          "markdownDescription": "Allows only the isolated P6-E temporary recovery owner: local enter, draft/message update, attachment binding/removal, verified image display, and irreversible clear. It grants no arbitrary path or URI, normal Conversation, workspace, search, export, cache, credential, or transport command."
         },
         {
-          "description": "Allows persistent workspace-scoped transcription tasks: native-picker-selected bounded media or JPG/PNG/PDF import into verified private attachments, explicit Qwen ASR or GLM-OCR execution on their fixed endpoint/model with the existing provider-scoped credential, cancel/retry/delete, and native-picker-selected verified exports. It grants no arbitrary URL, path projection, recording, pause, hidden background replay, SenseVoice execution, arbitrary OCR model, or credential projection.",
+          "description": "Allows persistent workspace-scoped transcription tasks: native-picker-selected bounded media or JPG/PNG/PDF and explicit user-dropped OCR documents imported into verified private attachments, explicit Qwen ASR or GLM-OCR execution on their fixed endpoint/model with the existing provider-scoped credential, cancel/retry/delete, and native-picker-selected verified exports. It grants no arbitrary URL, path projection, recording, pause, hidden background replay, SenseVoice execution, arbitrary OCR model, or credential projection.",
           "type": "string",
           "const": "allow-desktop-transcription",
-          "markdownDescription": "Allows persistent workspace-scoped transcription tasks: native-picker-selected bounded media or JPG/PNG/PDF import into verified private attachments, explicit Qwen ASR or GLM-OCR execution on their fixed endpoint/model with the existing provider-scoped credential, cancel/retry/delete, and native-picker-selected verified exports. It grants no arbitrary URL, path projection, recording, pause, hidden background replay, SenseVoice execution, arbitrary OCR model, or credential projection."
+          "markdownDescription": "Allows persistent workspace-scoped transcription tasks: native-picker-selected bounded media or JPG/PNG/PDF and explicit user-dropped OCR documents imported into verified private attachments, explicit Qwen ASR or GLM-OCR execution on their fixed endpoint/model with the existing provider-scoped credential, cancel/retry/delete, and native-picker-selected verified exports. It grants no arbitrary URL, path projection, recording, pause, hidden background replay, SenseVoice execution, arbitrary OCR model, or credential projection."
+        },
+        {
+          "description": "Explicit bounded HTTPS private task with fresh URL, history, cancellation and reviewed domain confirmation in captured area",
+          "type": "string",
+          "const": "allow-desktop-web-knowledge",
+          "markdownDescription": "Explicit bounded HTTPS private task with fresh URL, history, cancellation and reviewed domain confirmation in captured area"
+        },
+        {
+          "description": "Allows the local main window to close only after the frontend write barrier, preserving active CHAT/WORK workers in a hidden window until an owned exit drain completes. No arbitrary window, path, provider, credentials or external action.",
+          "type": "string",
+          "const": "allow-desktop-window-lifecycle",
+          "markdownDescription": "Allows the local main window to close only after the frontend write barrier, preserving active CHAT/WORK workers in a hidden window until an owned exit drain completes. No arbitrary window, path, provider, credentials or external action."
+        },
+        {
+          "description": "Initializes an empty local workspace only when the private store has none; otherwise reads the existing workspace. Does not import fixtures, create conversations, read credentials or invoke network services.",
+          "type": "string",
+          "const": "allow-ensure-desktop-local-workspace",
+          "markdownDescription": "Initializes an empty local workspace only when the private store has none; otherwise reads the existing workspace. Does not import fixtures, create conversations, read credentials or invoke network services."
         },
         {
           "description": "Allows one explicit native-save-picker action to copy only a workspace-owned, hash-verified attachment to that selected absolute file and verify the written bytes. It grants no path discovery, arbitrary source read, directory export, transport, credential or automatic share access.",
@@ -291,10 +351,10 @@
           "markdownDescription": "Allows a typed workspace ID to export only to a user-selected .nfai-exchange path."
         },
         {
-          "description": "Read content-free generation metadata and open or stop only registered tasks.",
+          "description": "Allows only ephemeral generation metadata, exact task open/stop and presentation sizing from the status window; no bodies, files, credentials or transports.",
           "type": "string",
           "const": "allow-generation-island",
-          "markdownDescription": "Read content-free generation metadata and open or stop only registered tasks."
+          "markdownDescription": "Allows only ephemeral generation metadata, exact task open/stop and presentation sizing from the status window; no bodies, files, credentials or transports."
         },
         {
           "description": "Allows only a user-mediated native-picker selection, focused-Composer clipboard File bytes, or a current-window PNG camera frame into the same private content-addressed owner; it grants no clipboard path or URI, arbitrary camera control, filesystem API, transport, or credential access.",
@@ -333,16 +393,16 @@
           "markdownDescription": "Allows only typed, revision-checked local P6-C domain intents through Rust SQLite."
         },
         {
-          "description": "Allows an explicit user gesture to open only a workspace-owned, hash-verified private attachment through the macOS system opener. The webview never receives its path and no arbitrary path is accepted.",
+          "description": "Allows an explicit user gesture to hand off only a workspace-owned, hash-verified DOCX attachment to the macOS or Windows system opener. The webview never receives its path and no arbitrary path is accepted.",
           "type": "string",
           "const": "allow-open-desktop-attachment-with-system",
-          "markdownDescription": "Allows an explicit user gesture to open only a workspace-owned, hash-verified private attachment through the macOS system opener. The webview never receives its path and no arbitrary path is accepted."
+          "markdownDescription": "Allows an explicit user gesture to hand off only a workspace-owned, hash-verified DOCX attachment to the macOS or Windows system opener. The webview never receives its path and no arbitrary path is accepted."
         },
         {
-          "description": "Allows an explicit user gesture to hand off a validated public HTTP or HTTPS source URL to the macOS system browser.",
+          "description": "Allows an explicit user gesture to hand off a validated hosted HTTP or HTTPS source URL without embedded credentials to the macOS or Windows system browser.",
           "type": "string",
           "const": "allow-open-desktop-source-link",
-          "markdownDescription": "Allows an explicit user gesture to hand off a validated public HTTP or HTTPS source URL to the macOS system browser."
+          "markdownDescription": "Allows an explicit user gesture to hand off a validated hosted HTTP or HTTPS source URL without embedded credentials to the macOS or Windows system browser."
         },
         {
           "description": "Allows only the no-argument P6-E acceptance status and fixed owner-maintenance fixture. Rust rejects both unless the explicit acceptance environment marker selected the isolated /tmp app-private root.",
@@ -411,10 +471,16 @@
           "markdownDescription": "Allows a workspace-owned image attachment ID to produce verified local thumbnail or user-requested original display bytes; no path, URI or arbitrary file read is granted."
         },
         {
-          "description": "Resolves source identifiers attached to one workspace-owned imported ChatGPT reply using its verified retained ZIP.",
+          "description": "Resolves only explicitly selected citation references in a workspace-owned imported assistant message. Returns validated browser addresses and source titles from the hash-verified retained ChatGPT export. No path projection, arbitrary file read, data write or external access.",
           "type": "string",
           "const": "allow-read-desktop-imported-citation-sources",
-          "markdownDescription": "Resolves source identifiers attached to one workspace-owned imported ChatGPT reply using its verified retained ZIP."
+          "markdownDescription": "Resolves only explicitly selected citation references in a workspace-owned imported assistant message. Returns validated browser addresses and source titles from the hash-verified retained ChatGPT export. No path projection, arbitrary file read, data write or external access."
+        },
+        {
+          "description": "Allows explicit read-only saved Knowledge duplicate candidates in the captured area/workspace, without mutation, transport or credentials.",
+          "type": "string",
+          "const": "allow-read-desktop-knowledge-duplicates",
+          "markdownDescription": "Allows explicit read-only saved Knowledge duplicate candidates in the captured area/workspace, without mutation, transport or credentials."
         },
         {
           "description": "Allows read-only projection of normalized owner-local search history.",
@@ -435,10 +501,10 @@
           "markdownDescription": "Allows only aggregate counts and byte totals across local workspaces, messages, attachments and private import packages for Settings 本机数据. It grants no content, names, paths, credentials, deletion, export or provider access."
         },
         {
-          "description": "Allows only the current packaged application version, operating-system family and CPU architecture to be shown in About. It grants no path, environment, device identifier, credential or network access.",
+          "description": "Allows only fixed packaged build/runtime metadata: version, platform, architecture, build time, commit and worktree status, selected source-input digest/count/recipe/profile, and startup/data-area readiness flags. It grants no runtime repository, path or environment reads, device identifiers, credentials or network access.",
           "type": "string",
           "const": "allow-read-desktop-runtime-info",
-          "markdownDescription": "Allows only the current packaged application version, operating-system family and CPU architecture to be shown in About. It grants no path, environment, device identifier, credential or network access."
+          "markdownDescription": "Allows only fixed packaged build/runtime metadata: version, platform, architecture, build time, commit and worktree status, selected source-input digest/count/recipe/profile, and startup/data-area readiness flags. It grants no runtime repository, path or environment reads, device identifiers, credentials or network access."
         },
         {
           "description": "Allows only a workspace-owned, hash-verified attachment ID to return one bounded inert search-card preview: PDF first-page pixels, UTF-8 text excerpt, or audio duration. It grants no path, media payload, playback, script, transport, export, or arbitrary file read.",
@@ -471,10 +537,10 @@
           "markdownDescription": "Allows only a workspace-owned, hash-verified MP4 attachment ID to return one bounded raster poster frame; no video payload, path, URI, decoder control, or arbitrary file read is granted."
         },
         {
-          "description": "Allows one typed workspace ID to be projected from Rust-owned SQLite.",
+          "description": "Allows one typed workspace ID, or up to 10000 explicit cloud-list workspace IDs with their local favorites, to be projected through the same read-only Rust-owned SQLite owner. No credentials, transport, write or other-area fallback.",
           "type": "string",
           "const": "allow-read-desktop-workspace",
-          "markdownDescription": "Allows one typed workspace ID to be projected from Rust-owned SQLite."
+          "markdownDescription": "Allows one typed workspace ID, or up to 10000 explicit cloud-list workspace IDs with their local favorites, to be projected through the same read-only Rust-owned SQLite owner. No credentials, transport, write or other-area fallback."
         },
         {
           "description": "Allows read-only dual-path configuration status; it cannot read credentials, create a transport, or write sync state.",
@@ -501,10 +567,10 @@
           "markdownDescription": "Allows only a workspace-owned verified MP4 attachment ID and its local resume position to be recorded; it returns no video bytes, path, URI, transport, or arbitrary file read."
         },
         {
-          "description": "Allows one normalized local query to read the Rust-owned safe search index and records history only for an explicit submitted query. It grants no filesystem, transport, credential, export, or media access.",
+          "description": "Allows a normalized local query, exact request cancellation, stale-index repair, and history recording only for an explicit submitted query through the Rust-owned search owner. It grants no arbitrary filesystem, transport, credential, export, or media access.",
           "type": "string",
           "const": "allow-search-desktop-local-index",
-          "markdownDescription": "Allows one normalized local query to read the Rust-owned safe search index and records history only for an explicit submitted query. It grants no filesystem, transport, credential, export, or media access."
+          "markdownDescription": "Allows a normalized local query, exact request cancellation, stale-index repair, and history recording only for an explicit submitted query through the Rust-owned search owner. It grants no arbitrary filesystem, transport, credential, export, or media access."
         },
         {
           "description": "Allows an explicit preview action to present the native macOS share picker for one workspace-owned, hash-verified attachment; no file path or bytes are returned to the renderer.",
@@ -2545,6 +2611,60 @@
           "type": "string",
           "const": "core:window:deny-unminimize",
           "markdownDescription": "Denies the unminimize command without any pre-configured scope."
+        },
+        {
+          "description": "Allows reading the opened deep link via the get_current command\n#### This default permission set includes:\n\n- `allow-get-current`",
+          "type": "string",
+          "const": "deep-link:default",
+          "markdownDescription": "Allows reading the opened deep link via the get_current command\n#### This default permission set includes:\n\n- `allow-get-current`"
+        },
+        {
+          "description": "Enables the get_current command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:allow-get-current",
+          "markdownDescription": "Enables the get_current command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the is_registered command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:allow-is-registered",
+          "markdownDescription": "Enables the is_registered command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the register command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:allow-register",
+          "markdownDescription": "Enables the register command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the unregister command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:allow-unregister",
+          "markdownDescription": "Enables the unregister command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_current command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:deny-get-current",
+          "markdownDescription": "Denies the get_current command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the is_registered command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:deny-is-registered",
+          "markdownDescription": "Denies the is_registered command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the register command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:deny-register",
+          "markdownDescription": "Denies the register command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unregister command without any pre-configured scope.",
+          "type": "string",
+          "const": "deep-link:deny-unregister",
+          "markdownDescription": "Denies the unregister command without any pre-configured scope."
         },
         {
           "description": "This permission set configures the types of dialogs\navailable from the dialog plugin.\n\n#### Granted Permissions\n\nAll dialog types are enabled.\n\n\n\n#### This default permission set includes:\n\n- `allow-message`\n- `allow-save`\n- `allow-open`",

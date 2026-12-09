@@ -1,15 +1,16 @@
 import { renderAssistantChart } from './assistant-chart.mjs';
+import { expandDilTree, readDilBrace } from './assistant-dil.mjs';
 
-const blockNames = new Set(['box', 'row', 'grid', 'grid-item', 'title', 'text', 'caption',
+const blockNames = new Set(['box', 'card', 'row', 'grid', 'grid-item', 'title', 'text', 'caption',
   'badge', 'divider', 'list', 'list-item', 'table', 'table-row', 'table-cell', 'chart', 'svg', 'col',
   'mapwidgetv2', 'writingblock', 'codeblock', 'radio-group']);
 const inlineNames = new Set(['cite', 'filecite', 'memorycite', 'link', 'icon', 'button', 'entity', 'asyncimage',
-  'asyncimagegroup', 'favicon', 'label', 'slider', 'segmented-control', 'messagereaction', 'radio', 'checkbox']);
+  'asyncimagegroup', 'favicon', 'label', 'slider', 'segmented-control', 'messagereaction', 'radio', 'checkbox', 'spacer']);
 const inlineLayout = new Set(['text', 'title', 'badge']);
-const layoutWrappers = new Set(['box', 'row', 'col', 'grid', 'grid-item']);
+const layoutWrappers = new Set(['box', 'card', 'row', 'col', 'grid', 'grid-item']);
 const rawBodyNames = new Set(['codeblock', 'writingblock']);
 const svgInlineAttributes = new Set(['viewBox', 'fill', 'stroke', 'd', 'points', 'text-anchor']);
-const svgNames = new Set(['svg', 'g', 'rect', 'path', 'circle', 'line', 'polyline', 'polygon', 'text', 'title']);
+const svgNames = new Set(['svg', 'g', 'rect', 'path', 'circle', 'line', 'polyline', 'polygon', 'text', 'title', 'defs', 'marker', 'ellipse', 'tspan']);
 const nameAt = /<(\/?)([A-Za-z][\w-]*)(?=[\s/>])/y;
 const attributeAt = /\s+([A-Za-z][\w-]*)\s*(=)?/y;
 const tagEndAt = /\s*(\/?)>/y;
@@ -60,11 +61,12 @@ function readTag(source, start, limit) {
   if (!tag) return null;
   const name = tag[2].toLowerCase();
   const attributes = Object.create(null);
+  const expressions = [];
   let cursor = nameAt.lastIndex;
   while (cursor < limit) {
     tagEndAt.lastIndex = cursor;
     const end = tagEndAt.exec(source);
-    if (end && tagEndAt.lastIndex <= limit) return { name, attributes, closing: Boolean(tag[1]), single: Boolean(end[1]), end: tagEndAt.lastIndex };
+    if (end && tagEndAt.lastIndex <= limit) return { name, attributes, expressions, closing: Boolean(tag[1]), single: Boolean(end[1]), end: tagEndAt.lastIndex };
     if (tag[1]) return null;
     attributeAt.lastIndex = cursor;
     const attr = attributeAt.exec(source);
@@ -79,6 +81,7 @@ function readTag(source, start, limit) {
     while (cursor < limit && /\s/.test(source[cursor])) cursor += 1;
     const value = attributeValue(source, cursor, limit);
     if (!value) return null;
+    if (source[cursor] === '{') expressions.push(key);
     attributes[key] = value.value;
     cursor = value.end;
   }
@@ -114,6 +117,10 @@ function readTree(source, start, limit) {
   while (cursor < limit && tagBudget > 0) {
     const char = source[cursor];
     if (char === '\\') { cursor += 2; continue; }
+    if (char === '{' && '#/:'.includes(source[cursor + 1] ?? ' ')) {
+      const expression = readDilBrace(source, cursor, Math.min(limit, cursor + 8192));
+      if (expression) { cursor = expression.end; continue; }
+    }
     if (char === '\x60') {
       const opening = /^\x60+/.exec(source.slice(cursor, limit))[0];
       const end = source.indexOf(opening, cursor + opening.length);
@@ -144,7 +151,8 @@ function readTree(source, start, limit) {
       parent.end = cursor;
       stack.pop();
       if (!stack.length) {
-        if (root.name === 'table' && !root.children.some(child => typeof child !== 'string' && child.name === 'table-row')) return null;
+        if (root.name === 'table' && !root.children.some(child => typeof child === 'string'
+          ? child.includes('{#each ') : child.name === 'table-row')) return null;
         return root;
       }
     } else {
@@ -214,12 +222,19 @@ export function replaceAssistantRichInline(source, render, token) {
   return output + source.slice(cursor);
 }
 
-export function readAssistantRichBlock(source, start, lineEnd) {
+export function readAssistantRichBlock(source, start, lineEnd, dilScope = null) {
   const opening = /^[ \t]*/.exec(source.slice(start, lineEnd))[0];
   const from = start + opening.length;
   const limit = Math.min(source.length, from + 65536);
   const root = readTree(source, from, limit);
-  if (root) return { root, raw: source.slice(from, root.end) };
+  if (root) {
+    const raw = source.slice(from, root.end);
+    const dynamic = /\{[#/:](?:each|if|else|await|key)\b/.test(raw)
+      || (dilScope && root.name === 'card');
+    if (!dynamic) return { root, raw };
+    const expanded = expandDilTree(root, dilScope ?? new Map());
+    return expanded ? { root: expanded, raw } : { root, raw, unsupportedDil: true };
+  }
   const openingTag = readTag(source, from, lineEnd);
   // A standalone unfinished layout wrapper cannot swallow the remaining prose.
   if (openingTag && !openingTag.closing && layoutWrappers.has(openingTag.name)
@@ -243,21 +258,26 @@ function contentChildren(children) {
 
 function progressTrack(node) {
   const children = contentChildren(node.children);
-  const bar = children.length === 1 ? children[0] : null;
+  const standalone = !children.length;
+  const bar = standalone ? node : children.length === 1 ? children[0] : null;
   if (bar?.name !== 'box' || contentChildren(bar.children).length || !node.attributes.background || !bar.attributes.background) return '';
   const width = /^(\d{1,3}(?:\.\d+)?)%$/.exec(bar.attributes.width || '');
   const height = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(String(node.attributes.height || bar.attributes.height || ''));
   if (!width || !height || Number(width[1]) > 100 || Number(height[1]) <= 0 || Number(height[1]) > 24) return '';
-  return '<div class="chat-rich-progress" role="meter" aria-label="比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
-    + Number(width[1]) + '" style="--rich-progress:' + Number(width[1]) + '%"><i></i></div>';
+  const tint = standalone ? color(bar.attributes.background) : '';
+  if (standalone && !tint) return '';
+  const style = '--rich-progress:' + Number(width[1]) + '%' + (tint ? ';--rich-bar-color:' + tint + ';--rich-bar-height:' + Number(height[1]) + 'px' : '');
+  return '<div class="chat-rich-progress' + (standalone ? ' chat-rich-progress-standalone' : '') + '" role="meter" aria-label="比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
+    + Number(width[1]) + '" style="' + style + '"><i></i></div>';
 }
 
 function shareTrack(node) {
   const children = contentChildren(node.children);
-  const row = children.length === 1 ? children[0] : null;
+  const horizontalBox = node.attributes.direction === 'row';
+  const row = horizontalBox ? node : children.length === 1 ? children[0] : null;
   const height = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(node.attributes.height || '');
-  if (row?.name !== 'row' || row.attributes.height !== '100%' || row.attributes.gap !== '0'
-      || !node.attributes.background || !height || Number(height[1]) <= 0 || Number(height[1]) > 24) return '';
+  if (row?.attributes?.gap !== '0' || !height || Number(height[1]) <= 0 || Number(height[1]) > 24) return '';
+  if (!horizontalBox && (row.name !== 'row' || row.attributes.height !== '100%' || !node.attributes.background)) return '';
   const boxes = contentChildren(row.children);
   if (boxes.length < 2 || boxes.length > 4) return '';
   const segments = [];
@@ -327,6 +347,7 @@ function svgAttribute(key, value) {
 
 function renderSvg(node, escape) {
   if (typeof node === 'string') return escape(node);
+  if (node.literal !== undefined) return escape(node.literal);
   const attributes = Object.entries(node.attributes).map(([key, value]) => {
     const safe = svgAttribute(key, value);
     return safe ? ' ' + key + '="' + escape(safe) + '"' : '';
@@ -361,7 +382,9 @@ const components = {
 export function renderAssistantRichNode(node, options, raw, inlineContext = false) {
   if (node.omittedWrapper) return '';
   const { inline, plain, escape, safeHref, references, inert, markdown, code, citeControl, collectSource } = options;
-  const { name, attributes, children } = node;
+  const { name: sourceName, attributes, children } = node;
+  const name = sourceName === 'card' ? 'box' : sourceName;
+  if (name === 'spacer') return '<span class="chat-rich-spacer" aria-hidden="true"></span>';
   if (name === 'cite' || name === 'filecite') {
     const ids = node.single ? citeIds(attributes) : [];
     return ids.length ? renderCitation(ids, references, name === 'filecite' ? '附件来源' : '来源', name === 'filecite' ? () => null : citeControl)
@@ -396,10 +419,11 @@ export function renderAssistantRichNode(node, options, raw, inlineContext = fals
   if (name === 'svg') return renderSvg(node, escape);
   if (name === 'chart') return renderAssistantChart(jsonValue(attributes.content), options) ?? escape(raw || attributes.content || '');
   if (name === 'box') {
-    const progress = progressTrack(node) || shareTrack(node);
+    const progress = sourceName === 'box' && (progressTrack(node) || shareTrack(node));
     if (progress) return progress;
   }
   const renderChild = child => {
+    if (typeof child !== 'string' && child.literal !== undefined) return plain(child.literal);
     if (typeof child !== 'string') return renderAssistantRichNode(child, options);
     if (!child.trim()) return /^[ \t]+$/.test(child) ? ' ' : '';
     const line = child.replace(/\n[ \t]*/g, ' ');
@@ -444,7 +468,7 @@ export function renderAssistantRichNode(node, options, raw, inlineContext = fals
   const background = name === 'box' ? cardTint(attributes.background) : '';
   if (name === 'box' && background) styles.push('--rich-tint:' + background);
   const classes = ['chat-rich-' + name];
-  if (name === 'box' && (attributes.border === true || background)) classes.push('chat-rich-card');
+  if (name === 'box' && (sourceName === 'card' || attributes.border === true || background)) classes.push('chat-rich-card');
   if (name === 'title' && /^(?:lg|xl|2xl|3xl)$/.test(attributes.size)) classes.push('chat-rich-title-large');
   if (['title', 'text'].includes(name) && [true, 'true'].includes(attributes.tabularNums)) classes.push('chat-rich-number');
   if (name === 'text' && /^(?:bold|semibold|medium)$/.test(attributes.weight)) classes.push('chat-rich-text-strong');
@@ -463,4 +487,3 @@ export function renderAssistantRichNode(node, options, raw, inlineContext = fals
   const html = '<' + tag + ' class="' + classes.join(' ') + '"' + style + '>' + childrenHtml + '</' + tag + '>';
   return name === 'table' ? '<div class="chat-markdown-table-wrap">' + html + '</div>' : html;
 }
-

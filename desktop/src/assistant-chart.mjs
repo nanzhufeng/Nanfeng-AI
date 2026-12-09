@@ -22,14 +22,12 @@ function bars(labels, series, values, scale, [low, high], signed, plain) {
         const start = Math.min(zero, end);
         const name = multiple ? '<span class="chat-chart-series-label">' + plain(seriesLabel(item)) + '</span>' : '';
         return '<div class="chat-chart-bar-row chat-chart-series-' + index + '"' + signAttribute(signed, values[row].numeric[index]) + '>' + name
-          + '<svg class="chat-chart-bar-track" viewBox="0 0 100 8" preserveAspectRatio="none" focusable="false">'
-          + '<rect class="chat-chart-bar-fill" x="' + start + '" y="0" width="' + length + '" height="8"/>'
-          + '<path class="chat-chart-bar-zero" d="M' + zero + ' 0V8" vector-effect="non-scaling-stroke"/></svg>'
-          + '<span class="chat-chart-bar-value">' + plain(values[row].display[index]) + '</span></div>';
+          + '<span class="chat-chart-bar-track"><i class="chat-chart-bar-fill" style="--chart-start:' + start
+          + '%;--chart-length:' + length + '%"></i></span><span class="chat-chart-bar-value">' + plain(values[row].display[index]) + '</span></div>';
       }).join('') + '</div>').join('');
   const axis = '<div class="chat-chart-range"><span' + signAttribute(signed, low) + '>' + plain(withUnit(low, series[0]))
     + '</span><span' + signAttribute(signed, high) + '>' + plain(withUnit(high, series[0])) + '</span></div>';
-  return '<div class="' + classes + '" aria-hidden="true">' + groups + axis + '</div>';
+  return '<div class="' + classes + '" aria-hidden="true" style="--chart-zero:' + zero + '%">' + groups + axis + '</div>';
 }
 
 function lineStroke(points, signed, zeroY) {

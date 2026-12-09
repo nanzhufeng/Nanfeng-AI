@@ -115,7 +115,7 @@ fn title_only_changes_preserve_activity_time_and_versions_after_reopen() {
                 assistant_message_id: opening.projection.assistant_message_id.clone(),
                 endpoint: "http://127.0.0.1:1/chat/completions".into(),
                 provider_id: "QWEN".into(),
-                model_id: "qwen3.6-flash".into(),
+                model_id: "qwen3.8-flash".into(),
                 messages: json!([]),
                 idempotency_key: "title-order-fixture".into(),
                 occurred_at_ms: 1_792_022_400_000,

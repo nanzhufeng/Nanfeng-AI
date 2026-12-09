@@ -53,8 +53,9 @@
         let root=root();let body=chat::transport_body(&request);let receipt=reserve(&root,&request.idempotency_key,&body);
         save(&root.join(format!("{stage}-request.json")),&body);
         let result=chat::execute_streaming(request.clone(),secret(&request.provider_id),Arc::new(AtomicBool::new(false)),|_|Ok(())).await;
-        let reply=result.as_ref().ok().or_else(||result.as_ref().err().and_then(Failure::quantified_reply));
-        settle(&receipt,reply.and_then(|v|v.reported_cost_micros),matches!(result,Err(Failure::Unknown{..})));
+        let measurement = result.as_ref().err().and_then(Failure::quantitative_completed);
+        let reply = result.as_ref().ok().or(measurement.as_ref());
+        settle(&receipt,reply.and_then(|v|v.reported_cost_micros),matches!(result,Err(Failure::Unknown{..} | Failure::MeasuredUnknown{..})));
         if let Some(r)=reply {save(&root.join(format!("{stage}-reply.json")),&json!({"text":r.text,"sources":r.native_sources,"model":r.actual_model_id,"reported_usd_micros":r.reported_cost_micros,"input":r.usage.input_tokens,"output":r.usage.output_tokens}));}
         result
     }

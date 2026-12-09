@@ -1,1 +1,20 @@
-*.pdf binary
+desktop/src-tauri/tests/fixtures/*.pdf binary
+
+# Shared source contracts and native packaging must behave identically on Windows/macOS.
+*.mjs text eol=lf
+*.css text eol=lf
+*.rs text eol=lf
+*.sh text eol=lf
+*.swift text eol=lf
+# The protocol fixture's SHA-256 is over its exact bytes; CRLF checkout breaks
+# the golden package on Windows.
+protocol/fixtures/assets/golden-note.txt -text
+
+# Keep shared fixtures stable across Windows and macOS checkouts.
+desktop/tests/fixtures/*.pdf binary
+protocol/fixtures/*.pdf binary
+protocol/fixtures/conversation-entry-policy-v1.tsv text eol=lf
+
+# Markdown evidence preserves its original line breaks.
+docs/review/** whitespace=-blank-at-eol,-blank-at-eof
+desktop/src-tauri/vendor/wry-0.55.1/SECURITY.md whitespace=-blank-at-eol

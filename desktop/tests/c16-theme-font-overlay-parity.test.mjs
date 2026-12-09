@@ -53,6 +53,21 @@ test('C16 one root application seam owns the DOM mode, font scale, accent, and s
   assert.ok(!apply.includes("root.style.setProperty"), apply);
 });
 
+test('Search cards receive opaque themed colors even without CSS color mixing', async () => {
+  const { applyDesktopThemeToRoot } = await import('../src/desktop-theme-owner.mjs');
+  const styles = new Map();
+  const root = { dataset: {}, style: { setProperty: (name, value) => styles.set(name, value) } };
+  applyDesktopThemeToRoot(root, { mode: 'light', themeColor: 'orange' });
+  assert.equal(styles.get('--search-card-highlight'), '#fef9f6');
+  assert.equal(styles.get('--search-card-pressed'), '#fdf5f0');
+  assert.equal(styles.get('--search-card-highlight-border'), '#faddcb');
+  applyDesktopThemeToRoot(root, { mode: 'dark', themeColor: 'blue' });
+  assert.equal(styles.get('--foreground-surface'), '#484848');
+  assert.match(styles.get('--search-card-highlight'), /^#[0-9a-f]{6}$/);
+  assert.notEqual(styles.get('--search-card-highlight'), '#fef9f6');
+  assert.notEqual(styles.get('--search-card-highlight'), styles.get('--search-card-pressed'));
+});
+
 test('C16 model, add, style, search, and settings layers consume semantic theme variables', async () => {
   const css = await source('../src/chat-shell.css');
   for (const token of [
