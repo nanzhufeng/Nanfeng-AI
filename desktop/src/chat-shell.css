@@ -226,7 +226,7 @@
 .desktop-search-card-details > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop-search-card-details > strong { min-height: 34px; font-size: calc(13px * var(--app-font-scale, 1)); line-height: 1.35; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .desktop-search-card-details > small { color: var(--search-muted); font-size: calc(10px * var(--app-font-scale, 1)); }
-.desktop-search-card-facts { display: flex; align-items: end; justify-content: space-between; gap: 9px; color: var(--search-muted); }
+.desktop-search-card-facts { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 3px 9px; color: var(--search-muted); }
 .desktop-search-card-facts small { font-size: calc(10px * var(--app-font-scale, 1)); white-space: nowrap; }
 .desktop-search-card-menu { position: absolute; top: 10px; right: 9px; width: 30px; height: 30px; padding: 0 !important; display: grid; place-items: center; line-height: 0; border: 0; border-radius: 10px; background: transparent; }
 .desktop-search-card-menu > svg { display: block; width: 18px; height: 18px; margin: 0; }
@@ -1900,6 +1900,10 @@
 .search-attachment-menu > button:hover { background: #e4e8e5; }
 .search-attachment-menu > button.danger { color: #bd3939; }
 .search-attachment-menu svg { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.search-attachment-source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.search-attachment-source-row .source-link-row { grid-column: 1; justify-content: space-between; }
+.search-attachment-source-row .source-link-row:only-child { grid-column: 1 / -1; }
+.search-attachment-source-delete { color: var(--danger, #bd3939); }
 .dialog.search-attachment-menu { margin: 0; transform: none; right: auto; bottom: auto; }
 .dialog.chat-attachment-menu { width: min(360px, calc(100vw - 24px)); left: clamp(12px, var(--menu-x), calc(100vw - 372px)); gap: 8px; }
 .chat-attachment-menu header { display: flex; align-items: start; gap: 8px; }
@@ -1985,9 +1989,18 @@
   background: transparent !important; border: 0 !important; box-shadow: none !important; outline: none; filter: none;
 }
 .desktop-search-attachment-open::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: 17px; cursor: pointer; }
-.desktop-search-attachment-card > .desktop-search-card-menu { z-index: 2; }
+.desktop-search-attachment-card > .desktop-search-card-menu { z-index: 2; opacity: 0; pointer-events: none; }
+.desktop-search-attachment-card:is(:hover, :focus-within) > .desktop-search-card-menu { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .desktop-search-attachment-card > .desktop-search-card-menu { opacity: 1; pointer-events: auto; }
+}
+.app-shell .desktop-search-page .desktop-search-attachment-card > .desktop-search-card-menu {
+  border-radius: 50%; background: var(--search-card) !important; color: var(--chat-text);
+}
+.app-shell .desktop-search-page .desktop-search-attachment-card > .desktop-search-card-menu:is(:hover, :focus-visible) {
+  color: var(--accent-orange); background: color-mix(in srgb, var(--search-card) 88%, var(--accent-orange) 12%) !important;
+}
 .app-shell .desktop-search-page .desktop-search-attachment-card:is(:hover, :focus-within) .desktop-search-attachment-open strong { color: var(--accent-orange); }
-.app-shell .desktop-search-page .desktop-search-attachment-card > .desktop-search-card-menu:focus-visible { outline: 1px solid var(--accent-orange); outline-offset: 1px; }
 
 /* A transient composer sheet must cover navigation chrome without lifting normal content. */
 .chat-composer-dock:has(.composer-transient-sheet) { z-index: 100; }

@@ -107,6 +107,30 @@ test('file category exposes exact type menu and explicit global sort controls', 
   assert.match(html, /data-sort-column="default">还原/);
 });
 
+test('attachment result highlights use the committed query while a new draft is being edited', () => {
+  const html = renderDesktopSearchPage({
+    query: '报告', resultQuery: '审计', category: 'file',
+    page: { hits: [attachmentHit], attachmentCount: 1 },
+  });
+
+  assert.match(html, /<mark>审计<\/mark>报告\.pdf/);
+  assert.doesNotMatch(html, /<mark>报告<\/mark>/);
+});
+
+test('same attachment ID in different workspaces draws only its own thumbnail', () => {
+  const other = { ...imageAttachmentHit, workspaceId: 'workspace-other' };
+  const html = renderDesktopSearchPage({
+    category: 'image', page: { hits: [imageAttachmentHit, other], attachmentCount: 2 },
+    thumbnails: {
+      [JSON.stringify([imageAttachmentHit.workspaceId, imageAttachmentHit.attachmentId])]: { dataUrl: 'data:image/png;base64,AAAA' },
+      [JSON.stringify([other.workspaceId, other.attachmentId])]: { dataUrl: 'data:image/png;base64,BBBB' },
+    },
+  });
+  assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map(match => match[1]), [
+    'data:image/png;base64,AAAA', 'data:image/png;base64,BBBB',
+  ]);
+});
+
 test('file filters share full-pill geometry and theme-colored selected labels', async () => {
   const css = await readFile(resolve(import.meta.dirname, '../src/chat-shell.css'), 'utf8');
   const html = renderDesktopSearchPage({
@@ -137,7 +161,7 @@ test('image search cards copy the mobile hierarchy: dominant preview, name, cont
   const html = renderDesktopSearchPage({
     category: 'image',
     page: { hits: [imageAttachmentHit], textCount: 0, attachmentCount: 1, truncated: false },
-    thumbnails: { 'attachment-image-facts': { dataUrl: 'data:image/png;base64,AA==' } },
+    thumbnails: { [JSON.stringify(['workspace-search', 'attachment-image-facts'])]: { dataUrl: 'data:image/png;base64,AA==' } },
   });
   const css = await readFile(resolve(import.meta.dirname, '../src/chat-shell.css'), 'utf8');
 
@@ -150,7 +174,7 @@ test('image search cards copy the mobile hierarchy: dominant preview, name, cont
   assert.doesNotMatch(html, /应用内图片预览/);
   assert.doesNotMatch(html, /<small>image\/png<\/small>/);
   assert.match(html, /desktop-search-card-facts/);
-  assert.doesNotMatch(html, /desktop-search-card-menu/);
+  assert.match(html, /class="desktop-search-card-menu" data-action="open-search-attachment-menu" aria-haspopup="dialog"/);
   assert.match(css, /\.desktop-search-visual-preview\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9/);
   assert.match(css, /\.desktop-search-image-preview img\s*\{[^}]*object-fit:\s*contain/);
 });
@@ -172,7 +196,7 @@ test('video search cards copy the mobile hierarchy and keep a real lazy poster b
   assert.doesNotMatch(html, /<small>video\/mp4<\/small>/);
   assert.doesNotMatch(html, /应用内视频预览/);
   assert.match(html, /desktop-search-card-facts/);
-  assert.doesNotMatch(html, /desktop-search-card-menu/);
+  assert.match(html, /class="desktop-search-card-menu" data-action="open-search-attachment-menu" aria-haspopup="dialog"/);
   assert.match(css, /\.desktop-search-video-preview\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9/);
   assert.match(css, /\.desktop-search-video-preview > img\s*\{[^}]*object-fit:\s*contain/);
   assert.match(app, /read_desktop_video_thumbnail/);
@@ -183,7 +207,7 @@ test('audio search cards use the same shared media canvas as video with real dur
   const html = renderDesktopSearchPage({
     category: 'audio',
     page: { hits: [audioAttachmentHit], textCount: 0, attachmentCount: 1, truncated: false },
-    attachmentPreviews: { 'attachment-audio-facts': { durationMillis: 932_911 } },
+    attachmentPreviews: { [JSON.stringify(['workspace-search', 'attachment-audio-facts'])]: { durationMillis: 932_911 } },
   });
 
   assert.match(html, /desktop-search-audio-preview/);
@@ -204,8 +228,8 @@ test('file search cards preview verified file content instead of index snippets'
     category: 'file',
     page: { hits: [markdownAttachmentHit, attachmentHit], textCount: 0, attachmentCount: 2, truncated: false },
     attachmentPreviews: {
-      'attachment-markdown-facts': { text: '# 真实复盘\n这里是文件开头' },
-      'attachment-real-facts': { dataUrl: 'data:image/png;base64,PDF=' },
+      [JSON.stringify(['workspace-search', 'attachment-markdown-facts'])]: { text: '# 真实复盘\n这里是文件开头' },
+      [JSON.stringify(['workspace-search', 'attachment-real-facts'])]: { dataUrl: 'data:image/png;base64,PDF=' },
     },
   });
 
@@ -258,7 +282,9 @@ test('category click paints the selected pill before scheduling its local-index 
   const categoryOwner = source.slice(source.indexOf('function selectFullSearchCategory('), source.indexOf('function paintSearchLoadingState('));
   assert.match(categoryOwner, /paintSearchCategorySelection\(category\);/);
   assert.match(categoryOwner, /requestAnimationFrame\(\(\) => \{[\s\S]*runFullSearch\(\{ inPlace: true \}\)/);
-  const closeOwner = source.slice(source.indexOf("if (action === 'close-search')"), source.indexOf("if (action === 'return-to-search')"));
+  const closeAction = source.slice(source.indexOf("if (action === 'close-search')"), source.indexOf("if (action === 'return-to-search')"));
+  assert.match(closeAction, /closeFullSearch\(\)/);
+  const closeOwner = source.slice(source.indexOf('function closeFullSearch('), source.indexOf('function rememberFullSearchScroll('));
   assert.match(closeOwner, /cancelAnimationFrame\(fullSearchCategoryFrame\)/);
 });
 

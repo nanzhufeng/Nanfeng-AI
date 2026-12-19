@@ -70,6 +70,7 @@ export const C08_BROWSER_SEARCH_HITS = Object.freeze([
   }),
   base('c08-image-second', {
     attachmentId: 'c08-image-attachment', displayName: 'C08-本地图片.png',
+    messageId: 'c08-browser-message-second',
     snippet: '共享图片附件 · 引用 2', contentKind: 'IMAGE', mimeType: 'image/png', fileType: 'other',
     timestamp: '2026-08-21T02:00:00Z', byteCount: 12_345,
   }),
@@ -92,15 +93,35 @@ function compareFacts(left, right, sortMode) {
   return 0;
 }
 
-export function createC08BrowserSearchPage({ query = '', category = 'all', sortMode = 'default', fileType = 'all' } = {}) {
+function matchingBrowserHits({ query = '', category = 'all', fileType = 'all' }) {
   const needle = String(query).trim().toLocaleLowerCase();
-  const hits = C08_BROWSER_SEARCH_HITS.filter(hit => {
+  return C08_BROWSER_SEARCH_HITS.filter(hit => {
     if (!matchesCategory(hit, category)) return false;
     if (category === 'file' && fileType !== 'all' && hit.fileType !== fileType) return false;
     if (!needle) return true;
     return [hit.title, hit.snippet, hit.displayName, hit.mimeType]
       .some(value => String(value || '').toLocaleLowerCase().includes(needle));
   });
+}
+
+export function createC08BrowserAttachmentSources(args, anchor) {
+  return matchingBrowserHits(args).filter(hit => hit.attachmentId === anchor.attachmentId);
+}
+
+export function createC08BrowserSearchPage(args = {}) {
+  const { sortMode = 'default' } = args;
+  const byAttachment = new Map();
+  const hits = [];
+  for (const hit of matchingBrowserHits(args)) {
+    if (!hit.attachmentId) { hits.push(hit); continue; }
+    const existing = byAttachment.get(hit.attachmentId);
+    if (existing) existing.attachmentSourceCount += 1;
+    else {
+      const representative = { ...hit, attachmentSourceCount: 1 };
+      byAttachment.set(hit.attachmentId, representative);
+      hits.push(representative);
+    }
+  }
   if (sortMode !== 'default') hits.sort((left, right) => compareFacts(left, right, sortMode));
   return {
     hits,

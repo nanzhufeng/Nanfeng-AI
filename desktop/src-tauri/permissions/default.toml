@@ -121,7 +121,7 @@ commands.allow = ["stage_p6k_zip_import_selected", "retry_p6k_zip_import_task", 
 [[permission]]
 identifier = "allow-search-desktop-local-index"
 description = "Allows one normalized local query to read the Rust-owned safe search index and records history only for an explicit submitted query. It grants no filesystem, transport, credential, export, or media access."
-commands.allow = ["search_desktop_local_index", "query_desktop_local_index", "cancel_desktop_local_search", "repair_desktop_local_search_index_if_stale", "record_desktop_local_search_history"]
+commands.allow = ["search_desktop_local_index", "query_desktop_local_index", "read_desktop_search_attachment_sources", "cancel_desktop_local_search", "repair_desktop_local_search_index_if_stale", "record_desktop_local_search_history"]
 
 [[permission]]
 identifier = "allow-catalog-desktop-local-index"

@@ -36,8 +36,19 @@ export function patchDesktopSearchPage(root, html, composingInput) {
     const old = existing.find(child => key(child) === key(node));
     if (!old) dock.before(node);
     else if (old === results) {
+      old.setAttribute('aria-busy', node.getAttribute('aria-busy'));
       if (old.innerHTML !== node.innerHTML) old.replaceChildren(...node.childNodes);
-    } else if (old.outerHTML !== node.outerHTML) old.replaceWith(node);
+    } else if (old.outerHTML !== node.outerHTML) {
+      const focusedButton = old.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+      old.replaceWith(node);
+      if (focusedButton && node.classList.contains('desktop-search-sortbar')) {
+        const { action, sortColumn, fileType } = focusedButton.dataset;
+        const replacement = [...node.querySelectorAll('button')].find(button =>
+          button.dataset.action === action && button.dataset.sortColumn === sortColumn && button.dataset.fileType === fileType
+        );
+        (replacement || node.querySelector('[data-action="toggle-search-file-types"]'))?.focus({ preventScroll: true });
+      }
+    }
   }
   for (const node of [...root.children]) if (node !== page) node.remove();
   return true;
@@ -121,11 +132,15 @@ function textCard(hit, query) {
   </button>`;
 }
 
+export function searchAttachmentCacheKey(workspaceId, attachmentId) {
+  return JSON.stringify([workspaceId, attachmentId]);
+}
+
 function attachmentGlyph(hit, thumbnails, videoThumbnails) {
-  const thumbnail = thumbnails?.[hit.attachmentId];
-  if (hit.contentKind === 'IMAGE' && thumbnail?.dataUrl) return `<img src="${escapeHtml(thumbnail.dataUrl)}" alt="${escapeHtml(hit.displayName || '图片')}缩略图">`;
-  const videoThumbnail = videoThumbnails?.[hit.attachmentId];
-  if (hit.contentKind === 'VIDEO' && videoThumbnail?.dataUrl) return `<img src="${escapeHtml(videoThumbnail.dataUrl)}" alt="${escapeHtml(hit.displayName || '视频')}预览图">`;
+  const thumbnail = thumbnails?.[searchAttachmentCacheKey(hit.workspaceId, hit.attachmentId)];
+  if (hit.contentKind === 'IMAGE' && thumbnail?.dataUrl) return `<img src="${escapeHtml(thumbnail.dataUrl)}" alt="${escapeHtml(hit.displayName || '图片')}缩略图" draggable="false">`;
+  const videoThumbnail = videoThumbnails?.[searchAttachmentCacheKey(hit.workspaceId, hit.attachmentId)];
+  if (hit.contentKind === 'VIDEO' && videoThumbnail?.dataUrl) return `<img src="${escapeHtml(videoThumbnail.dataUrl)}" alt="${escapeHtml(hit.displayName || '视频')}预览图" draggable="false">`;
   const mime = String(hit.mimeType || '').toLowerCase();
   const extension = String(hit.displayName || '').match(/[.。]\s*([a-z0-9]{1,8})\s*$/i)?.[1]?.toUpperCase() || '';
   const isText = attachmentPreviewCapability(hit).kind === 'text';
@@ -145,13 +160,20 @@ function cardDetails(hit, query) {
   const name = String(hit.displayName || hit.title || '本地附件');
   const context = String(hit.title || '').trim();
   const distinctContext = context && context !== name ? highlightSearchText(context, query) : '';
-  return `<span class="desktop-search-card-details"><strong>${highlightSearchText(name, query)}</strong><small>${distinctContext}</small><span class="desktop-search-card-facts"><small>${formatSearchBytes(hit.byteCount)}</small><small>${formatSearchTimestamp(hit.timestamp)}</small></span></span>`;
+  const sources = hit.attachmentSourceCount > 1 ? `<small>${Number(hit.attachmentSourceCount)} 处来源</small>` : '';
+  return `<span class="desktop-search-card-details"><strong>${highlightSearchText(name, query)}</strong><small>${distinctContext}</small><span class="desktop-search-card-facts"><small>${formatSearchBytes(hit.byteCount)}</small>${sources}<small>${formatSearchTimestamp(hit.timestamp)}</small></span></span>`;
+}
+
+function attachmentCardMenu(hit) {
+  const name = escapeHtml(hit.displayName || '附件');
+  return `<button type="button" class="desktop-search-card-menu" data-action="open-search-attachment-menu" aria-haspopup="dialog" aria-label="附件操作：${name}" title="附件操作">${icon(icons.more, '附件操作')}</button>`;
 }
 
 function imageAttachmentCard(hit, query, thumbnails, videoThumbnails) {
   const entryId = escapeHtml(hit.entryId);
   return `<article class="desktop-search-attachment-card desktop-search-image-card" data-search-entry-id="${entryId}" data-image-thumbnail="${escapeHtml(hit.attachmentId)}" data-thumbnail-workspace-id="${escapeHtml(hit.workspaceId)}">
     <button class="desktop-search-attachment-open desktop-search-media-open" data-action="open-search-attachment" data-entry-id="${entryId}" aria-label="预览图片：${escapeHtml(hit.displayName || '图片')}"><span class="desktop-search-visual-preview desktop-search-image-preview">${attachmentGlyph(hit, thumbnails, videoThumbnails)}</span>${cardDetails(hit, query)}</button>
+    ${attachmentCardMenu(hit)}
   </article>`;
 }
 
@@ -159,19 +181,21 @@ function videoAttachmentCard(hit, query, thumbnails, videoThumbnails) {
   const entryId = escapeHtml(hit.entryId);
   return `<article class="desktop-search-attachment-card desktop-search-video-card" data-search-entry-id="${entryId}" data-video-thumbnail="${escapeHtml(hit.attachmentId)}" data-thumbnail-workspace-id="${escapeHtml(hit.workspaceId)}">
     <button class="desktop-search-attachment-open desktop-search-media-open" data-action="open-search-attachment" data-entry-id="${entryId}" aria-label="预览视频：${escapeHtml(hit.displayName || '视频')}"><span class="desktop-search-visual-preview desktop-search-video-preview">${attachmentGlyph(hit, thumbnails, videoThumbnails)}<span class="desktop-search-video-play" aria-hidden="true">${icon(icons.play, '播放')}</span></span>${cardDetails(hit, query)}</button>
+    ${attachmentCardMenu(hit)}
   </article>`;
 }
 
 function audioAttachmentCard(hit, query, attachmentPreviews) {
   const entryId = escapeHtml(hit.entryId);
-  const preview = attachmentPreviews?.[hit.attachmentId];
+  const preview = attachmentPreviews?.[searchAttachmentCacheKey(hit.workspaceId, hit.attachmentId)];
   return `<article class="desktop-search-attachment-card desktop-search-audio-card" data-search-entry-id="${entryId}" data-search-attachment-preview="${escapeHtml(hit.attachmentId)}" data-thumbnail-workspace-id="${escapeHtml(hit.workspaceId)}">
     <button class="desktop-search-attachment-open desktop-search-media-open" data-action="open-search-attachment" data-entry-id="${entryId}" aria-label="播放音频：${escapeHtml(hit.displayName || '音频')}"><span class="desktop-search-visual-preview desktop-search-audio-preview"><span class="desktop-search-audio-heading"><span class="desktop-search-audio-play">${icon(icons.play, '播放')}</span><b>${audioFormatLabel(hit)}</b><time>${preview?.durationMillis ? formatMediaDuration(preview.durationMillis) : '--:--'}</time></span><span class="desktop-search-audio-track"><i></i></span></span>${cardDetails(hit, query)}</button>
+    ${attachmentCardMenu(hit)}
   </article>`;
 }
 
 function filePreview(hit, attachmentPreviews) {
-  const preview = attachmentPreviews?.[hit.attachmentId];
+  const preview = attachmentPreviews?.[searchAttachmentCacheKey(hit.workspaceId, hit.attachmentId)];
   const mime = String(hit.mimeType || '').toLowerCase();
   const isText = attachmentPreviewCapability(hit).kind === 'text';
   if (preview?.dataUrl) return `<span class="desktop-search-visual-preview desktop-search-pdf-preview"><img src="${escapeHtml(preview.dataUrl)}" alt="${escapeHtml(hit.displayName || 'PDF')}首页预览"></span>`;
@@ -186,6 +210,7 @@ function fileAttachmentCard(hit, query, attachmentPreviews) {
   const entryId = escapeHtml(hit.entryId);
   return `<article class="desktop-search-attachment-card desktop-search-file-card" data-search-entry-id="${entryId}" data-search-attachment-preview="${escapeHtml(hit.attachmentId)}" data-thumbnail-workspace-id="${escapeHtml(hit.workspaceId)}">
     <button class="desktop-search-attachment-open desktop-search-media-open" data-action="open-search-attachment" data-entry-id="${entryId}" aria-label="预览附件：${escapeHtml(hit.displayName || '文件')}">${filePreview(hit, attachmentPreviews)}${cardDetails(hit, query)}</button>
+    ${attachmentCardMenu(hit)}
   </article>`;
 }
 
@@ -234,12 +259,12 @@ export function renderDesktopSearchPage({ query = '', resultQuery = query, categ
   const results = loading ? '<div class="desktop-search-state" role="status"><span class="desktop-search-spinner"></span><strong>正在读取本机索引…</strong></div>'
     : error ? `<div class="desktop-search-state error" role="alert"><strong>搜索未完成</strong><p>${escapeHtml(error)}</p><button data-action="retry-full-search">重试</button></div>`
       : !hits.length ? `<div class="desktop-search-state"><strong>${resultQuery.trim() ? '没有匹配的本机内容' : `还没有${categoryLabel === '全部' ? '可搜索内容' : categoryLabel}`}</strong><p>可更换关键词、分类或文件类型。</p></div>`
-        : `${category === 'all' || category === 'text' ? `<section class="desktop-search-section"><h2>正文 · ${Number(page.textCount) || 0} 条</h2><div class="desktop-search-text-list">${textHits.map(hit => textCard(hit, resultQuery)).join('')}</div></section>` : ''}${category !== 'text' ? `<section class="desktop-search-section"><h2>${category === 'all' ? `附件 · ${Number(page.attachmentCount) || 0} 项` : `共 ${Number(page.attachmentCount) || 0} 项`}</h2>${attachmentResults(attachmentHits, query, sortMode, thumbnails, videoThumbnails, attachmentPreviews)}</section>` : ''}${page.hasMore ? `<div class="desktop-search-load-more"><span>已显示 ${hits.length} / ${Number(page.totalCount) || hits.length} 条</span><button data-action="load-more-search-results" ${loadingMore ? 'disabled' : ''}>${loadingMore ? '正在读取更多…' : '继续加载'}</button></div>` : ''}`;
+        : `${category === 'all' || category === 'text' ? `<section class="desktop-search-section"><h2>正文 · ${Number(page.textCount) || 0} 条</h2><div class="desktop-search-text-list">${textHits.map(hit => textCard(hit, resultQuery)).join('')}</div></section>` : ''}${category !== 'text' ? `<section class="desktop-search-section"><h2>${category === 'all' ? `附件 · ${Number(page.attachmentCount) || 0} 项` : `共 ${Number(page.attachmentCount) || 0} 项`}</h2>${attachmentResults(attachmentHits, resultQuery, sortMode, thumbnails, videoThumbnails, attachmentPreviews)}</section>` : ''}${page.hasMore ? `<div class="desktop-search-load-more"><span>已显示 ${hits.length} / ${Number(page.totalCount) || hits.length} 条</span><button data-action="load-more-search-results" ${loadingMore ? 'disabled' : ''}>${loadingMore ? '正在读取更多…' : '继续加载'}</button></div>` : ''}`;
   return `<main class="desktop-search-page" aria-label="全屏搜索">
     <header class="desktop-search-header"><button data-action="close-search" aria-label="退出搜索">${icon(icons.close, '退出搜索')}</button><h1>搜索</h1></header>
     <nav class="desktop-search-tabs" role="tablist" aria-label="搜索类型">${SEARCH_CATEGORIES.map(([id, label]) => `<button data-action="set-search-category" data-category="${id}" role="tab" aria-selected="${id === category}" class="${id === category ? 'selected' : ''}">${label}</button>`).join('')}</nav>
     <div class="desktop-search-sortbar">${category === 'file' ? `<div class="desktop-search-file-type"><button class="${fileType !== 'all' ? 'selected' : ''}" data-action="toggle-search-file-types" aria-expanded="${fileTypeOpen}" aria-pressed="${fileType !== 'all'}"><span>${escapeHtml(SEARCH_FILE_TYPES.find(([id]) => id === fileType)?.[1] || '全部类型')}</span>${icon(icons.chevronDown, '展开')}</button>${fileTypeOpen ? `<div role="menu">${SEARCH_FILE_TYPES.map(([id, label]) => `<button data-action="set-search-file-type" data-file-type="${id}" class="${id === fileType ? 'selected' : ''}">${label}${id === fileType ? icon(icons.check, '当前类型') : ''}</button>`).join('')}</div>` : ''}</div>` : '<span></span>'}<div class="desktop-search-sort-controls">${sortButton('时间', 'time', sortMode)}${sortButton('大小', 'size', sortMode)}<button class="${sortMode === 'default' ? 'selected' : ''}" data-action="set-search-sort" data-sort-column="default">还原</button></div></div>
-    <div class="desktop-search-results" data-search-scroll-owner tabindex="0">${evidenceLabel ? `<p class="desktop-search-evidence" role="status">${escapeHtml(evidenceLabel)}</p>` : ''}${results}</div>
+    <div class="desktop-search-results" data-search-scroll-owner tabindex="0" aria-busy="${loading}">${evidenceLabel ? `<p class="desktop-search-evidence" role="status">${escapeHtml(evidenceLabel)}</p>` : ''}${results}</div>
     <div class="desktop-search-bottom-fade" aria-hidden="true"></div>
     ${historyOpen ? `<button class="desktop-search-history-backdrop" data-action="close-search-history" aria-label="关闭历史"></button>${historyPanel(history, historyHighlighted, historyStatus)}` : ''}
     <footer class="desktop-search-dock"><div class="desktop-search-field"><button type="button" data-action="submit-search" aria-label="搜索" title="搜索">${icon(icons.search, '搜索')}</button><input id="full-search-input" type="text" role="searchbox" inputmode="search" value="${escapeHtml(query)}" placeholder="${escapeHtml(placeholder)}" aria-label="搜索${categoryLabel}"><button data-action="clear-full-search" aria-label="清空搜索" ${query ? '' : 'disabled'}>${icon(icons.close, '清空')}</button></div><button data-action="open-search-history" aria-expanded="${historyOpen}">${icon(icons.history, '历史')}<span>历史</span></button></footer>

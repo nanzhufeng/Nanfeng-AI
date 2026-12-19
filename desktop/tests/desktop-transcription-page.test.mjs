@@ -59,6 +59,13 @@ test('empty transcription root uses the latest Android GLM-OCR copy', () => {
   assert.doesNotMatch(html, /音频 \/ 视频|Qwen3-ASR|SenseVoice/);
 });
 
+test('transcription opened from a search result has a return to the search canvas', () => {
+  const options = { selectedTaskId: completed.id, projection: { tasks: [completed] }, embedded: true };
+  const html = renderDesktopTranscriptionPage({ ...options, returnToSearch: true });
+  assert.match(html, /<header[^>]*><button[^>]*data-action="return-to-search"[^>]*aria-label="返回搜索"/);
+  assert.doesNotMatch(renderDesktopTranscriptionPage(options), /data-action="return-to-search"/);
+});
+
 test('desktop packaging and app bridge include the transcription owner and every native command', async () => {
   const [app, shell, build, index, rust, rustBridge] = await Promise.all([
     readFile(new URL('../src/app.mjs', import.meta.url), 'utf8'),

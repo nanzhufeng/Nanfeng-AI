@@ -1109,7 +1109,7 @@ export function renderChatFirstShell({
   const transcript = temporaryConversation ? temporaryTranscript(temporaryConversation) : conversation;
   const hasConversationContent = Boolean(transcript?.messages?.length) && !temporaryConversation;
   const activeFindMatch = conversationFindMatches[conversationFindIndex] || null;
-  const searchDrilldown = Boolean(globalThis.__nanfengDesktopSearchState?.searchReturnActive && pane === 'chat' && conversation && !temporaryConversation);
+  const searchDrilldown = Boolean(globalThis.__nanfengDesktopSearchState?.searchReturnActive && (pane === 'chat' || pane === 'work') && conversation && !temporaryConversation);
   const searchKeyword = searchDrilldown && conversationFindOpen ? conversationFindQuery : '';
   const searchHeader = searchDrilldown ? `<div class="chat-search-header-tools">
     <button type="button" class="chat-search-return" data-action="return-to-search" aria-label="返回搜索" title="返回搜索">${icon(icons.chevronLeft, '返回搜索')}</button>

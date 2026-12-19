@@ -24,8 +24,12 @@ test('attachment long press tolerates hand jitter but cancels a drag', async () 
   assert.equal(typeof timer, 'function');
   timer();
   assert.equal(state.dialog.kind, 'search-attachment-actions');
+  assert.equal(runInNewContext('searchAttachmentLongPressTriggered', context), 'sample');
+  handlers.pointerup();
   state.dialog = null;
+  // The browser can send the original release click outside the card.
   handlers.pointerdown(down);
+  assert.equal(runInNewContext('searchAttachmentLongPressTriggered', context), null);
   handlers.pointermove({ clientX: 40, clientY: 20 });
   assert.equal(timer, null);
   assert.equal(state.dialog, null);

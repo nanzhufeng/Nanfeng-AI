@@ -11,3 +11,21 @@ test('empty text and image tabs project the already loaded all catalog without b
   cache.clear();
   assert.equal(cache.get({category:'image'}), null);
 });
+
+test('cached pages are scoped to their offset, including catalog fallback', () => {
+  const cache = createSearchResultCache();
+  const first = { hits: [{ contentKind: 'TEXT', entryId: 'first' }], hasMore: true };
+  const second = { hits: [{ contentKind: 'TEXT', entryId: 'second' }], hasMore: false };
+  cache.set({ category: 'all', offset: 0 }, first);
+  assert.equal(cache.get({ category: 'text', offset: 1 }), null);
+  cache.set({ category: 'all', offset: 1 }, second);
+  assert.deepEqual(cache.get({ category: 'all', offset: 0 }), first);
+  assert.deepEqual(cache.get({ category: 'all', offset: 1 }), second);
+});
+
+test('the warm body catalog retains title hits from the all category', () => {
+  const cache = createSearchResultCache();
+  const hits = [{ contentKind: 'TITLE', entryId: 'title' }, { contentKind: 'TEXT', entryId: 'body' }];
+  cache.set({ category: 'all' }, { hits });
+  assert.deepEqual(cache.get({ category: 'text' }).hits, hits);
+});

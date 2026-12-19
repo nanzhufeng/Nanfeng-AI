@@ -19,7 +19,7 @@ import { createSearchResultCache } from './search-result-cache.mjs';
 import { mergeCloudConversationList } from './cloud-conversation-list-merge.mjs';
 import { createCloudConversationOpenRoute } from './cloud-conversation-open-route.mjs';
 import { syncSelectedContinuation } from './selected-conversation-continuation.mjs';
-import { renderSearchAttachmentMenu, renderChatAttachmentMenu, attachmentMenuAnchor } from './search-attachment-menu.mjs';
+import { renderSearchAttachmentMenu, renderSearchAttachmentSources, renderChatAttachmentMenu, attachmentMenuAnchor } from './search-attachment-menu.mjs';
 import { icon as sharedIcon, icons as sharedIcons } from './icon-source.mjs';
 import { p8InspectCanvas } from './p8-inspect.mjs';
 import { activeConversations, clampDesktopSidebarWidth, messagePlainText, millisecondsUntilDeepSeekPricingTransition, orderedConversationMessages, renderChatFirstShell, resolveAssistantMessageMenuAnchor, resolveConversation, resolveConversationMenuAnchor } from './chat-shell.mjs';
@@ -28,11 +28,11 @@ import { CUSTOM_INSTRUCTIONS_MAX_LENGTH, DESKTOP_SETTINGS_CAPABILITIES, DesktopP
 import { applyDesktopThemeToRoot } from './desktop-theme-owner.mjs';
 import { parseC16Preview } from './c16-theme-matrix-fixture.mjs';
 import { MODEL_SERVICE_PREVIEW_SETTINGS } from './android-settings-shell.mjs';
-import { bestSearchHistoryMatch, isSearchCompositionKey, patchDesktopSearchPage } from './desktop-search-page.mjs';
+import { bestSearchHistoryMatch, isSearchCompositionKey, patchDesktopSearchPage, searchAttachmentCacheKey } from './desktop-search-page.mjs';
 import { attachmentPreviewCapability } from './desktop-attachment-preview-owner.mjs';
 import { imagePreviewNavigation, imagePreviewTargetId, relatedImageIds } from './image-preview-navigation.mjs';
 import { markSearchPhrase, resolveSearchPageButton, resolveSearchPageHit, resolveSearchResultAnchor, searchPhraseMatches, searchPhraseRange } from './search-result-anchor.mjs';
-import { createC08BrowserSearchPage } from './c08-search-preview-fixture.mjs';
+import { createC08BrowserAttachmentSources, createC08BrowserSearchPage } from './c08-search-preview-fixture.mjs';
 import { createC09ReminderPreviewDraft, createC09ReminderPreviewProjection } from './c09-reminder-preview-fixture.mjs';
 import { createC10ImportedPreviewTask, createC10TranscriptionPreviewProjection } from './c10-transcription-preview-fixture.mjs';
 import { createC12ModelNetworkPreview } from './c12-model-network-preview-fixture.mjs';
@@ -1613,6 +1613,7 @@ app.addEventListener('click', async event => {
   event.preventDefault();
   event.stopImmediatePropagation();
   if (action === 'show-reminders' || action === 'show-transcription') {
+    state.searchReturnActive = false;
     state.utilitySidebarWorkMode = false;
     state.pane = action === 'show-reminders' ? 'reminders' : 'transcription';
     state.sidebarOpen = false; state.profileOpen = false; state.error = '';
@@ -2194,16 +2195,24 @@ async function runFullSearch({ restoreScroll = false, inPlace = false, append = 
   // This command may arrive after the query command. Cancel only older
   // requests so that out-of-order IPC can never abort this request itself.
   cancelDesktopLocalSearch(requestId - 1);
-  const cacheScope = JSON.stringify([state.workspaces, state.current?.summary]);
+  const cacheScope = JSON.stringify([state.dataArea, state.workspaces, state.current?.summary]);
   if (cacheScope !== fullSearchCacheScope) { fullSearchResultCache.clear(); fullSearchCacheScope = cacheScope; }
-  const offset = append ? (state.searchPage?.hits?.length || 0) : 0;
-  const searchArgs = { query: state.searchSubmittedQuery || '', category: state.searchCategory || 'all', sortMode: state.searchSortMode, fileType: state.searchCategory === 'file' ? state.searchFileType : 'all', offset };
+  const precedingHits = append ? (state.searchPage?.hits || []) : [];
+  const offset = precedingHits.length;
+  const searchArgs = {
+    query: state.searchSubmittedQuery || '',
+    category: state.searchCategory || 'all',
+    sortMode: state.searchSortMode,
+    fileType: state.searchCategory === 'file' ? state.searchFileType : 'all',
+    attachmentView: { preferred: state.searchAttachmentPreferred },
+    offset,
+  };
   const cachedPage = native ? fullSearchResultCache.get(searchArgs) : null;
   state.searchPanel = true;
   state.searchLoading = !append && !cachedPage;
   state.searchLoadingMore = append && !cachedPage;
   if (cachedPage) {
-    state.searchPage = append ? { ...cachedPage, hits: [...(state.searchPage?.hits || []), ...(cachedPage.hits || [])] } : cachedPage;
+    state.searchPage = append ? { ...cachedPage, hits: [...precedingHits, ...(cachedPage.hits || [])] } : cachedPage;
     state.searchResults = state.searchPage.hits;
     state.searchResultsQuery = searchArgs.query;
   }
@@ -2237,11 +2246,7 @@ async function runFullSearch({ restoreScroll = false, inPlace = false, append = 
     // retained only as a UI guard for already-delivered renderer work.
     if (generation !== fullSearchGeneration) return;
     const pending = invoke('query_desktop_local_index', { args: {
-      query: searchArgs.query,
-      category: state.searchCategory || 'all',
-      sortMode: state.searchSortMode,
-      fileType: state.searchCategory === 'file' ? state.searchFileType : 'all',
-      offset,
+      ...searchArgs,
       recordHistory: false,
       historyWorkspaceId: null,
     }, requestId });
@@ -2249,7 +2254,7 @@ async function runFullSearch({ restoreScroll = false, inPlace = false, append = 
     if (cacheScope === fullSearchCacheScope) fullSearchResultCache.set(searchArgs, page);
     if (generation !== fullSearchGeneration) return;
     if (cachedPage || append) rememberFullSearchScroll();
-    state.searchPage = append ? { ...page, hits: [...(state.searchPage?.hits || []), ...(page.hits || [])] } : page;
+    state.searchPage = append ? { ...page, hits: [...precedingHits, ...(page.hits || [])] } : page;
     state.searchResults = state.searchPage.hits || [];
     state.searchResultsQuery = searchArgs.query;
     state.searchLoading = false;
@@ -2295,9 +2300,26 @@ function openFullSearch(category = 'all') {
   state.searchHistoryOpen = false;
   state.searchHistoryManuallyOpened = false;
   state.searchScrollSnapshot = null;
+  state.searchAttachmentPreferred = state.searchRevealTarget;
   updateFullSearchHistory('read');
   void runFullSearch();
   app.querySelector('#full-search-input')?.focus({ preventScroll: true });
+}
+
+function closeFullSearch() {
+  if (fullSearchCategoryFrame !== null) {
+    cancelAnimationFrame(fullSearchCategoryFrame);
+    fullSearchCategoryFrame = null;
+  }
+  supersedeFullSearch();
+  state.searchLoading = false;
+  state.searchPanel = false;
+  state.searchReturnActive = false;
+  state.searchRevealTarget = null;
+  state.searchAttachmentPreferred = null;
+  state.searchLocatedArchivedConversationId = null;
+  render();
+  app.querySelector('[data-action="open-full-search"]')?.focus({ preventScroll: true });
 }
 
 function rememberFullSearchScroll(entryId = null, workspaceId = null) {
@@ -2379,10 +2401,10 @@ async function loadSearchWorkspace(workspaceId) {
   return true;
 }
 
-async function locateSearchHit(hit) {
+async function locateSearchHit(hit, origin = hit) {
   if (!hit) return;
   const query = hit.contentKind === 'TEXT' ? String(state.searchResultsQuery ?? state.chatSearch ?? '').trim() : '';
-  rememberFullSearchScroll(hit.entryId, hit.workspaceId);
+  rememberFullSearchScroll(origin.entryId, origin.workspaceId);
   try {
     await loadSearchWorkspace(hit.workspaceId);
     if (String(hit.conversationId || '').startsWith('transcription-task:')) {
@@ -2426,7 +2448,7 @@ async function locateSearchHit(hit) {
     }
     render();
     queueMicrotask(() => {
-      if (state.pane !== 'chat' || state.selectedConversationId !== hit.conversationId) return;
+      if (!state.searchReturnActive || state.searchPanel || state.selectedConversationId !== hit.conversationId) return;
       if (query && paintResultFind({ jump: true })) return;
       const { target } = resolveSearchResultAnchor(document, hit);
       target?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -2491,6 +2513,7 @@ if (state.dialog?.kind === 'memory-summary-editor') return `<div class="scrim cu
   if (state.dialog === 'recycle') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="关闭">${icon(icons.close, '关闭')}</button><p class="overline">本地软删除</p><h2 id="dialog-title">回收站</h2><p>此处恢复通用软删除对象；会话的恢复与永久删除在“设置 → 对话管理 → 回收站”。恢复将生成新 revision。</p><div class="recycle-list">${state.history.recycleBin.length ? state.history.recycleBin.map(item => `<div><span>${escape(item.entity)} · ${escape(item.title)}</span><button data-action="restore" data-entity="${escape(item.entity)}" data-id="${escape(item.id)}" data-revision="${item.revision}">恢复</button></div>`).join('') : '<p class="empty-copy">暂无可恢复对象。</p>'}</div><div class="dialog-actions"><button data-action="close-dialog">关闭</button></div></section></div>`;
   if (state.dialog === 'about') return `<div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button class="icon-button close" data-action="close-dialog" aria-label="关闭">${icon(icons.close, '关闭')}</button><p class="overline">Desktop 本机交付摘要</p><h2 id="dialog-title">关于南枫 AI Desktop</h2><dl class="about-list"><dt>版本</dt><dd>0.6.0-p6d-dev</dd><dt>账号与同步</dt><dd>尚未配置 · 离线可用；无浏览器登录、无 HTTP、无同步队列</dd><dt>签名</dt><dd>ad-hoc 开发签名，未 notarized</dd><dt>最低系统</dt><dd>macOS 11 或更高</dd><dt>本地数据</dt><dd>仅 app-private 容器；此处不显示路径或数据库文件</dd><dt>更新</dt><dd>本地静态状态；未检查网络</dd></dl><p>卸载应用不会主动删除用户本地数据；清除数据必须通过未来独立的安全流程，不暴露 SQLite 文件。</p><div class="dialog-actions"><button data-action="close-dialog">关闭</button></div></section></div>`;
   if (state.dialog?.kind === 'search-attachment-actions') return renderSearchAttachmentMenu(state.dialog.hit, state.dialog.anchor);
+  if (state.dialog?.kind === 'search-attachment-sources') return renderSearchAttachmentSources(state.dialog, state.workspaces);
   if (state.dialog?.kind === 'chat-attachment-actions') return renderChatAttachmentMenu(state.dialog.item, state.dialog.anchor);
   if (state.dialog?.kind === 'transcription-delete') { const task = state.transcription.tasks.find(item => item.id === state.dialog.taskId); const busy = state.dialog.submitting; return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true" aria-busy="${busy}"><h2>删除这条转写任务？</h2><p>将删除“${escape(task?.sourceDisplayName || '转写任务')}”的任务记录与时间轴。原文件或结果仍被会话引用时，私有字节不会删除；无引用字节进入安全清理期。</p>${state.dialog.failure ? `<p class="dialog-error" role="alert">${escape(state.dialog.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${busy ? 'disabled' : ''}>取消</button><button class="primary danger" data-action="confirm-delete-transcription-task" data-task-id="${escape(state.dialog.taskId)}" ${busy ? 'disabled' : ''}>${busy ? '正在删除…' : '删除任务'}</button></div></section></div>`; }
   if (state.dialog?.kind === 'search-attachment-delete') { const hit = state.dialog.hit; const busy = state.dialog.submitting; return `<div class="scrim"><section class="dialog" role="alertdialog" aria-modal="true" aria-busy="${busy}"><h2>删除此附件引用？</h2><p>只会从这条消息移除“${escape(hit.displayName || '附件')}”。若其他消息仍在引用，私有副本会继续保留；最后一个引用移除后进入安全清理期。</p>${state.dialog.failure ? `<p class="dialog-error" role="alert">${escape(state.dialog.failure)}</p>` : ''}<div class="dialog-actions"><button data-action="close-dialog" ${busy ? 'disabled' : ''}>取消</button><button class="primary danger" data-action="confirm-delete-search-attachment" data-entry-id="${escape(hit.entryId)}" ${busy ? 'disabled' : ''}>${busy ? '正在删除…' : '删除此引用'}</button></div></section></div>`; }
@@ -3859,7 +3882,7 @@ function renderUnified() {
     : state.pane === 'knowledge' ? knowledgeOnlyCanvas(data)
         : state.pane === 'memory' ? memoryCanvas(data)
           : state.pane === 'reminders' ? renderDesktopRemindersPage({ loading: utilityPagesLoading.has('reminders'), projection: state.reminders, notificationEnabled: Boolean(state.productSettings.monitorNotifications), notificationPermission: state.reminderNotificationPermission, native, previewInteractive: Boolean(c09ReminderPreview), evidenceLabel: c09ReminderPreview ? 'Web 只读交互样本不会写入 Desktop SQLite' : '', editor: state.reminderEditor, embedded: true })
-            : state.pane === 'transcription' ? renderDesktopTranscriptionPage({ loading: utilityPagesLoading.has('transcription'), projection: state.transcription, selectedTaskId: state.selectedTranscriptionTaskId, native, busyTaskId: state.transcriptionBusyTaskId, previewInteractive: Boolean(c10TranscriptionPreview), evidenceLabel: c10TranscriptionPreview ? 'Web 只读交互样本不会写入 Desktop SQLite' : '', embedded: true })
+            : state.pane === 'transcription' ? renderDesktopTranscriptionPage({ loading: utilityPagesLoading.has('transcription'), projection: state.transcription, selectedTaskId: state.selectedTranscriptionTaskId, native, busyTaskId: state.transcriptionBusyTaskId, previewInteractive: Boolean(c10TranscriptionPreview), evidenceLabel: c10TranscriptionPreview ? 'Web 只读交互样本不会写入 Desktop SQLite' : '', embedded: true, returnToSearch: state.searchReturnActive })
           : state.pane === 'p8-inspect' ? p8InspectCanvas({ agentRuns: state.agentRuns, native, escape, short })
             : null;
   const standaloneWorkspacePage = (!utilityPane && Boolean(workPanel)) || (data?.dataArea !== 'WORK' && isWorkspaceRoot(data, visiblePane, state.selectedWorkProjectId, state.selectedConversationId));
@@ -3879,7 +3902,8 @@ function renderUnified() {
   // Composer sheets and dialogs do not alter those rows, so keep this owner in
   // place instead of serializing and parsing the whole list on every overlay.
   const retainedSidebar = preserveSidebar ? existingSidebar : null;
-  const previewIdentity = state.imagePreview || state.pdfPreview || state.videoPreview || state.audioPreview || state.textPreview || state.archivePreview;
+  const previewIdentity = state.imagePreview || state.pdfPreview || state.videoPreview || state.audioPreview || state.textPreview || state.archivePreview || state.previewBoundary;
+  const returningFromSearchPreview = state.searchPanel && renderedAttachmentPreview && !previewIdentity;
   const retainedPreview = !state.dialog && !state.cameraCaptureOpen && previewIdentity && previewIdentity === renderedAttachmentPreview
     ? app.querySelector('.attachment-preview-overlay') : null;
   const previewScrolls = retainedPreview ? [retainedPreview, ...retainedPreview.querySelectorAll('*')]
@@ -3939,7 +3963,8 @@ function renderUnified() {
     if ((!retainedTranscript && !runtimePatched) || state.pendingChatScrollToLatestId || state.pendingChatSendScrollToLatestId) restoreChatScroll();
     restoreSidebarScroll();
     restoreSettingsScroll();
-    if (state.searchPanel && !searchPagePatched) restoreFullSearchScroll();
+    if (returningFromSearchPreview && state.searchPanel && !modal) restoreFullSearchScroll({ focusResult: true });
+    else if (state.searchPanel && !searchPagePatched) restoreFullSearchScroll();
     if (state.dialog) document.querySelector('.dialog input, .dialog textarea, .dialog select, .dialog button')?.focus({ preventScroll: true });
     // The menu is rendered after the retained transcript.  WebKit's default
     // focus scroll can otherwise move the surrounding document to the menu's
@@ -4120,6 +4145,13 @@ function previewBoundaryDialog() {
 
 function formatDuration(milliseconds) { const seconds = Math.max(0, Math.floor((Number(milliseconds) || 0) / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; }
 
+function attachmentPreviewEntries(workspaceId, attachmentId, preview) {
+  const key = searchAttachmentCacheKey(workspaceId, attachmentId);
+  return workspaceId === state.current?.summary?.id
+    ? { [key]: preview, [attachmentId]: preview }
+    : { [key]: preview };
+}
+
 let imageThumbnailObserver = null;
 let imageThumbnailQueue = [];
 let imageThumbnailInFlight = 0;
@@ -4145,24 +4177,27 @@ function scheduleImageThumbnailReads({ composerOnly = false, retainObserved = fa
   const enqueue = element => {
     const attachmentId = element.dataset.imageThumbnail;
     const workspaceId = element.dataset.thumbnailWorkspaceId || state.current?.summary?.id;
-    const thumbnailKey = `${workspaceId || 'unknown'}:${attachmentId || 'unknown'}`;
+    const thumbnailKey = searchAttachmentCacheKey(workspaceId, attachmentId);
     if (!workspaceId || !attachmentId) return;
-    if (state.imageThumbnails[attachmentId]) { hydrateImageThumbnail(attachmentId, state.imageThumbnails[attachmentId]); return; }
+    if (state.imageThumbnails[thumbnailKey]) { hydrateImageThumbnail(attachmentId, state.imageThumbnails[thumbnailKey], workspaceId); return; }
     if (state.imageThumbnailPending.has(thumbnailKey)) return;
     state.imageThumbnailPending.add(thumbnailKey);
+    const owner = state;
     const job = () => {
-      if (!element.isConnected) { state.imageThumbnailPending.delete(thumbnailKey); return Promise.resolve(); }
+      if (!element.isConnected || state !== owner) { owner.imageThumbnailPending.delete(thumbnailKey); return Promise.resolve(); }
       return withFullSearchDeadline(invoke('read_desktop_image_preview', { args: { workspaceId, attachmentId, fullSize: false } }))
       .then(preview => {
-        state.imageThumbnails = { ...state.imageThumbnails, [attachmentId]: preview };
-        hydrateImageThumbnail(attachmentId, preview);
+        if (state !== owner) return;
+        state.imageThumbnails = { ...state.imageThumbnails, ...attachmentPreviewEntries(workspaceId, attachmentId, preview) };
+        hydrateImageThumbnail(attachmentId, preview, workspaceId);
       })
       .catch(() => {
         const preview = { error: '本地缩略图不可用' };
-        state.imageThumbnails = { ...state.imageThumbnails, [attachmentId]: preview };
-        hydrateImageThumbnail(attachmentId, preview);
+        if (state !== owner) return;
+        state.imageThumbnails = { ...state.imageThumbnails, ...attachmentPreviewEntries(workspaceId, attachmentId, preview) };
+        hydrateImageThumbnail(attachmentId, preview, workspaceId);
       })
-      .finally(() => { state.imageThumbnailPending.delete(thumbnailKey); });
+      .finally(() => { owner.imageThumbnailPending.delete(thumbnailKey); });
     };
     job.thumbnailKey = thumbnailKey;
     imageThumbnailQueue.push(job);
@@ -4181,15 +4216,20 @@ function scheduleImageThumbnailReads({ composerOnly = false, retainObserved = fa
   elements.forEach(element => imageThumbnailObserver.observe(element));
 }
 
-function hydrateImageThumbnail(attachmentId, preview) {
+function hydrateImageThumbnail(attachmentId, preview, workspaceId) {
   if (!preview) return;
   document.querySelectorAll('[data-image-thumbnail]').forEach(element => {
     if (element.dataset.imageThumbnail !== String(attachmentId)) return;
+    if (workspaceId && (element.dataset.thumbnailWorkspaceId || state.current?.summary?.id) !== workspaceId) return;
     const placeholder = element.querySelector('.chat-image-placeholder, .chat-assistant-image-gallery-placeholder, .chat-composer-image-placeholder, .desktop-search-image-preview > .desktop-search-file-preview');
     if (!placeholder) return;
     if (preview.error) {
-      placeholder.textContent = '图片读取失败，点击重试';
-      element.dataset.retryImageThumbnail = String(attachmentId);
+      if (element.classList.contains('desktop-search-image-card')) {
+        placeholder.textContent = '缩略图不可用';
+      } else {
+        placeholder.textContent = '图片读取失败，点击重试';
+        element.dataset.retryImageThumbnail = String(attachmentId);
+      }
       return;
     }
     if (!preview.dataUrl) return;
@@ -4205,6 +4245,7 @@ app.addEventListener('click', event => {
   const element = event.target.closest?.('[data-retry-image-thumbnail]');
   if (!element) return;
   event.preventDefault(); event.stopImmediatePropagation();
+  delete state.imageThumbnails[searchAttachmentCacheKey(element.dataset.thumbnailWorkspaceId || state.current?.summary?.id, element.dataset.retryImageThumbnail)];
   delete state.imageThumbnails[element.dataset.retryImageThumbnail];
   delete element.dataset.retryImageThumbnail;
   const placeholder = element.querySelector('.chat-image-placeholder, .chat-assistant-image-gallery-placeholder, .chat-composer-image-placeholder');
@@ -4226,17 +4267,20 @@ function pumpVideoThumbnailReads() {
       continue;
     }
     videoThumbnailReadsInFlight += 1;
+    const owner = state;
     invoke('read_desktop_video_thumbnail', { args: { workspaceId: job.workspaceId, attachmentId: job.attachmentId } })
       .then(preview => {
-        state.videoThumbnails = { ...state.videoThumbnails, [job.attachmentId]: preview };
-        hydrateVideoThumbnail(job.attachmentId, preview);
+        if (state !== owner) return;
+        state.videoThumbnails = { ...state.videoThumbnails, ...attachmentPreviewEntries(job.workspaceId, job.attachmentId, preview) };
+        hydrateVideoThumbnail(job.attachmentId, preview, job.workspaceId);
       })
       .catch(() => {
-        state.videoThumbnails = { ...state.videoThumbnails, [job.attachmentId]: { error: '本地视频缩略图不可用' } };
+        if (state !== owner) return;
+        state.videoThumbnails = { ...state.videoThumbnails, ...attachmentPreviewEntries(job.workspaceId, job.attachmentId, { error: '本地视频缩略图不可用' }) };
       })
       .finally(() => {
         videoThumbnailReadsInFlight = Math.max(0, videoThumbnailReadsInFlight - 1);
-        state.videoThumbnailPending.delete(job.thumbnailKey);
+        owner.videoThumbnailPending.delete(job.thumbnailKey);
         pumpVideoThumbnailReads();
       });
   }
@@ -4255,8 +4299,8 @@ function scheduleVideoThumbnailReads() {
   const enqueue = element => {
     const attachmentId = element.dataset.videoThumbnail;
     const workspaceId = element.dataset.thumbnailWorkspaceId || state.current?.summary?.id;
-    const thumbnailKey = `${workspaceId || 'unknown'}:${attachmentId || 'unknown'}`;
-    if (!workspaceId || !attachmentId || state.videoThumbnails[attachmentId] || state.videoThumbnailPending.has(thumbnailKey)) return;
+    const thumbnailKey = searchAttachmentCacheKey(workspaceId, attachmentId);
+    if (!workspaceId || !attachmentId || state.videoThumbnails[thumbnailKey] || state.videoThumbnailPending.has(thumbnailKey)) return;
     state.videoThumbnailPending.add(thumbnailKey);
     videoThumbnailReadQueue.push({ attachmentId, workspaceId, thumbnailKey, generation });
     pumpVideoThumbnailReads();
@@ -4277,10 +4321,11 @@ function scheduleVideoThumbnailReads() {
   cards.forEach(card => videoThumbnailObserver.observe(card));
 }
 
-function hydrateVideoThumbnail(attachmentId, preview) {
+function hydrateVideoThumbnail(attachmentId, preview, workspaceId) {
   if (!preview?.dataUrl) return;
   document.querySelectorAll('[data-video-thumbnail]').forEach(element => {
     if (element.dataset.videoThumbnail !== String(attachmentId)) return;
+    if ((element.dataset.thumbnailWorkspaceId || state.current?.summary?.id) !== workspaceId) return;
     const placeholder = element.querySelector('.desktop-search-video-preview > .desktop-search-file-preview, .chat-video-frame > .chat-file-preview-fallback');
     if (!placeholder) return;
     const image = document.createElement('img');
@@ -4296,10 +4341,11 @@ let searchAttachmentPreviewReadsInFlight = 0;
 let searchAttachmentPreviewGeneration = 0;
 const MAX_SEARCH_ATTACHMENT_PREVIEW_READS = 2;
 
-function hydrateAttachmentCardPreview(attachmentId, preview) {
+function hydrateAttachmentCardPreview(attachmentId, preview, workspaceId) {
   document.querySelectorAll('[data-search-attachment-preview], [data-chat-attachment-preview]').forEach(element => {
     const requestedId = element.dataset.searchAttachmentPreview || element.dataset.chatAttachmentPreview;
     if (requestedId !== String(attachmentId)) return;
+    if ((element.dataset.thumbnailWorkspaceId || state.current?.summary?.id) !== workspaceId) return;
     if (Number(preview?.durationMillis) > 0) {
       const duration = Math.floor(Number(preview.durationMillis) / 1000);
       const time = element.querySelector('.desktop-search-audio-heading time, .chat-audio-heading time');
@@ -4344,17 +4390,20 @@ function pumpSearchAttachmentPreviewReads() {
       continue;
     }
     searchAttachmentPreviewReadsInFlight += 1;
+    const owner = state;
     invoke('read_desktop_search_attachment_preview', { args: { workspaceId: job.workspaceId, attachmentId: job.attachmentId } })
       .then(preview => {
-        state.searchAttachmentPreviews = { ...state.searchAttachmentPreviews, [job.attachmentId]: preview };
-        hydrateAttachmentCardPreview(job.attachmentId, preview);
+        if (state !== owner) return;
+        state.searchAttachmentPreviews = { ...state.searchAttachmentPreviews, ...attachmentPreviewEntries(job.workspaceId, job.attachmentId, preview) };
+        hydrateAttachmentCardPreview(job.attachmentId, preview, job.workspaceId);
       })
       .catch(() => {
-        state.searchAttachmentPreviews = { ...state.searchAttachmentPreviews, [job.attachmentId]: { error: '本地附件预览不可用' } };
+        if (state !== owner) return;
+        state.searchAttachmentPreviews = { ...state.searchAttachmentPreviews, ...attachmentPreviewEntries(job.workspaceId, job.attachmentId, { error: '本地附件预览不可用' }) };
       })
       .finally(() => {
         searchAttachmentPreviewReadsInFlight = Math.max(0, searchAttachmentPreviewReadsInFlight - 1);
-        state.searchAttachmentPreviewPending.delete(job.previewKey);
+        owner.searchAttachmentPreviewPending.delete(job.previewKey);
         pumpSearchAttachmentPreviewReads();
       });
   }
@@ -4373,8 +4422,8 @@ function scheduleAttachmentCardPreviewReads() {
   const enqueue = element => {
     const attachmentId = element.dataset.searchAttachmentPreview || element.dataset.chatAttachmentPreview;
     const workspaceId = element.dataset.thumbnailWorkspaceId || state.current?.summary?.id;
-    const previewKey = `${workspaceId || 'unknown'}:${attachmentId || 'unknown'}`;
-    if (!workspaceId || !attachmentId || state.searchAttachmentPreviews[attachmentId] || state.searchAttachmentPreviewPending.has(previewKey)) return;
+    const previewKey = searchAttachmentCacheKey(workspaceId, attachmentId);
+    if (!workspaceId || !attachmentId || state.searchAttachmentPreviews[previewKey] || state.searchAttachmentPreviewPending.has(previewKey)) return;
     state.searchAttachmentPreviewPending.add(previewKey);
     searchAttachmentPreviewQueue.push({ attachmentId, workspaceId, previewKey, generation });
     pumpSearchAttachmentPreviewReads();
@@ -4614,10 +4663,15 @@ app.addEventListener('wheel', event => {
 
 async function openPdfPreview(attachmentId, pageNumber = undefined, workspaceId = state.current?.summary?.id) {
   if (!native || !workspaceId || !attachmentId) return;
-  state.pdfPreview = { loading: true }; render();
+  const loadingPreview = { loading: true };
+  state.pdfPreview = loadingPreview;
+  render();
   try {
-    state.pdfPreview = { ...await invoke('read_desktop_pdf_preview', { args: { workspaceId, attachmentId, pageNumber } }), workspaceId };
+    const preview = await invoke('read_desktop_pdf_preview', { args: { workspaceId, attachmentId, pageNumber } });
+    if (state.pdfPreview !== loadingPreview) return;
+    state.pdfPreview = { ...preview, workspaceId };
   } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error;
+    if (state.pdfPreview !== loadingPreview) return;
     state.pdfPreview = { error: '本地 PDF 不可用或校验失败。' };
   }
   render();
@@ -4801,29 +4855,49 @@ async function closeAudioPreview() {
 
 async function openTextPreview(attachmentId, workspaceId = state.current?.summary?.id) {
   if (!native || !workspaceId || !attachmentId) return;
-  state.textPreview = { loading: true }; render();
-  try { state.textPreview = { ...await invoke('read_desktop_text_preview', { args: { workspaceId, attachmentId } }), workspaceId }; }
-  catch (_) { state.textPreview = { error: '本地文本不可用、编码无效或校验失败。' }; }
+  const loadingPreview = { loading: true };
+  state.textPreview = loadingPreview;
+  render();
+  try {
+    const preview = await invoke('read_desktop_text_preview', { args: { workspaceId, attachmentId } });
+    if (state.textPreview !== loadingPreview) return;
+    state.textPreview = { ...preview, workspaceId };
+  } catch (_) {
+    if (state.textPreview !== loadingPreview) return;
+    state.textPreview = { error: '本地文本不可用、编码无效或校验失败。' };
+  }
   render();
 }
 
 async function openArchivePreview(attachmentId, workspaceId = state.current?.summary?.id) {
   if (!native || !workspaceId || !attachmentId) return;
-  state.archivePreview = { loading: true, attachmentId, workspaceId, directory: '', entry: null }; render();
-  try { state.archivePreview = { ...await invoke('read_desktop_archive_preview', { args: { workspaceId, attachmentId } }), workspaceId, directory: '', entry: null }; }
-  catch (_) { state.archivePreview = { error: '本地压缩包不可用、结构无效或校验失败。' }; }
+  const loadingPreview = { loading: true, attachmentId, workspaceId, directory: '', entry: null };
+  state.archivePreview = loadingPreview;
+  render();
+  try {
+    const preview = await invoke('read_desktop_archive_preview', { args: { workspaceId, attachmentId } });
+    if (state.archivePreview !== loadingPreview) return;
+    state.archivePreview = { ...preview, workspaceId, directory: '', entry: null };
+  } catch (_) {
+    if (state.archivePreview !== loadingPreview) return;
+    state.archivePreview = { error: '本地压缩包不可用、结构无效或校验失败。' };
+  }
   render();
 }
 
 async function openArchiveEntryPreview(entryPath, pageNumber = 1) {
   const preview = state.archivePreview;
   if (!native || !preview?.workspaceId || !preview?.attachmentId || !entryPath) return;
-  state.archivePreview = { ...preview, entry: { loading: true } }; render();
+  const loadingPreview = { ...preview, entry: { loading: true } };
+  state.archivePreview = loadingPreview;
+  render();
   try {
     const entry = await invoke('read_desktop_archive_entry_preview', { args: { workspaceId: preview.workspaceId, attachmentId: preview.attachmentId, entryPath, pageNumber } });
-    state.archivePreview = { ...state.archivePreview, entry };
+    if (state.archivePreview !== loadingPreview) return;
+    state.archivePreview = { ...preview, entry };
   } catch (_) {
-    state.archivePreview = { ...state.archivePreview, entry: { error: 'ZIP 内文件不可用、路径不安全、内容损坏或超过预览上限。' } };
+    if (state.archivePreview !== loadingPreview) return;
+    state.archivePreview = { ...preview, entry: { error: 'ZIP 内文件不可用、路径不安全、内容损坏或超过预览上限。' } };
   }
   render();
 }
@@ -4926,6 +5000,10 @@ let chatAttachmentMenuSuppressUntil = 0;
 app.addEventListener('click', event => {
   if (!event.target.matches?.('.search-attachment-menu-backdrop')) return;
   event.preventDefault(); event.stopImmediatePropagation();
+  if (event.detail > 0 && searchAttachmentLongPressTriggered !== null) {
+    searchAttachmentLongPressTriggered = null;
+    return;
+  }
   state.dialog = null; render();
 }, true);
 function openChatAttachmentMenu(card) {
@@ -4957,39 +5035,65 @@ app.addEventListener('contextmenu', event => {
   event.preventDefault();
   event.stopPropagation();
   cancelSearchAttachmentLongPress();
+  openSearchAttachmentActions(card);
+});
+function openSearchAttachmentActions(card, fromLongPress = false) {
+  if (!card) return;
   const entryId = card.dataset.searchEntryId;
   const hit = fullSearchHit(entryId, card.dataset.thumbnailWorkspaceId);
   if (!hit) return;
+  if (fromLongPress) searchAttachmentLongPressTriggered = entryId;
   rememberFullSearchScroll(entryId, hit.workspaceId);
   state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(card) };
   render();
-});
+}
+
+async function loadSearchAttachmentSources(dialog) {
+  if (dialog.kind !== 'search-attachment-sources' || dialog.loading) return;
+  dialog.loading = true;
+  dialog.error = '';
+  render();
+  try {
+    const { hit, args } = dialog;
+    const page = native ? await withFullSearchDeadline(invoke('read_desktop_search_attachment_sources', {
+      args: { ...args, offset: dialog.items.length, recordHistory: false },
+      anchor: { workspaceId: hit.workspaceId, entryId: hit.entryId },
+    })) : { hits: createC08BrowserAttachmentSources(args, hit), hasMore: false };
+    if (state.dialog !== dialog) return;
+    dialog.items.push(...page.hits);
+    dialog.hasMore = page.hasMore;
+  } catch (error) {
+    if (state.dialog !== dialog || error?.code === 'STALE_DATA_AREA') return;
+    dialog.error = '附件来源读取失败，请重试。';
+  } finally {
+    if (state.dialog === dialog) {
+      dialog.loading = false;
+      render();
+    }
+  }
+}
 function cancelSearchAttachmentLongPress() {
   if (searchAttachmentLongPressTimer !== null) window.clearTimeout(searchAttachmentLongPressTimer);
   searchAttachmentLongPressTimer = null;
 }
 app.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  // Suppression belongs to the release of the previous press.
+  searchAttachmentLongPressTriggered = null;
   const chatCard = event.target.closest?.('.chat-message [data-attachment-id][data-action]');
-  if (chatCard && event.button === 0) {
+  if (chatCard) {
     cancelSearchAttachmentLongPress();
     searchAttachmentPressOrigin = { x: event.clientX, y: event.clientY };
     searchAttachmentLongPressTimer = window.setTimeout(() => { searchAttachmentLongPressTimer = null; chatAttachmentMenuSuppressUntil = Date.now() + 800; openChatAttachmentMenu(chatCard); }, 520);
     return;
   }
   const card = event.target.closest?.('.desktop-search-attachment-card');
-  if (!card || event.button !== 0 || event.target.closest('.desktop-search-card-menu')) return;
+  if (!card || event.target.closest('.desktop-search-card-menu')) return;
   cancelSearchAttachmentLongPress();
   searchAttachmentPressOrigin = { x: event.clientX, y: event.clientY };
-  const entryId = card.dataset.searchEntryId;
-  const workspaceId = card.dataset.thumbnailWorkspaceId;
   searchAttachmentLongPressTimer = window.setTimeout(() => {
     searchAttachmentLongPressTimer = null;
-    const hit = fullSearchHit(entryId, workspaceId);
-    if (!hit) return;
-    searchAttachmentLongPressTriggered = entryId;
-    rememberFullSearchScroll(entryId, hit.workspaceId);
-    state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(card) };
-    render();
+    openSearchAttachmentActions(card, true);
   }, 520);
 });
 app.addEventListener('pointerup', cancelSearchAttachmentLongPress);
@@ -6757,18 +6861,56 @@ app.addEventListener('click', async event => {
   if (action === 'close-search-history') { event.preventDefault(); state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); return; }
   if (action === 'delete-search-history-entry') { event.preventDefault(); if (target.dataset.query) updateFullSearchHistory('delete', target.dataset.query); return; }
   if (action === 'clear-search-history') { event.preventDefault(); updateFullSearchHistory('clear'); return; }
-  if (action === 'close-search') { event.preventDefault(); if (fullSearchCategoryFrame !== null) { cancelAnimationFrame(fullSearchCategoryFrame); fullSearchCategoryFrame = null; } supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; render(); return; }
+  if (action === 'close-search') { event.preventDefault(); closeFullSearch(); return; }
   if (action === 'return-to-search') { event.preventDefault(); state.searchPanel = true; state.searchReturnActive = false; state.searchLocatedArchivedConversationId = null; state.conversationFindOpen = false; state.conversationFindQuery = ''; render(); queueMicrotask(() => restoreFullSearchScroll({ focusResult: true })); return; }
   if (action === 'open-search-result') {
     event.preventDefault();
     await locateSearchHit(fullSearchHitForControl(target)); return;
   }
-  if (action === 'open-search-attachment') { event.preventDefault(); if (searchAttachmentLongPressTriggered === target.dataset.entryId) { searchAttachmentLongPressTriggered = null; return; } await openSearchAttachment(fullSearchHitForControl(target)); return; }
-  if (action === 'open-search-attachment-menu') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (hit) { rememberFullSearchScroll(hit.entryId, hit.workspaceId); state.dialog = { kind: 'search-attachment-actions', hit, anchor: attachmentMenuAnchor(target.closest('.desktop-search-attachment-card') || target) }; render(); } return; }
+  if (action === 'open-search-attachment') { event.preventDefault(); if (event.detail > 0 && searchAttachmentLongPressTriggered === target.dataset.entryId) { searchAttachmentLongPressTriggered = null; return; } await openSearchAttachment(fullSearchHitForControl(target)); return; }
+  if (action === 'open-search-attachment-menu') {
+    event.preventDefault();
+    openSearchAttachmentActions(target.closest('.desktop-search-attachment-card'));
+    return;
+  }
+  if (action === 'show-search-attachment-sources') {
+    const hit = state.dialog?.hit;
+    if (!(hit?.attachmentSourceCount > 1)) return;
+    state.dialog = {
+      kind: 'search-attachment-sources',
+      hit,
+      items: [],
+      args: {
+        query: state.searchResultsQuery || '',
+        category: state.searchCategory,
+        sortMode: state.searchSortMode,
+        fileType: state.searchCategory === 'file' ? state.searchFileType : 'all',
+      },
+    };
+    await loadSearchAttachmentSources(state.dialog);
+    return;
+  }
+  if (action === 'load-search-attachment-sources') {
+    if (state.dialog?.kind === 'search-attachment-sources') await loadSearchAttachmentSources(state.dialog);
+    return;
+  }
+  if (action === 'locate-search-attachment-source' || action === 'delete-search-attachment-source') {
+    const dialog = state.dialog;
+    const source = dialog?.kind === 'search-attachment-sources' && dialog.items[Number(target.dataset.sourceIndex)];
+    if (!source) return;
+    if (action === 'locate-search-attachment-source') {
+      state.dialog = null;
+      await locateSearchHit(source, dialog.hit);
+    } else if (source.messageId && source.attachmentId) {
+      state.dialog = { kind: 'search-attachment-delete', hit: source };
+      render();
+    }
+    return;
+  }
   if (action === 'preview-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); state.dialog = null; await openSearchAttachment(hit); return; }
   if (action === 'save-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (!hit) return; try { if (await saveAttachmentCopy(hit)) state.dialog = null; } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.error = `附件副本未保存：${String(error)}`; } render(); return; }
   if (action === 'locate-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); state.dialog = null; await locateSearchHit(hit); return; }
-  if (action === 'ask-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (hit) { state.dialog = { kind: 'search-attachment-delete', hit }; render(); } return; }
+  if (action === 'ask-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (hit?.messageId && hit.attachmentId) { state.dialog = { kind: 'search-attachment-delete', hit }; render(); } return; }
   if (action === 'confirm-delete-search-attachment') { event.preventDefault(); const hit = fullSearchHitForControl(target); if (!hit) return; state.dialog = { ...state.dialog, submitting: true, failure: '' }; render(); try { await invoke('mutate_desktop_domain', { args: { intentId: intent('search-remove-attachment'), workspaceId: hit.workspaceId, entity: 'conversation', action: 'removeAttachment', objectId: hit.conversationId, expectedRevision: Number(hit.conversationRevision), fields: { messageId: hit.messageId, attachmentId: hit.attachmentId } } }); state.dialog = null; state.status = '附件引用已删除；共享私有副本仍会保留，最后一个引用移除后进入安全清理期。'; if (state.current?.summary?.id === hit.workspaceId) state.current = await invoke('read_desktop_workspace', { workspaceId: hit.workspaceId }); await runFullSearch({ restoreScroll: true }); } catch (error) { if (error?.code === 'STALE_DATA_AREA') throw error; state.dialog = { ...state.dialog, submitting: false, failure: String(error) }; render(); } return; }
   if (action === 'toggle-temporary-model') {
     event.preventDefault();
@@ -6888,8 +7030,20 @@ app.addEventListener('keydown', event => {
     if (isSearchCompositionKey(event, event.target, composingFullSearchInput)) return;
     if (event.key === 'Enter') { event.preventDefault(); void submitLocalSearch(); }
   }
-  if (event.key === 'Escape' && state.searchHistoryOpen) { state.searchHistoryOpen = false; state.suppressSearchHistoryFocus = true; render(); focusSearchAfterHistoryDismissal(); }
-  else if (event.key === 'Escape' && state.searchPanel) { supersedeFullSearch(); state.searchLoading = false; state.searchPanel = false; render(); }
+  if (event.key !== 'Escape' || event.defaultPrevented || !state.searchPanel) return;
+  event.preventDefault();
+  if (state.searchHistoryOpen) {
+    state.searchHistoryOpen = false;
+    state.suppressSearchHistoryFocus = true;
+    render();
+    focusSearchAfterHistoryDismissal();
+  } else if (state.searchFileTypeOpen) {
+    state.searchFileTypeOpen = false;
+    render();
+    app.querySelector('[data-action="toggle-search-file-types"]')?.focus({ preventScroll: true });
+  } else {
+    closeFullSearch();
+  }
 });
 
 app.addEventListener('click', event => {

@@ -2,6 +2,8 @@
 
 ## Current
 
+- 2026-12-19 Mac 1.0.53 修复搜索分页、输入和附件预览，并将内容相同的附件按一张卡片显示，保留各处来源。原签名覆盖、冷启动、数据指纹和实际图片及文件搜索已核对。[Mac 搜索复盘与验收](verification/2026-12-19-mac-search-review/REPORT.md)
+
 - 2026-12-07 Mac 与 OPPO 已同签名保数据覆盖至 1.0.52（OPPO 116），冷启动与可读数据指纹核对通过。[双端覆盖回执](verification/2026-12-07-windows-parity-cover/REPORT.md#1052-双端同签名覆盖)
 - 当前 checkout 已纳入双端搜索、Mac 侧栏、ZIP 导入和回复结构的既有实现。现行规则分别进入 [P6-F2](P6F2_UNIFIED_SEARCH_HISTORY_AND_LOCAL_CONTENT_PREVIEW_CONTRACT.md)、[Mac 会话界面](DESKTOP_CHAT_FIRST_UI_CONTRACT.md)、[P6-K](P6K_CHATGPT_CLAUDE_ZIP_IMPORT_ADOPTION_CONTRACT.md)和 [P3-D](P3D_PRESENTATION_VIRTUALIZATION_DRAFT_RECOVERY_CONTRACT.md)。1.0.48–1.0.51 的中间口径和各端隔离证据见[原差异对齐报告](verification/2026-12-07-windows-parity-cover/REPORT.md)。
 - 全合同复核与代码 checkpoint 的底层基线为 `98b5927766ca81241fa27a2a08e7902768352aaf` 加冻结工作树。提交范围、哈希与回归见[合同审计与 checkpoint 回执](verification/2026-12-07-contract-checkpoint/REPORT.md)。

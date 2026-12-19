@@ -11,11 +11,29 @@ test('main conversation menu exposes search, save and share with real metadata',
   assert.doesNotMatch(html, /undefined/);
 });
 test('attachment menu follows the reference: filename and two actions at the pointer', () => {
-  const html = renderSearchAttachmentMenu({ entryId: 'entry1', displayName: '<video>.mp4', mimeType: 'video/mp4', byteCount: 300 }, { x: 415, y: 288 });
+  const html = renderSearchAttachmentMenu({ entryId: 'entry1', messageId: 'message1', attachmentId: 'attachment1', displayName: '<video>.mp4', mimeType: 'video/mp4', byteCount: 300 }, { x: 415, y: 288 });
   assert.match(html, /--menu-x:415px;--menu-y:288px/);
   assert.match(html, /&lt;video&gt;.mp4/);
   assert.equal((html.match(/<button/g) || []).length, 2);
   assert.match(html, /快速定位/);
   assert.match(html, /ask-delete-search-attachment/);
   assert.doesNotMatch(html, /undefined|附件操作|video\/mp4|打开预览|KiB/);
+});
+test('a transcription source can be located without offering a conversation attachment deletion', () => {
+  const html = renderSearchAttachmentMenu({
+    entryId: 'task1:source', conversationId: 'transcription-task:task1', messageId: null,
+    attachmentId: 'attachment1', displayName: 'document.png',
+  });
+  assert.match(html, /locate-search-attachment/);
+  assert.doesNotMatch(html, /ask-delete-search-attachment/);
+});
+
+test('a grouped attachment opens its sources before a specific reference can be located or deleted', () => {
+  const html = renderSearchAttachmentMenu({
+    entryId: 'reference1', messageId: 'message1', attachmentId: 'asset1',
+    displayName: 'document.png', attachmentSourceCount: 3,
+  });
+  assert.match(html, /show-search-attachment-sources/);
+  assert.match(html, /3 处来源/);
+  assert.doesNotMatch(html, /(?:locate|ask-delete)-search-attachment/);
 });

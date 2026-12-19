@@ -125,6 +125,22 @@ test('conversation find is case-insensitive, bounded, and renders the active mat
   assert.ok(!html.includes('chat-history-favorite'));
 });
 
+test('a WORK search result retains the search return and hit navigation in its transcript', () => {
+  const previousSearchState = globalThis.__nanfengDesktopSearchState;
+  globalThis.__nanfengDesktopSearchState = { searchReturnActive: true };
+  try {
+    const html = renderChatFirstShell({
+      data: { ...data, dataArea: 'WORK' }, native: true, pane: 'work',
+      selectedConversationId: conversation.id, conversationFindOpen: true, conversationFindQuery: '手机',
+    });
+    assert.ok(html.includes('data-action="return-to-search"'));
+    assert.ok(html.includes('data-search-hit-navigation'));
+    assert.ok(!html.includes('id="conversation-find-input"'));
+  } finally {
+    globalThis.__nanfengDesktopSearchState = previousSearchState;
+  }
+});
+
 test('conversation header branches from visible transcript content like Android', () => {
   const mainHeader = html => html.slice(html.indexOf('<header class="chat-main-header">'), html.indexOf('</header>', html.indexOf('<header class="chat-main-header">')) + 9);
   const emptyConversation = { ...conversation, id: 'empty-conversation', messages: [] };

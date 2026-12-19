@@ -526,6 +526,30 @@ struct DesktopLocalSearchHit {
     archived: bool,
     conversation_revision: u64,
     title_match: bool,
+    attachment_source_count: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopSearchAttachmentOccurrence {
+    workspace_id: String,
+    conversation_id: String,
+    message_id: String,
+    attachment_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopSearchAttachmentAnchor {
+    workspace_id: String,
+    entry_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopSearchAttachmentView {
+    preferred: Option<DesktopSearchAttachmentOccurrence>,
+    sources: Option<DesktopSearchAttachmentAnchor>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -535,9 +559,8 @@ struct DesktopLocalSearchQueryArgs {
     category: String,
     sort_mode: String,
     file_type: String,
-    // Read legacy renderer payloads without restoring pagination behavior.
+    // Count visible results after applying the requested attachment view.
     #[serde(default)]
-    #[allow(dead_code)]
     offset: u64,
     // Accepted only so older renderer payloads remain readable. Search itself
     // intentionally ignores both: history writes happen after first paint.
@@ -545,6 +568,8 @@ struct DesktopLocalSearchQueryArgs {
     record_history: bool,
     #[allow(dead_code)]
     history_workspace_id: Option<String>,
+    #[serde(default)]
+    attachment_view: Option<DesktopSearchAttachmentView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -8219,26 +8244,64 @@ impl DesktopWorkspaceStore {
         if cancellation.load(Ordering::SeqCst) {
             return Err(json_error("本机搜索已取消"));
         }
-        let index_current = Self::local_search_index_is_current(&connection)
+        let snapshot = connection.unchecked_transaction()
+            .map_err(|_| cancellation_error(json_error("无法读取一致的本机搜索快照")))?;
+        let index_current = Self::local_search_index_is_current(&snapshot)
             .map_err(|error| cancellation_error(error))?;
         const FILTER: &str = "(?5 IS NULL OR workspace_id=?5) AND (?1='' OR instr(normalized_text,?1)>0) AND ((?2='all' AND (?1<>'' OR content_kind<>'TITLE')) OR (?2='text' AND (content_kind='TEXT' OR (?1<>'' AND content_kind='TITLE'))) OR (?2='image' AND content_kind='IMAGE') OR (?2='video' AND content_kind='VIDEO') OR (?2='audio' AND content_kind='AUDIO') OR (?2='file' AND content_kind='FILE')) AND (?2<>'file' OR ?3='all' OR file_type=?3)";
-        let count_sql = format!("SELECT COALESCE(SUM(CASE WHEN content_kind='TEXT' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN content_kind IN ('IMAGE','VIDEO','AUDIO','FILE') THEN 1 ELSE 0 END),0),COUNT(*) FROM desktop_local_search_index WHERE {FILTER}");
-        let (text_count, attachment_count, total_count): (u64, u64, u64) = connection
-            .query_row(
-                &count_sql,
-                params![
-                    normalized,
-                    args.category,
-                    args.file_type,
-                    args.sort_mode,
-                    workspace_scope
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .map_err(|_| cancellation_error(json_error("无法统计本机搜索结果")))?;
-        // Rich result cards carry highlights, previews and action targets. Keep
-        // the first paint small; later rows are explicitly loaded on demand.
+        let attachment_view = args.attachment_view.as_ref();
+        let preferred = attachment_view.and_then(|view| view.preferred.as_ref());
+        let sources = attachment_view.and_then(|view| view.sources.as_ref());
+        let mut cte = String::new();
+        let mut rows = format!("desktop_local_search_index WHERE {FILTER}");
+        let mut source_count = "1";
+        if attachment_view.is_some() && args.category != "text" {
+            // Apply the user's filters before grouping so alternate filenames remain searchable.
+            cte = format!("WITH candidates AS (
+                SELECT i.*, CASE WHEN i.content_kind IN ('IMAGE','VIDEO','AUDIO','FILE')
+                    AND a.byte_count=i.byte_count AND length(a.sha256)=64
+                    AND a.sha256 NOT GLOB '*[^0-9a-f]*' THEN a.sha256 END AS asset_hash
+                FROM desktop_local_search_index i
+                LEFT JOIN desktop_conversation_attachments a
+                  ON a.workspace_id=i.workspace_id AND a.attachment_id=i.attachment_id
+            ), matches AS (SELECT * FROM candidates WHERE {FILTER})");
+            if sources.is_some() {
+                cte.push_str(", anchor AS (
+                    SELECT content_kind,asset_hash FROM matches WHERE workspace_id=?12 AND entry_id=?13
+                )");
+                rows = "matches WHERE (content_kind,asset_hash)=(SELECT content_kind,asset_hash FROM anchor)".into();
+            } else {
+                cte.push_str(", grouped AS (
+                    SELECT *, count(*) OVER asset AS source_count,
+                        row_number() OVER (asset ORDER BY
+                            CASE WHEN workspace_id=?8 AND conversation_id=?9 AND message_id=?10
+                                AND attachment_id=?11 THEN 0 ELSE 1 END,
+                            archived ASC,timestamp DESC,workspace_id ASC,entry_id ASC) AS asset_order
+                    FROM matches
+                    WINDOW asset AS (PARTITION BY content_kind,asset_hash,
+                        CASE WHEN asset_hash IS NULL THEN workspace_id END,
+                        CASE WHEN asset_hash IS NULL THEN entry_id END)
+                )");
+                rows = "grouped WHERE asset_order=1".into();
+                source_count = "source_count";
+            }
+        }
+        // Bound both the main result list and the source list before returning either to the UI.
         const PAGE_SIZE: u64 = 48;
+        let bindings = params![
+            normalized, args.category, args.file_type, args.sort_mode, workspace_scope, PAGE_SIZE,
+            args.offset, preferred.map(|item| &item.workspace_id),
+            preferred.map(|item| &item.conversation_id), preferred.map(|item| &item.message_id),
+            preferred.map(|item| &item.attachment_id), sources.map(|item| &item.workspace_id),
+            sources.map(|item| &item.entry_id),
+        ];
+        let count_sql = format!("{cte} SELECT COALESCE(SUM(CASE WHEN content_kind='TEXT' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN content_kind IN ('IMAGE','VIDEO','AUDIO','FILE') THEN 1 ELSE 0 END),0),COUNT(*) FROM {rows}");
+        let mut count_statement = snapshot.prepare(&count_sql)
+            .map_err(|_| cancellation_error(json_error("无法统计本机搜索结果")))?;
+        let count_bindings = count_statement.parameter_count();
+        let (text_count, attachment_count, total_count): (u64, u64, u64) = count_statement
+            .query_row(&bindings[..count_bindings], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(|_| cancellation_error(json_error("无法统计本机搜索结果")))?;
         // Old rows already contain normalized full text. Read a bounded excerpt around
         // a later hit without reopening the original conversation or rebuilding the index.
         const SNIPPET: &str = "CASE
@@ -8247,21 +8310,14 @@ impl DesktopWorkspaceStore {
                 || substr(normalized_text,max(1,instr(normalized_text,?1)-32),max(240,length(?1)+64))
                 || CASE WHEN substr(normalized_text,max(1,instr(normalized_text,?1)-32)+max(240,length(?1)+64),1)<>'' THEN '…' ELSE '' END
             ELSE snippet END";
-        let sql = format!("SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,{SNIPPET},content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match FROM desktop_local_search_index WHERE {FILTER} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC LIMIT ?6 OFFSET ?7");
-        let mut statement = connection
+        let sql = format!("{cte} SELECT entry_id,workspace_id,conversation_id,message_id,attachment_id,title,{SNIPPET},content_kind,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match,{source_count} FROM {rows} ORDER BY CASE WHEN ?4='timeAscending' THEN timestamp END ASC,CASE WHEN ?4='timeDescending' THEN timestamp END DESC,CASE WHEN ?4='sizeAscending' THEN byte_count END ASC,CASE WHEN ?4='sizeDescending' THEN byte_count END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN title_match END DESC,CASE WHEN ?4='default' AND ?1<>'' THEN CASE content_kind WHEN 'TEXT' THEN 1 WHEN 'TITLE' THEN 0 ELSE 2 END END ASC,CASE WHEN ?4='default' THEN timestamp END DESC,workspace_id ASC,conversation_id ASC,COALESCE(message_id,'') ASC,COALESCE(attachment_id,'') ASC,entry_id ASC LIMIT ?6 OFFSET ?7");
+        let mut statement = snapshot
             .prepare(&sql)
             .map_err(|_| cancellation_error(json_error("无法读取统一本机搜索索引")))?;
+        let page_bindings = statement.parameter_count();
         let hits = statement
             .query_map(
-                params![
-                    normalized,
-                    args.category,
-                    args.file_type,
-                    args.sort_mode,
-                    workspace_scope,
-                    PAGE_SIZE,
-                    args.offset,
-                ],
+                &bindings[..page_bindings],
                 |row| {
                     Ok(DesktopLocalSearchHit {
                         entry_id: row.get(0)?,
@@ -8282,6 +8338,7 @@ impl DesktopWorkspaceStore {
                         archived: row.get::<_, i64>(15)? != 0,
                         conversation_revision: row.get(16)?,
                         title_match: row.get::<_, i64>(17)? != 0,
+                        attachment_source_count: row.get(18)?,
                     })
                 },
             )
@@ -8313,6 +8370,7 @@ impl DesktopWorkspaceStore {
                     offset: 0,
                     record_history: true,
                     history_workspace_id: Some(workspace_id.to_owned()),
+                    attachment_view: None,
                 },
                 Some(workspace_id),
             )
@@ -8382,6 +8440,7 @@ impl DesktopWorkspaceStore {
                         conversation_revision: 0,
                         title_match: content_kind == "TEXT"
                             && row.get::<_, Option<String>>(1)?.is_none(),
+                        attachment_source_count: 1,
                     })
                 })
                 .map_err(|_| json_error("本地搜索结果无效"))?
@@ -8409,6 +8468,7 @@ impl DesktopWorkspaceStore {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -8486,6 +8546,7 @@ impl DesktopWorkspaceStore {
                     conversation_revision: 0,
                     title_match: content_kind == "TEXT"
                         && row.get::<_, Option<String>>(2)?.is_none(),
+                    attachment_source_count: 1,
                 })
             };
             let hits = if let Some(kind) = content_kind {
@@ -18157,6 +18218,21 @@ async fn query_desktop_local_index(
 }
 
 #[tauri::command]
+async fn read_desktop_search_attachment_sources(
+    app: AreaAppHandle,
+    mut args: DesktopLocalSearchQueryArgs,
+    anchor: DesktopSearchAttachmentAnchor,
+) -> Result<DesktopLocalSearchPage, String> {
+    args.attachment_view = Some(DesktopSearchAttachmentView { preferred: None, sources: Some(anchor) });
+    run_desktop_store_paths_blocking(
+        app,
+        "本机索引路径不可用",
+        "本机附件来源后台读取线程异常",
+        move |paths| DesktopWorkspaceStore::query_local_index_at(&paths.root, &paths.database, &args, None),
+    ).await
+}
+
+#[tauri::command]
 fn cancel_desktop_local_search(state: AreaState<'_>, request_id: u64) {
     if let Ok(mut requests) = state.local_search_requests.lock() {
         requests.cancel_through(request_id);
@@ -23034,6 +23110,7 @@ pub fn run() {
             reference_desktop_message_to_other_area,
             search_desktop_local_index,
             query_desktop_local_index,
+            read_desktop_search_attachment_sources,
             cancel_desktop_local_search,
             repair_desktop_local_search_index_if_stale,
             catalog_desktop_local_index,
@@ -27594,6 +27671,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27622,6 +27700,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27650,6 +27729,7 @@ mod tests {
                         offset: 0,
                         record_history: false,
                         history_workspace_id: None,
+                        attachment_view: None,
                     },
                     None,
                 ))
@@ -27662,6 +27742,88 @@ mod tests {
         assert!(!page.hits.is_empty());
         drop(guard);
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn unified_search_groups_identical_attachments_before_pagination() {
+        let (_directory, store, imported) = imported_store();
+        let workspace = &imported.summary.id;
+        let connection = store.connection().unwrap();
+        for (id, digest) in [("shared-image", sha256(b"same")), ("other-image", sha256(b"else"))] {
+            connection.execute(
+                "INSERT INTO desktop_conversation_attachments(workspace_id,attachment_id,mime_type,display_name,byte_count,sha256,created_at)
+                 VALUES(?1,?2,'image/png','same-name.png',4,?3,'2026-12-01T00:00:00Z')",
+                params![workspace, id, digest],
+            ).unwrap();
+        }
+        for n in 0..53 {
+            let (attachment, name) = if n == 52 { ("other-image", "same-name.png") }
+                else if n == 1 { ("shared-image", "alias.png") }
+                else { ("shared-image", "same-name.png") };
+            connection.execute(
+                "INSERT INTO desktop_local_search_index (workspace_id,entry_id,conversation_id,message_id,attachment_id,content_kind,title,normalized_text,snippet,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match)
+                 VALUES(?1,?2,'fixture-conversation',?2,?3,'IMAGE','Fixture',?4,?4,'2026-12-01T00:00:00Z','image/png',?4,'other',4,NULL,NULL,0,1,0)",
+                params![workspace, format!("image-source-{n:02}"), attachment, name],
+            ).unwrap();
+        }
+        connection.execute(
+            "INSERT INTO workspaces(id,title,semantic_hash,package_hash,created_at)
+             VALUES('other-search-workspace','Other workspace','hash','package','2026-12-01T00:00:00Z')", [],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO desktop_conversation_attachments(workspace_id,attachment_id,mime_type,display_name,byte_count,sha256,created_at)
+             VALUES('other-search-workspace','same-binary-alias','image/png','workspace-alias.png',4,?1,'2026-12-01T00:00:00Z')",
+            [sha256(b"same")],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO desktop_local_search_index (workspace_id,entry_id,conversation_id,message_id,attachment_id,content_kind,title,normalized_text,snippet,timestamp,mime_type,display_name,file_type,byte_count,branch_leaf_id,source_label,archived,conversation_revision,title_match)
+             VALUES('other-search-workspace','cross-workspace-source','other-conversation','other-message','same-binary-alias','IMAGE','Other workspace','workspace-alias.png','workspace-alias.png','2026-12-02T00:00:00Z','image/png','workspace-alias.png','other',4,NULL,NULL,0,1,0)", [],
+        ).unwrap();
+
+        let mut query: DesktopLocalSearchQueryArgs = serde_json::from_value(json!({
+            "query": "", "category": "image", "sortMode": "default", "fileType": "all",
+            "recordHistory": false, "attachmentView": {}
+        })).unwrap();
+        let groups = store.query_local_index(&query, None).unwrap();
+        assert_eq!(groups.attachment_count, 2);
+        assert_eq!(groups.hits.len(), 2);
+        assert!(!groups.has_more);
+        let representative = &groups.hits[0];
+        assert_eq!(representative.entry_id, "cross-workspace-source");
+        assert_eq!(representative.attachment_source_count, 53);
+        assert_eq!(store.query_local_index(&query, Some(workspace)).unwrap().hits[0].attachment_source_count, 52);
+
+        query.attachment_view.as_mut().unwrap().preferred = Some(DesktopSearchAttachmentOccurrence {
+            workspace_id: workspace.clone(),
+            conversation_id: "fixture-conversation".into(),
+            message_id: "image-source-02".into(),
+            attachment_id: "shared-image".into(),
+        });
+        let preferred = store.query_local_index(&query, None).unwrap();
+        assert!(preferred.hits.iter().any(|hit| hit.entry_id == "image-source-02" && hit.attachment_source_count == 53));
+        query.attachment_view.as_mut().unwrap().preferred = None;
+        query.attachment_view.as_mut().unwrap().sources = Some(DesktopSearchAttachmentAnchor {
+            workspace_id: representative.workspace_id.clone(),
+            entry_id: representative.entry_id.clone(),
+        });
+        let first_sources = store.query_local_index(&query, None).unwrap();
+        assert_eq!(first_sources.hits.len(), 48);
+        assert!(first_sources.has_more);
+        query.offset = 48;
+        let remaining_sources = store.query_local_index(&query, None).unwrap();
+        assert_eq!(remaining_sources.hits.len(), 5);
+        assert!(!remaining_sources.has_more);
+        assert!(first_sources.hits.iter().all(|first| remaining_sources.hits.iter().all(|last| first.entry_id != last.entry_id)));
+
+        query.attachment_view.as_mut().unwrap().sources = None;
+        query.offset = 0;
+        query.query = "alias.png".into();
+        let alias = store.query_local_index(&query, None).unwrap();
+        assert_eq!(alias.hits[0].attachment_source_count, 2);
+        assert_eq!(alias.hits[0].entry_id, "cross-workspace-source");
+        query.query = "same-name.png".into();
+        let same_name = store.query_local_index(&query, None).unwrap();
+        assert_eq!(same_name.hits.len(), 2);
     }
 
     #[test]
@@ -27695,6 +27857,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27714,6 +27877,7 @@ mod tests {
                     offset: 48,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27730,6 +27894,7 @@ mod tests {
                     offset: 96,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27766,6 +27931,7 @@ mod tests {
                     offset: 0,
                     record_history: true,
                     history_workspace_id: Some(imported.summary.id.clone()),
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27850,6 +28016,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27883,6 +28050,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27901,6 +28069,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -27926,6 +28095,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )
@@ -28000,6 +28170,7 @@ mod tests {
                     offset: 0,
                     record_history: false,
                     history_workspace_id: None,
+                    attachment_view: None,
                 },
                 None,
             )

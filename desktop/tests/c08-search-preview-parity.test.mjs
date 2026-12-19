@@ -70,7 +70,8 @@ test('C08 shared capability owner supports safe readers and fails closed for unv
 test('C08 read-only browser fixture covers every synthetic attachment contract and real-fact sort semantics', () => {
   const all = createC08BrowserSearchPage();
   assert.equal(all.textCount, 1);
-  assert.equal(all.attachmentCount, 10);
+  assert.equal(all.attachmentCount, 9);
+  assert.equal(all.hits.find(hit => hit.contentKind === 'IMAGE').attachmentSourceCount, 2);
   assert.deepEqual(
     [...new Set(all.hits.filter(hit => hit.attachmentId).map(hit => hit.displayName?.split('.').pop()?.toLowerCase()))].sort(),
     ['docx', 'json', 'md', 'mp4', 'pdf', 'png', 'txt', 'wav', 'zip'],
