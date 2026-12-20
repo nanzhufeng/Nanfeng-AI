@@ -187,7 +187,7 @@ data: [DONE]
     @Test fun `completed provider reasoning is retained through the Room owner and reopen`() {
         for(stream in listOf(false,true)) {
             val name="reasoning-retention-$stream-${System.nanoTime()}"
-            val f=Fixture(databaseName=name,presetId=ModelPresetId.CLAUDE_HAIKU_5_5)
+            val f=Fixture(databaseName=name,presetId=ModelPresetId.GEMINI_HELIUM)
             try {
                 f.answerOutcome=if(stream) ProviderChatOutcome.StreamedResponse(200,"公开回答","合成思考内容",100,20,null,false,finishReason="COMPLETED",returnedModelId=f.model.modelId)
                 else ProviderChatOutcome.HttpResponse(200,"""{"model":"${f.model.modelId}","choices":[{"message":{"content":"公开回答","reasoning_content":"合成思考内容"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":20}}""")
@@ -229,7 +229,7 @@ data: [DONE]
         val preset = presetId
         private val spec = RelayCoreModels.spec(preset)
         private val profiles=com.nanzhufeng.ai.data.AndroidModelProfileDirectory(context)
-        val model = if(currentProfile) requireNotNull(profiles.profile(preset)).copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192) else ResolvedModel(spec?.provider ?: ProviderId.OPENROUTER,spec?.apiId ?: if(preset==ModelPresetId.GPT_6_1_TERRA) "openai/gpt-6.1-terra" else "anthropic/claude-haiku-5.5",spec?.compactName ?: "Haiku 5.5",
+        val model = if(currentProfile) requireNotNull(profiles.profile(preset)).copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192) else ResolvedModel(spec?.provider ?: ProviderId.OPENROUTER,spec?.apiId ?: if(preset==ModelPresetId.GPT_6_1_TERRA) "openai/gpt-6.1-terra" else "google/gemini-helium",spec?.compactName ?: "Helium",
             ModelCapabilities(true,imageOnlyInput && preset!=ModelPresetId.GPT_6_1_TERRA,true),modelContextWindow,ModelHealth.AVAILABLE,clock.instant(),null,8192)
         var extraAttachmentTexts: List<String> = emptyList()
         var attachmentText = "公开附件测试：系统处理100个请求，出现5次超时。"
@@ -305,7 +305,7 @@ data: [DONE]
                     durableAudit.append(record)
                 }
             },diagnostics=RoomProviderDiagnosticStore(db),sendAttempts=attempts,responseModelAttributions=attribution,
-            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver { if(currentProfile) profiles.profile(it)?.let {m->ResolvedModelResult.Resolved(m.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))} ?: ResolvedModelResult.Unavailable("fixture") else if(it==preset) ResolvedModelResult.Resolved(model) else if(preset==ModelPresetId.GPT_6_1_TERRA && it==ModelPresetId.CLAUDE_HAIKU_5_5) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="anthropic/claude-haiku-5.5",capabilities=model.capabilities.copy(supportsVision=true))) else if(webSearch && it==ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true))) else ResolvedModelResult.Unavailable("fixture") },
+            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver { if(currentProfile) profiles.profile(it)?.let {m->ResolvedModelResult.Resolved(m.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))} ?: ResolvedModelResult.Unavailable("fixture") else if(it==preset) ResolvedModelResult.Resolved(model) else if(it==ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true))) else ResolvedModelResult.Unavailable("fixture") },
             modelHealthReporter=object : ModelHealthReporter {
                 override fun recordSuccess(presetId: ModelPresetId) = Unit
                 override fun recordFailure(presetId: ModelPresetId,error: ProviderDiagnosticErrorClass) = Unit
@@ -398,13 +398,13 @@ data: [DONE]
         }
     }
 
-    @Test fun `Text-only route reads images with disclosed Haiku then answers as originally selected without raw image`() {
+    @Test fun `Text-only route reads images with disclosed Luna then answers as originally selected without raw image`() {
         for(search in listOf(false,true)) Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,webSearch=search,imageOnlyInput=true).use { f ->
             f.providerFactory={ request ->
                 val wire=java.io.ByteArrayOutputStream().also {request.effectiveBody().writeTo(it)}.toString(Charsets.UTF_8.name())
                 val body=org.json.JSONObject(wire)
                 val reader=f.requestCount==1
-                assertEquals(if(reader) "anthropic/claude-haiku-5.5" else "openai/gpt-6.1-terra",body.getString("model"))
+                assertEquals(if(reader) "openai/gpt-6-luna" else "openai/gpt-6.1-terra",body.getString("model"))
                 assertEquals(reader,wire.contains("image_url"))
                 if(!reader) {
                     assertTrue(wire.contains("台积电"))
@@ -424,7 +424,7 @@ data: [DONE]
             assertEquals(NormalChatSendAttemptStatus.COMPLETED,attempt.status)
             val facts=f.durableAudit.listNewestFirst().mapNotNull {it.accounting}.filter {it.rootAttemptId==attempt.attemptId.value}.distinctBy {it.callId}
             assertEquals(if(search) 3 else 2,facts.size)
-            assertEquals(setOf("anthropic/claude-haiku-5.5","openai/gpt-6.1-terra"),facts.map {it.requestedModelId}.toSet())
+            assertEquals(setOf("openai/gpt-6-luna","openai/gpt-6.1-terra"),facts.map {it.requestedModelId}.toSet())
         }
     }
 
@@ -438,7 +438,7 @@ data: [DONE]
 
     @Test fun `Auxiliary reader failure missing identity truncation and cancellation never reaches answer`() {
         val outcomes=listOf(ProviderChatOutcome.TimedOut,ProviderChatOutcome.Cancelled,
-            ProviderChatOutcome.StreamedResponse(200,"观察材料",null,100,20,null,false,finishReason="length",returnedModelId="anthropic/claude-haiku-5.5"),
+            ProviderChatOutcome.StreamedResponse(200,"观察材料",null,100,20,null,false,finishReason="length",returnedModelId="openai/gpt-6-luna"),
             ProviderChatOutcome.StreamedResponse(200,"观察材料",null,100,20,null,false,finishReason="stop",returnedModelId=null))
         for(outcome in outcomes) Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,imageOnlyInput=true).use { f ->
             f.providerFactory={outcome}
@@ -449,12 +449,35 @@ data: [DONE]
         }
     }
 
-    @Test fun `Haiku image facts reach search before final answer with original image retained`() {
-        Fixture(presetId=ModelPresetId.CLAUDE_HAIKU_5_5,webSearch=true,imageOnlyInput=true).use { f ->
+    @Test fun `retry with a historical image reader receipt cannot send the image to Luna`() {
+        Fixture(presetId = ModelPresetId.GPT_6_1_TERRA, webSearch = true, imageOnlyInput = true).use { f ->
+            f.providerFactory = { ProviderChatOutcome.TimedOut }
+            val (id, result) = f.send()
+            assertTrue(result is NormalChatOpenRouterExecutor.Result.Failed)
+            val attempt = checkNotNull(f.attempts.findLatestForConversation(id))
+            f.db.openHelper.writableDatabase.execSQL(
+                "UPDATE normal_chat_send_attempts SET egressDisclosureVersion = ? WHERE attemptId = ?",
+                arrayOf("normal-chat-egress-v4", attempt.attemptId.value),
+            )
+
+            assertEquals(
+                NormalChatOpenRouterExecutor.Result.Blocked(NormalChatOpenRouterExecutor.Code.RECOVERY_MODEL_CHANGED),
+                f.executor.retryLatestAttempt(id),
+            )
+            assertEquals(1, f.requestCount)
+            assertEquals(
+                attempt.copy(egressDisclosureVersion = "normal-chat-egress-v4"),
+                f.attempts.findLatestForConversation(id),
+            )
+        }
+    }
+
+    @Test fun `Helium image facts reach search before final answer with original image retained`() {
+        Fixture(presetId=ModelPresetId.GEMINI_HELIUM,webSearch=true,imageOnlyInput=true).use { f ->
             f.providerFactory = { request ->
                 val wire=java.io.ByteArrayOutputStream().also {request.effectiveBody().writeTo(it)}.toString(Charsets.UTF_8.name())
                 val body=org.json.JSONObject(wire)
-                assertTrue("Haiku reading, retrieval and final answer must stream even with old catalog metadata",request.expectsStream)
+                assertTrue("Helium reading, retrieval and final answer must stream even with old catalog metadata",request.expectsStream)
                 assertTrue(body.getBoolean("stream"))
                 val text=when(f.requestCount) {
                     1 -> {assertFalse(body.has("plugins")); "### 附件\n台积电2026年第三季度营收467.2亿美元。"}
@@ -463,7 +486,7 @@ data: [DONE]
                 }
                 ProviderChatOutcome.StreamedResponse(200,text,null,100,20,null,false,finishReason="stop",
                     webSources=if(f.requestCount==2) listOf(ProviderWebSource("https://investor.tsmc.com/quarterly-results")) else emptyList(),
-                    webSearchPerformed=f.requestCount==2,returnedModelId="anthropic/claude-haiku-5.5")
+                    webSearchPerformed=f.requestCount==2,returnedModelId="google/gemini-helium")
             }
             val (id,result)=f.send()
             f.providerAssertion?.let {throw it}
@@ -473,14 +496,14 @@ data: [DONE]
         }
     }
 
-    @Test fun `Haiku opening image without public facts keeps enabled search and original image`() {
-        for (search in listOf(true,false)) Fixture(presetId=ModelPresetId.CLAUDE_HAIKU_5_5,webSearch=search,imageOnlyInput=true).use { f ->
+    @Test fun `Helium opening image without public facts keeps enabled search and original image`() {
+        for (search in listOf(true,false)) Fixture(presetId=ModelPresetId.GEMINI_HELIUM,webSearch=search,imageOnlyInput=true).use { f ->
             f.streamed=true
             f.answerOutcome=ProviderChatOutcome.StreamedResponse(200,"图片解读与查询结果",null,100,20,null,false,finishReason="stop",
                 webSources=if(search) listOf(ProviderWebSource("https://example.org/public-result")) else emptyList(),
-                webSearchPerformed=search,returnedModelId="anthropic/claude-haiku-5.5")
+                webSearchPerformed=search,returnedModelId="google/gemini-helium")
             if(search) f.providerFactory={ request ->
-                if(f.requestCount==1) ProviderChatOutcome.StreamedResponse(200,"无公开事实",null,100,20,null,false,finishReason="stop",returnedModelId="anthropic/claude-haiku-5.5")
+                if(f.requestCount==1) ProviderChatOutcome.StreamedResponse(200,"无公开事实",null,100,20,null,false,finishReason="stop",returnedModelId="google/gemini-helium")
                 else requireNotNull(f.answerOutcome)
             }
             val (id,result)=f.send()
@@ -493,19 +516,19 @@ data: [DONE]
             assertTrue(body.toString().contains("image_url"))
             assertEquals(search,body.has("plugins"))
             assertFalse(body.has("tools"))
-            if(search) assertEquals("exa",body.getJSONArray("plugins").getJSONObject(0).getString("engine"))
+            if(search) assertEquals("native",body.getJSONArray("plugins").getJSONObject(0).getString("engine"))
             assertTrue(f.conversations.findById(id)!!.nodes.any {it.role==MessageRole.ASSISTANT && it.deliveryState==MessageDeliveryState.COMPLETE})
         }
     }
 
-    @Test fun `Haiku enabled search without execution proof retains answer and fee as incomplete`() = Fixture(
-        presetId=ModelPresetId.CLAUDE_HAIKU_5_5,webSearch=true,imageOnlyInput=true,
+    @Test fun `Helium enabled search without execution proof retains answer and fee as incomplete`() = Fixture(
+        presetId=ModelPresetId.GEMINI_HELIUM,webSearch=true,imageOnlyInput=true,
     ).use { f ->
         f.streamed=true; f.partialText="已收到的图片分析"
         f.answerOutcome=ProviderChatOutcome.StreamedResponse(200,"已收到的图片分析",null,100,20,ProviderReportedCost(120,"USD","test-receipt"),false,finishReason="stop",
-            returnedModelId="anthropic/claude-haiku-5.5")
+            returnedModelId="google/gemini-helium")
         f.providerFactory={ request ->
-            if(f.requestCount==1) ProviderChatOutcome.StreamedResponse(200,"无公开事实",null,100,20,null,false,finishReason="stop",returnedModelId="anthropic/claude-haiku-5.5")
+            if(f.requestCount==1) ProviderChatOutcome.StreamedResponse(200,"无公开事实",null,100,20,null,false,finishReason="stop",returnedModelId="google/gemini-helium")
             else requireNotNull(f.answerOutcome)
         }
         val (id,result)=f.send()

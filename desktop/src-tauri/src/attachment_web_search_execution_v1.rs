@@ -82,8 +82,8 @@ pub fn cache_fingerprint(parent: &TransportRequest) -> String {
     ))
 }
 pub const IMAGE_READING_VERSION: &str = "normal-chat-image-reading-v1";
-pub const IMAGE_READER_PRESET: &str = "CLAUDE_HAIKU_5_5";
-pub const IMAGE_READER_MODEL: &str = "anthropic/claude-haiku-5.5";
+pub const IMAGE_READER_PRESET: &str = crate::attachment_input_policy_v1::DOCUMENT_READER_PRESET;
+pub const IMAGE_READER_MODEL: &str = crate::attachment_input_policy_v1::DOCUMENT_READER_MODEL;
 pub fn reading_recipients(provider:&str,model:&str,route:&str,messages:&serde_json::Value)->Vec<crate::attachment_input_policy_v1::Recipient> {
     let mut result=Vec::new();
     if let Some(parts)=messages.as_array().into_iter().flatten().rev().find(|m|m["role"]=="user" && m["content"].as_str()!=Some(crate::chat_continuation_v1::INSTRUCTION)).and_then(|m|m["content"].as_array()) {
@@ -764,7 +764,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mercury_uses_haiku_for_current_images_and_keeps_mercury_final_identity() {
+    async fn mercury_uses_luna_for_current_images_and_keeps_mercury_final_identity() {
         for route in ["NONE","OPENROUTER_SERVER_TOOL"] {
             let mut input=parent("OPENROUTER","inception/mercury-3",route,0);
             input.messages=json!([{"role":"user","content":[{"type":"text","text":"核对图片"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]}]);

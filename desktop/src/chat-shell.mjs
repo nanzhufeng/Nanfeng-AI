@@ -274,7 +274,7 @@ export function compactModelName(value) {
 }
 
 const DAILY_COMPOSER_MODEL_IDS = Object.freeze([
-  'CLAUDE_SONNET_5_5', 'CLAUDE_HAIKU_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
+  'CLAUDE_SONNET_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
   'GLM_5_3_FLASH', 'QWEN_3_7_PLUS', 'GEMINI_HELIUM',
 ]);
 const DEEP_COMPOSER_MODEL_IDS = Object.freeze([
@@ -359,6 +359,7 @@ function renderComposerAddSheetFrame({ page = 'root', body }) {
  */
 const upgradedModelIds = Object.freeze({
   "inception/mercury-3": "MERCURY_3",
+  "anthropic/claude-haiku-5.5": "CLAUDE_HAIKU_5_5", "claude-haiku-5.5": "CLAUDE_HAIKU_5_5",
   "RELAYCORE_GPT_6_ASTRA": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6-astra": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6.2-astra": "RELAYCORE_GPT_6_2_ASTRA",
   "RELAYCORE_GEMINI_3_8_FLASH": "RELAYCORE_GEMINI_4_HYDROGEN", "gemini-3.8-flash": "RELAYCORE_GEMINI_4_HYDROGEN", "gemini-4-hydrogen": "RELAYCORE_GEMINI_4_HYDROGEN",
   "RELAYCORE_GEMINI_3_1_PRO": "RELAYCORE_GEMINI_4_CARBON", "gemini-3.1-pro": "RELAYCORE_GEMINI_4_CARBON", "gemini-4-carbon": "RELAYCORE_GEMINI_4_CARBON",
@@ -388,6 +389,7 @@ const currentComposerModelName = (value, modelId) => {
   if (modelId === 'GEMINI_4_NEON') return 'Gemini 4 Neon';
   if (modelId === 'GPT_6_2_SOL') return 'GPT-6.2 Sol';
   if (modelId === 'GEMINI_HELIUM') return 'Gemini Helium';
+  if (modelId === 'CLAUDE_HAIKU_5_5') return 'Claude Haiku 5.5（已下架）';
   return value === 'DeepSeek V4 Flash' ? 'DeepSeek V4.1 Flash' : value;
 };
 
@@ -421,7 +423,7 @@ export function desktopComposerModelCandidates(modelServiceSettings = [], p6gCan
   }).filter(item => item?.modelId
     && !reviewedIds.has(item.modelId)
     && item.modelId !== 'KIMI_K3'
-    && !['CLAUDE_FABLE_5_1', 'GPT_6_ASTRA', 'MERCURY_3', 'inception/mercury-3'].includes(item.modelId)
+    && !['CLAUDE_HAIKU_5_5', 'CLAUDE_FABLE_5_1', 'GPT_6_ASTRA', 'MERCURY_3', 'inception/mercury-3'].includes(item.modelId)
     && item.displayName !== 'Kimi K3'
     && item.providerFamily !== 'LOCAL'
     && item.providerId !== 'local-fixture'
@@ -978,7 +980,7 @@ export function renderChatFirstShell({
   const automaticModelLabel = automaticCandidate ? (relayCoreModel(automaticCandidate.id) ? `${relayCoreUiModelName(relayCoreModel(automaticCandidate.id))} · RC` : automaticCandidate.displayName) : '等待可用模型';
   // The composer has enough horizontal room on Desktop to show the catalog name
   // verbatim. Keep compactModelName for dense transcript metadata only.
-  const p6gLabel = manualModelId ? (relayCoreModel(manualModelId) ? relayCorePickerName(relayCoreModel(manualModelId)) : manualCandidate?.displayName || manualModelId) : automaticModelLabel;
+  const p6gLabel = manualModelId ? (relayCoreModel(manualModelId) ? relayCorePickerName(relayCoreModel(manualModelId)) : manualCandidate?.displayName || currentComposerModelName(manualModelId, manualModelId)) : automaticModelLabel;
   const relayCandidates = p6gCandidates.filter(item => item.available && relayCoreModel(item.modelId));
   const dailyCandidates = p6gCandidates.filter(item => item.available && !relayCoreModel(item.modelId) && (item.tiers || []).some(tier => ['FAST', 'BALANCED'].includes(tier)));
   const deepCandidates = p6gCandidates.filter(item => item.available && !relayCoreModel(item.modelId) && (item.tiers || []).some(tier => ['DEEP', 'APEX_REVIEW'].includes(tier)));

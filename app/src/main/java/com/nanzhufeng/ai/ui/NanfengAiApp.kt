@@ -2985,7 +2985,7 @@ private fun FeatureReviewSettingsCard() {
             Text("已确认保留：OpenRouter／官方模型和 RC 普通文字 Sol／Astra 使用自身联网；其余 RC 普通文字及全部 RC 附件由 OpenRouter GPT-6 Luna 协作 Exa Fast 搜索，再交回原选 RC 模型回答。入口：原发送与显式重试，不新增常驻按钮。",color=SecondaryText,style=MaterialTheme.typography.bodySmall)
             Text("理由：按渠道与材料限制检索次数、结果和摘录长度；发送流程核验 Luna／Exa 接收方和当前材料；对话界面去掉重复说明，逐事项保留真实来源，原模型、原渠道及费用分别记录。",color=SecondaryText,style=MaterialTheme.typography.labelSmall)
             Text("理由：避免只搜报告写法或遗漏后面的文件；来源对应事项。扫描件和媒体按模型能力或转写结果处理，不以截取或目录代替全文，无新增常驻按钮。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-            Text("建议保留：所有当前模型共用附件处理流程；原生支持的原件直接交原模型，本机无法完整读取的图片／PDF由已披露的 Haiku 5.5 · OpenRouter 识读，音视频由 Gemini 4 Argon · OpenRouter 识读，原选模型回答，按实际调用分别计费。沿用附件与发送入口，不新增常驻按钮；理由：避免文字接口拒收或混合附件遗漏，识读失败须停止，未知结果不自动重发。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("建议保留：所有当前模型共用附件处理流程；原生支持的原件直接交原模型，本机无法完整读取的图片／PDF由已披露的 GPT-6 Luna · OpenRouter 识读，音视频由 Gemini 4 Argon · OpenRouter 识读，原选模型回答，按实际调用分别计费。沿用附件与发送入口，不新增常驻按钮；理由：避免文字接口拒收或混合附件遗漏，识读失败须停止，未知结果不自动重发。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：日常档加入 Mercury 3，经 OpenRouter，紧接 Luna，沿用原选模入口。理由：便于日常调用与外屏辨认；设置和历史归因保留完整身份，无新增常驻按键。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("深度档保留高阶通用推理入口，Gemini 4 Neon 接替 Argon，用于复杂分析与深度对话。沿用选模与模型设置，Argon 继续用于音视频识读。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("保留 Sol 深度入口。OpenRouter 与 RelayCore 使用 GPT-6.2 Sol，沿用现有模型选择和设置。理由是让原 Sol 选择接续新版本，历史回答仍显示原模型。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)

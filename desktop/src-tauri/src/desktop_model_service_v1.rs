@@ -413,9 +413,9 @@ pub const PRESETS: [PresetDescriptor; 41] = [
         provider_id: "OPENROUTER",
         model_id: "anthropic/claude-haiku-5.5",
         display_name: "Claude Haiku 5.5",
-        description: "快速处理高频、轻量任务。",
+        description: "已下架，供历史记录识别。",
         family: "Anthropic · OpenRouter",
-        chat_selectable: true,
+        chat_selectable: false,
     },
     PresetDescriptor {
         id: "GPT_6_2_SOL",
@@ -753,7 +753,7 @@ pub fn current_preset_id(value: &str) -> &str {
     match value {
         "CLAUDE_OPUS_5" => "CLAUDE_OPUS_5_5",
         "CLAUDE_SONNET_5" => "CLAUDE_SONNET_5_5",
-        "CLAUDE_HAIKU_4_5" => "CLAUDE_HAIKU_5_5",
+        "CLAUDE_HAIKU_4_5" | "anthropic/claude-haiku-5.5" | "claude-haiku-5.5" => "CLAUDE_HAIKU_5_5",
         "inception/mercury-3" => "MERCURY_3",
         "RELAYCORE_GPT_6_1_SOL" | "gpt-6.1-sol" => "RELAYCORE_GPT_6_2_SOL",
         "RELAYCORE_GPT_6_ASTRA" | "gpt-6-astra" | "gpt-6.2-astra" => "RELAYCORE_GPT_6_2_ASTRA",
@@ -793,6 +793,19 @@ fn published_claude_aliases_preserve_model_and_provider_boundaries() {
     assert_ne!(canonical_relay_model_id("RELAYCORE_CLAUDE","claude-sonnet-5.6"),"claude-sonnet-5-5");
 }
 
+#[cfg(test)]
+#[test]
+fn haiku_remains_readable_but_cannot_be_selected_or_probed() {
+    for identity in ["CLAUDE_HAIKU_4_5", "CLAUDE_HAIKU_5_5", "anthropic/claude-haiku-5.5"] {
+        assert!(validate_stored_configuration("OPENROUTER", identity).is_ok());
+        assert!(validate_configuration("OPENROUTER", identity).is_err());
+        assert!(connection_test_preset("OPENROUTER", identity).is_err());
+    }
+    let historical = chat_presets().into_iter().find(|preset| preset.id == "CLAUDE_HAIKU_5_5").unwrap();
+    assert_eq!(historical.model_id, "anthropic/claude-haiku-5.5");
+    assert!(!historical.chat_selectable);
+}
+
 pub fn preset(provider_id: &str, preset_id: &str) -> Result<PresetDescriptor, String> {
     let preset_id = current_preset_id(preset_id);
     presets_for(provider_id)?
@@ -811,7 +824,6 @@ fn october_catalog_migrates_old_selections_and_excludes_them_from_new_choices() 
     for (old, new, model) in [
         ("CLAUDE_OPUS_5", "CLAUDE_OPUS_5_5", "anthropic/claude-opus-5.5"),
         ("CLAUDE_SONNET_5", "CLAUDE_SONNET_5_5", "anthropic/claude-sonnet-5.5"),
-        ("CLAUDE_HAIKU_4_5", "CLAUDE_HAIKU_5_5", "anthropic/claude-haiku-5.5"),
         ("GPT_5_6_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
         ("GEMINI_4_ARGON", "GEMINI_4_NEON", "google/gemini-4-neon"),
         ("GPT_6_1_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
@@ -837,7 +849,7 @@ pub fn validate_configuration(provider_id: &str, preset_id: &str) -> Result<(), 
 // A previously selected, withdrawn model remains readable in settings. Only the active
 // preset path can save a new choice, test a connection, or authorize an ordinary send.
 pub fn validate_stored_configuration(provider_id: &str, preset_id: &str) -> Result<(), String> {
-    if provider_id == "OPENROUTER" && matches!(preset_id, "MERCURY_3" | "inception/mercury-3") {
+    if provider_id == "OPENROUTER" && matches!(current_preset_id(preset_id), "MERCURY_3" | "CLAUDE_HAIKU_5_5") {
         return Ok(());
     }
     validate_configuration(provider_id, preset_id)

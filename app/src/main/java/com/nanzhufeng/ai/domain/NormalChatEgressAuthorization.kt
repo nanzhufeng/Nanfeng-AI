@@ -44,9 +44,9 @@ data class NormalChatEgressAuthorization(
     }
 
     companion object {
-        // v4 adds Exa as the search recipient behind the disclosed OpenRouter Luna stage.
-        // Historical v3 receipts remain audit data, never authorization for this new egress.
-        const val DISCLOSURE_VERSION = "normal-chat-egress-v4"
+        // v5 binds GPT-6 Luna as the current auxiliary image/PDF reader.
+        // Earlier receipts remain readable as historical audit data.
+        const val DISCLOSURE_VERSION = "normal-chat-egress-v5"
         const val LEGACY_DISCLOSURE_VERSION = "normal-chat-egress-v1"
 
         fun forUserSend(draft: ConversationDraft, approvedAtEpochMs: Long, selectedModelId: String?, routing: NormalChatRoutingSnapshot): NormalChatEgressAuthorization {

@@ -2,6 +2,8 @@
 
 ## Current
 
+- 2026-12-20 Android 与 macOS 1.0.55 已下架 Claude Haiku 5.5。双端同签名覆盖、启动和数据连续性回读通过。[交付说明](CURRENT_HANDOFF.md#2026-12-20-android-与-macos-1055) · [GitHub 1.0.55](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.55)
+
 - 2026-12-20 Android 和 macOS 1.0.54 在原 OpenRouter 日常位置使用 Gemini Helium。Android 侧栏随拖动渐显渐隐，松手后按速度收尾。双端正式包均已同签名覆盖安装，启动与数据回读通过。 [交付说明](CURRENT_HANDOFF.md#2026-12-20-android-与-macos-1054)
 
 - 2026-12-19 Mac 1.0.53 修复搜索分页、输入和附件预览，并将内容相同的附件按一张卡片显示，保留各处来源。原签名覆盖、冷启动、数据指纹和实际图片及文件搜索已核对。[Mac 搜索复盘与验收](verification/2026-12-19-mac-search-review/REPORT.md)

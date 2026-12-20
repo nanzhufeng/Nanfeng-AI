@@ -1,7 +1,7 @@
 import { createLunaRetrievalGrant } from './relaycore-models.mjs';
 export const ATTACHMENT_READING_VERSION = 'normal-chat-attachment-reading-v2';
 const readers = {
-  document: {providerId:'OPENROUTER',presetId:'CLAUDE_HAIKU_5_5',modelId:'anthropic/claude-haiku-5.5',label:'Haiku 5.5 · OpenRouter'},
+  document: {providerId:'OPENROUTER',presetId:'GPT_6_LUNA',modelId:'openai/gpt-6-luna',label:'GPT-6 Luna · OpenRouter'},
   media: {providerId:'OPENROUTER',presetId:'GEMINI_4_ARGON',modelId:'google/gemini-4-argon',label:'Gemini 4 Argon · OpenRouter'},
 };
 export function attachmentAnswerModel(settings, presetId) {

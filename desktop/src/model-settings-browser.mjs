@@ -9,7 +9,6 @@ export const MODEL_SETTINGS_PURPOSES = Object.freeze({
   RELAYCORE_OPUS_5_5: '深度推理 · 复杂分析与代码',
   CLAUDE_SONNET_5_5: '日常对话 · 写作与代码',
   RELAYCORE_SONNET_5_5: '日常对话 · 写作与代码',
-  CLAUDE_HAIKU_5_5: '快速回复 · 高频轻量任务',
   GPT_6_2_SOL: '专业分析 · 工程与复杂任务',
   RELAYCORE_GPT_6_2_SOL: '专业分析 · 工程与复杂任务',
   GPT_6_1_TERRA: '日常工作 · 图像理解与代码',

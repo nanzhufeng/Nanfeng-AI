@@ -54,7 +54,6 @@ test('C05 daily candidates show the section title and runtime Provider plus live
   for (const token of [
     '选择具体模型',
     'Claude Sonnet 5.5',
-    'Claude Haiku 5.5',
     'DeepSeek V4.1 Flash',
     'GPT-6 Luna',
     'GLM-5.3 Flash',

@@ -100,7 +100,7 @@ class OctoberModelUpgradeTest {
     }
     @Test fun `current menus contain new daily models and Sol immediately before DeepSeek Pro`() {
         val daily = ComposerModelRoutingCatalog.daily.flatMap { it.routes }.map { it.name }
-        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_5_5", "GPT_6_LUNA", "GEMINI_HELIUM")))
+        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_5", "GPT_6_LUNA", "GEMINI_HELIUM")))
         assertFalse(daily.contains("GEMINI_3_8_FLASH"))
         assertFalse(daily.contains("GEMINI_4_HYDROGEN"))
         assertEquals("Gemini 3.8", composerModelShortNameForUser("Gemini 3.8 Flash"))

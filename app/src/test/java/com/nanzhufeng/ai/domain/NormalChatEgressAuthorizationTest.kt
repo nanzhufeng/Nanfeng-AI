@@ -60,8 +60,9 @@ class NormalChatEgressAuthorizationTest {
         assertFalse(approval.allowsRecipient(ComposerModelRoutingCatalog.deep.first().routes.first(), ProviderId.OPENROUTER, "other-model"))
         assertThrows(IllegalArgumentException::class.java) { approval.copy(disclosureVersion = NormalChatEgressAuthorization.LEGACY_DISCLOSURE_VERSION) }
         assertThrows(IllegalArgumentException::class.java) { approval.copy(disclosureVersion = "normal-chat-egress-v2") }
-        assertEquals("normal-chat-egress-v4",approval.disclosureVersion)
+        assertEquals("normal-chat-egress-v5",approval.disclosureVersion)
         assertThrows(IllegalArgumentException::class.java) { approval.copy(disclosureVersion = "normal-chat-egress-v3") }
+        assertThrows(IllegalArgumentException::class.java) { approval.copy(disclosureVersion = "normal-chat-egress-v4") }
         assertThrows(IllegalArgumentException::class.java) { approval.copy(recipientPresets = emptyList()) }
     }
 

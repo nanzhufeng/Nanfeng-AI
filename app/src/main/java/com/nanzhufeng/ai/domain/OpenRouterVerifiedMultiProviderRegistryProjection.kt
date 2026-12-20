@@ -21,12 +21,10 @@ object DirectV1OpenRouterLogicalModelMappings {
             setOf(
                 ModelPresetId.CLAUDE_OPUS_5_5,
                 ModelPresetId.CLAUDE_SONNET_5_5,
-                ModelPresetId.CLAUDE_HAIKU_5_5,
                 ModelPresetId.CLAUDE_FABLE_5,
                 ModelPresetId.CLAUDE_FABLE_5_1,
                 ModelPresetId.CLAUDE_OPUS_5,
                 ModelPresetId.CLAUDE_SONNET_5,
-                ModelPresetId.CLAUDE_HAIKU_4_5,
             ),
         ),
     )

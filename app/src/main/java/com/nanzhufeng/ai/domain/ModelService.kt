@@ -89,6 +89,7 @@ object NanfengModelServiceCatalog {
             displayName = "Claude Haiku 5.5",
             description = "快速处理高频、轻量任务。",
             modelFamilyHint = "Anthropic",
+            usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.GPT_6_2_SOL,
@@ -382,7 +383,6 @@ object NanfengModelServiceCatalog {
             ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_LUNA,
-            ModelPresetId.CLAUDE_HAIKU_5_5,
             ModelPresetId.GPT_6_2_SOL,
             ModelPresetId.CLAUDE_OPUS_5_5,
             ModelPresetId.GEMINI_HELIUM,
@@ -405,7 +405,6 @@ object NanfengModelServiceCatalog {
             ModelPresetId.GPT_6_2_SOL,
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_LUNA,
-            ModelPresetId.CLAUDE_HAIKU_5_5,
             ModelPresetId.GEMINI_HELIUM,
         ),
         AutoTask.ATTACHMENT to listOf(
@@ -421,7 +420,6 @@ object NanfengModelServiceCatalog {
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_2_SOL,
             ModelPresetId.CLAUDE_OPUS_5_5,
-            ModelPresetId.CLAUDE_HAIKU_5_5,
         ),
     )
 

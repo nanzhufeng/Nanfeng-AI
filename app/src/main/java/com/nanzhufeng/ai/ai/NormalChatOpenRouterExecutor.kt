@@ -48,6 +48,7 @@ import com.nanzhufeng.ai.domain.VerifyOpenRouterRegistryUseCase
 import com.nanzhufeng.ai.domain.PrivateAttachmentRepository
 import com.nanzhufeng.ai.domain.PrivateAttachmentStore
 import com.nanzhufeng.ai.domain.AttachmentReadResult
+import com.nanzhufeng.ai.domain.AttachmentInputPolicy
 import com.nanzhufeng.ai.domain.NormalChatSendAttempt
 import com.nanzhufeng.ai.domain.NormalChatSendAttemptId
 import com.nanzhufeng.ai.domain.NormalChatSendAttemptStatus
@@ -325,7 +326,7 @@ class NormalChatOpenRouterExecutor(
         } ?: false
 
     private fun originalRetryPreset(attempt: NormalChatSendAttempt): ModelPresetId? =
-        NanfengModelServiceCatalog.presets.asSequence().map { it.id }
+        NanfengModelServiceCatalog.chatPresets.asSequence().map { it.id }
             .firstOrNull { presetId ->
                 NanfengModelServiceCatalog.providerFor(presetId) == attempt.providerId &&
                     (modelResolver.resolve(presetId) as? ResolvedModelResult.Resolved)?.model?.modelId?.let { RelayCoreModels.sameApiModel(attempt.providerId,it,attempt.modelId) } == true
@@ -685,7 +686,10 @@ class NormalChatOpenRouterExecutor(
             is ChatAttachmentBridgeResult.Ready -> result
             is ChatAttachmentBridgeResult.Failed -> return OneResult.Blocked(Code.ATTACHMENT_MODEL_UNSUPPORTED)
         }
-        val readingGroups=bridged.readingAttachments.groupBy { requireNotNull(com.nanzhufeng.ai.domain.AttachmentInputPolicy.readerFor(it.mimeType)) }
+        val readingGroups = bridged.readingAttachments.groupBy { requireNotNull(AttachmentInputPolicy.readerFor(it.mimeType)) }
+        if (existingAttempt != null && AttachmentInputPolicy.documentReader in readingGroups &&
+            existingAttempt.egressDisclosureVersion != NormalChatEgressAuthorization.DISCLOSURE_VERSION
+        ) return OneResult.Blocked(Code.RECOVERY_MODEL_CHANGED)
         val readingModels=readingGroups.keys.associateWith { reader ->
             (modelResolver.resolve(reader.preset) as? ResolvedModelResult.Resolved)?.model
                 ?.takeIf {it.providerId==ProviderId.OPENROUTER && it.modelId==reader.modelId}
@@ -694,7 +698,7 @@ class NormalChatOpenRouterExecutor(
         val readingConfig=if(readingGroups.isNotEmpty()) configuration.execute(ProviderId.OPENROUTER) else null
         if(readingGroups.isNotEmpty() && (readingConfig?.settings?.enabled!=true || !credentials.hasCredential(ProviderId.OPENROUTER))) return OneResult.Blocked(Code.WEB_SEARCH_COMPANION_NOT_CONFIGURED)
         for((reader,files) in readingGroups) {
-            if(files.any {!com.nanzhufeng.ai.domain.AttachmentInputPolicy.acceptsNative(requireNotNull(readingModels[reader]),it.mimeType)}) return OneResult.Blocked(Code.ATTACHMENT_MODEL_UNSUPPORTED)
+            if(files.any {!AttachmentInputPolicy.acceptsNative(requireNotNull(readingModels[reader]),it.mimeType)}) return OneResult.Blocked(Code.ATTACHMENT_MODEL_UNSUPPORTED)
             if(authorization?.allowsRecipient(reader.preset,ProviderId.OPENROUTER,reader.modelId)!=true) return OneResult.Blocked(Code.EGRESS_AUTHORIZATION_REQUIRED)
         }
         val auxiliaryReadingRequired=readingGroups.isNotEmpty()
@@ -705,7 +709,7 @@ class NormalChatOpenRouterExecutor(
         val systemFact = listOfNotNull(
             systemFactForRequest(requestOptions, experience, fulfilledAnalysisMode, userMessage, isFirstAssistantReply),
             attachmentFact.takeIf { attachments.isNotEmpty() },
-            com.nanzhufeng.ai.domain.AttachmentInputPolicy.ANSWER_MATERIAL_INSTRUCTION.takeIf { auxiliaryReadingRequired },
+            AttachmentInputPolicy.ANSWER_MATERIAL_INSTRUCTION.takeIf { auxiliaryReadingRequired },
             AttachmentWebSearchPlan.ANSWER_INSTRUCTION.takeIf { attachments.isNotEmpty() && requestOptions.liveWebSearch },
             if(requestOptions.liveWebSearch && !attachmentRetrievalRequired) AttachmentWebSearchPlan.build(bridged.searchText).answerScopeInstruction() else null,
         ).joinToString("\n\n")

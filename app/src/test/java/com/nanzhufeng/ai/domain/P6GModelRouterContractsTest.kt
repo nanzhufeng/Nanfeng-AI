@@ -139,7 +139,7 @@ class P6GModelRouterContractsTest {
 
     @Test fun `composer picker preserves the approved daily and deep ordering`() {
         assertEquals(
-            listOf("Claude Sonnet 5.5", "Claude Haiku 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini Helium"),
+            listOf("Claude Sonnet 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini Helium"),
             ComposerModelRoutingCatalog.daily.map { it.label },
         )
         assertEquals(
@@ -172,6 +172,14 @@ class P6GModelRouterContractsTest {
         assertEquals("Kimi K3", composerModelShortNameForUser("Kimi K3"))
     }
 
+    @Test fun `retired Haiku preserves the saved choice without offering it for a new send`() {
+        val id = "logical:daily:claude-haiku"
+        assertTrue(ComposerModelRoutingCatalog.isRetired(id))
+        assertEquals(listOf(ModelPresetId.CLAUDE_HAIKU_5_5), ComposerModelRoutingCatalog.choice(id).routes)
+        assertFalse(ComposerModelRoutingCatalog.choices.any { it.id == id })
+        assertFalse(NanfengModelServiceCatalog.chatPresets.any { it.id == ModelPresetId.CLAUDE_HAIKU_5_5 })
+    }
+
     @Test fun `legacy provider and route decorations normalize to the curated model name`() {
         assertEquals("GPT-5.6 Terra", modelDisplayNameForUser("模型：GPT-5.6 Terra · OpenRouter"))
         assertEquals("Gemini 3.7 Flash", modelDisplayNameForUser("Google: Gemini 3.7 Flash · OpenRouter"))
@@ -182,8 +190,8 @@ class P6GModelRouterContractsTest {
         assertEquals(ModelPresetId.RELAYCORE_GPT_6_2_SOL, AutoModelRouter.resolve(AutoRoutingFacts()))
         assertEquals(ModelPresetId.QWEN_3_7_PLUS, AutoModelRouter.resolve(AutoRoutingFacts(hasAttachment = true, requiresComplexReasoning = true)))
         assertEquals(ModelPresetId.RELAYCORE_GPT_6_2_ASTRA, AutoModelRouter.resolve(AutoRoutingFacts(requiresComplexReasoning = true)))
-        assertEquals(19, AutoModelRouter.candidates(AutoRoutingFacts()).toSet().size)
-        assertEquals(13, AutoModelRouter.candidates(AutoRoutingFacts(hasAttachment = true)).toSet().size)
+        assertEquals(18, AutoModelRouter.candidates(AutoRoutingFacts()).toSet().size)
+        assertEquals(12, AutoModelRouter.candidates(AutoRoutingFacts(hasAttachment = true)).toSet().size)
         assertFalse(AutoModelRouter.candidates(AutoRoutingFacts(hasAttachment = true)).any { it.name.startsWith("RELAYCORE_") })
     }
 

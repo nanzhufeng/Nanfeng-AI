@@ -58,11 +58,11 @@ class P2ModelServiceContractsTest {
         val result = save.execute(
             ProviderId.OPENROUTER,
             enabled = true,
-            presetId = ModelPresetId.CLAUDE_HAIKU_5_5,
+            presetId = ModelPresetId.CLAUDE_SONNET_5_5,
             replacementCredential = "test-key-not-real",
         ) as SaveModelServiceConfigurationResult.Saved
 
-        assertEquals(ModelPresetId.CLAUDE_HAIKU_5_5, result.configuration.settings.presetId)
+        assertEquals(ModelPresetId.CLAUDE_SONNET_5_5, result.configuration.settings.presetId)
         assertEquals(CredentialState.STORED, result.configuration.credentialState)
         assertTrue(result.configuration.settings.enabled)
         assertEquals("test-key-not-real", credentials.value?.concatToString())
@@ -81,18 +81,18 @@ class P2ModelServiceContractsTest {
 
     @Test fun `model selection immediately persists without a Key and leaves enabled unchanged`() {
         settings.save(ProviderSettings(ProviderId.OPENROUTER, false, ModelPresetId.CLAUDE_SONNET_5_5))
-        val result = save.setPreset(ProviderId.OPENROUTER, ModelPresetId.CLAUDE_HAIKU_5_5) as SaveModelServiceConfigurationResult.Saved
-        assertEquals(ModelPresetId.CLAUDE_HAIKU_5_5, load.execute()!!.settings.presetId)
+        val result = save.setPreset(ProviderId.OPENROUTER, ModelPresetId.CLAUDE_SONNET_5_5) as SaveModelServiceConfigurationResult.Saved
+        assertEquals(ModelPresetId.CLAUDE_SONNET_5_5, load.execute()!!.settings.presetId)
         assertFalse(result.configuration.settings.enabled)
         assertNull(credentials.value)
         assertEquals(SaveModelServiceConfigurationResult.Rejected(AiTaskError.ProviderConfigurationInvalid), save.setPreset(ProviderId.ZHIPU, ModelPresetId.GLM_OCR))
     }
     @Test fun `saving a Key never writes or changes the selected model or platform switch`() {
-        save.setPreset(ProviderId.OPENROUTER, ModelPresetId.CLAUDE_HAIKU_5_5)
+        save.setPreset(ProviderId.OPENROUTER, ModelPresetId.CLAUDE_SONNET_5_5)
         val before = settings.writes
         val result = save.saveCredential(ProviderId.OPENROUTER, "synthetic-key-only") as SaveModelServiceConfigurationResult.Saved
         assertEquals(before, settings.writes)
-        assertEquals(ModelPresetId.CLAUDE_HAIKU_5_5, result.configuration.settings.presetId)
+        assertEquals(ModelPresetId.CLAUDE_SONNET_5_5, result.configuration.settings.presetId)
         assertFalse(result.configuration.settings.enabled)
         assertEquals("synthetic-key-only", credentials.value!!.concatToString())
     }
@@ -157,10 +157,10 @@ class P2ModelServiceContractsTest {
     fun `saving settings with a blank key keeps the existing secure credential`() {
         save.execute(ProviderId.OPENROUTER, true, ModelPresetId.GPT_6_LUNA, "test-key-not-real")
 
-        val result = save.execute(ProviderId.OPENROUTER, true, ModelPresetId.CLAUDE_HAIKU_5_5, null)
+        val result = save.execute(ProviderId.OPENROUTER, true, ModelPresetId.CLAUDE_SONNET_5_5, null)
             as SaveModelServiceConfigurationResult.Saved
 
-        assertEquals(ModelPresetId.CLAUDE_HAIKU_5_5, result.configuration.settings.presetId)
+        assertEquals(ModelPresetId.CLAUDE_SONNET_5_5, result.configuration.settings.presetId)
         assertEquals(CredentialState.STORED, result.configuration.credentialState)
         assertEquals("test-key-not-real", credentials.value?.concatToString())
     }

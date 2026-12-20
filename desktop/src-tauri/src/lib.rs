@@ -13714,6 +13714,9 @@ impl DesktopWorkspaceStore {
         };
         let selected = if let Some(override_id) = override_id {
             let override_id = canonical_desktop_model_choice(&override_id);
+            if override_id == "CLAUDE_HAIKU_5_5" {
+                return Err(json_error("Claude Haiku 5.5 已下架，请重新选择模型。"));
+            }
             presets
                 .iter()
                 .find(|preset| preset.id == override_id || preset.model_id == override_id)
@@ -15075,6 +15078,9 @@ impl DesktopWorkspaceStore {
             .requested_model_id
             .clone()
             .ok_or_else(|| json_error("重试模型缺失"))?;
+        if provider_id == "OPENROUTER" && desktop_model_service_v1::current_preset_id(&model_id) == "CLAUDE_HAIKU_5_5" {
+            return Err(json_error("原模型 Claude Haiku 5.5 已下架，请选择其他模型后重新发送。"));
+        }
         // Keep the original Attempt ID snapshot; this explicit retry sends the verified same-group alias.
         let model_id = desktop_model_service_v1::canonical_relay_model_id(&provider_id,&model_id).to_owned();
         let idempotency_key: String = transaction
@@ -25232,9 +25238,9 @@ mod tests {
     #[test]
     fn credential_only_save_preserves_the_current_model_and_enabled_state_after_reopen() {
         let (_directory, store, _) = imported_store();
-        let selected = store.save_desktop_model_service_setting_record("OPENROUTER", false, "CLAUDE_HAIKU_5_5", 0).unwrap();
+        let selected = store.save_desktop_model_service_setting_record("OPENROUTER", false, "CLAUDE_SONNET_5_5", 0).unwrap();
         let saved = store.save_desktop_model_service_setting_record_guarded("OPENROUTER", None, "CLAUDE_OPUS_5_5", selected.revision, true, || Ok(())).unwrap();
-        assert_eq!(saved.preset_id, "CLAUDE_HAIKU_5_5");
+        assert_eq!(saved.preset_id, "CLAUDE_SONNET_5_5");
         assert!(!saved.enabled);
         let reopened = DesktopWorkspaceStore::open(store.root.clone()).unwrap();
         let record = reopened.read_desktop_model_service_setting_records().unwrap().into_iter().find(|r| r.provider_id == "OPENROUTER").unwrap();
@@ -29129,6 +29135,29 @@ mod tests {
         assert_eq!(retry.projection.attempt_id,*id);
         let key:String=store.connection().unwrap().query_row("SELECT idempotency_key FROM desktop_ordinary_chat_attempts WHERE attempt_id=?1",[id],|r|r.get(0)).unwrap();
         assert_eq!(key,prepared.idempotency_key);
+    }
+
+    #[test]
+    fn a_frozen_haiku_attempt_keeps_its_identity_and_cannot_retry() {
+        let (_directory,store,imported)=imported_store();
+        let conversation=&imported.exchange["conversations"][0];
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs {
+            workspace_id:imported.summary.id.clone(),conversation_id:conversation["id"].as_str().map(ToOwned::to_owned),
+            project_id:None,expected_revision:conversation["revision"].as_u64(),text:"synthetic query".into(),
+            attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:None,egress_authorization:None,
+        },Some("http://127.0.0.1:1/chat/completions")).unwrap();
+        let id=&prepared.projection.attempt_id;
+        store.update_ordinary_chat_message(id,"saved checkpoint","UNKNOWN",None,None,Some("NETWORK")).unwrap();
+        let connection=store.connection().unwrap();
+        connection.execute(
+            "UPDATE desktop_ordinary_chat_attempts SET provider_id='OPENROUTER',requested_model_id='anthropic/claude-haiku-5.5' WHERE attempt_id=?1",
+            [id],
+        ).unwrap();
+        let result=store.prepare_ordinary_chat_retry(id,None);
+        assert!(result.err().is_some_and(|error| error.contains("Claude Haiku 5.5 已下架")));
+        let prior=DesktopWorkspaceStore::ordinary_chat_projection(&connection,id).unwrap();
+        assert_eq!(prior.state,"UNKNOWN");
+        assert_eq!(prior.requested_model_id.as_deref(),Some("anthropic/claude-haiku-5.5"));
     }
 
     #[test]

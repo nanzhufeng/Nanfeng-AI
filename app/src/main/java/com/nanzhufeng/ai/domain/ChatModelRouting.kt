@@ -34,7 +34,6 @@ object ComposerModelRoutingCatalog {
     val auto = ComposerModelChoice("${PREFIX}auto", ComposerModelSlot.AUTO, "自动", listOf(ModelPresetId.DEEPSEEK_V4_FLASH))
     val daily = listOf(
         ComposerModelChoice("${PREFIX}daily:claude-sonnet", ComposerModelSlot.DAILY, "Claude Sonnet 5.5", listOf(ModelPresetId.CLAUDE_SONNET_5_5)),
-        ComposerModelChoice("${PREFIX}daily:claude-haiku", ComposerModelSlot.DAILY, "Claude Haiku 5.5", listOf(ModelPresetId.CLAUDE_HAIKU_5_5)),
         ComposerModelChoice("${PREFIX}daily:deepseek-flash", ComposerModelSlot.DAILY, "DeepSeek V4.1 Flash", listOf(ModelPresetId.DEEPSEEK_V4_FLASH)),
         ComposerModelChoice("${PREFIX}daily:gpt-6.1-terra", ComposerModelSlot.DAILY, "GPT-6.1 Terra", listOf(ModelPresetId.GPT_6_1_TERRA)),
         ComposerModelChoice("${PREFIX}daily:gpt-luna", ComposerModelSlot.DAILY, "GPT-6 Luna", listOf(ModelPresetId.GPT_6_LUNA)),
@@ -63,6 +62,7 @@ object ComposerModelRoutingCatalog {
     // Preserve the persisted legacy ID so it fails visibly at the exact-model gate instead of
     // silently falling through to Auto and sending the user's message to another model.
     private val retired = listOf(
+        ComposerModelChoice("${PREFIX}daily:claude-haiku", ComposerModelSlot.DAILY, "Claude Haiku 5.5（已下架）", listOf(ModelPresetId.CLAUDE_HAIKU_5_5)),
         ComposerModelChoice("${PREFIX}daily:mercury-3", ComposerModelSlot.DAILY, "Mercury 3", listOf(ModelPresetId.MERCURY_3)),
         ComposerModelChoice("${PREFIX}deep:claude-fable-5.1", ComposerModelSlot.DEEP, "Claude Fable 5.1", listOf(ModelPresetId.CLAUDE_FABLE_5_1)),
         ComposerModelChoice("${PREFIX}deep:gpt-astra", ComposerModelSlot.DEEP, "GPT-6 Astra", listOf(ModelPresetId.GPT_6_ASTRA)),

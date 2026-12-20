@@ -204,7 +204,7 @@ attempt identity、新费用确认和新的未勾选确认框。
 
 ## 当前Luna辅助接收方授权
 
-Android当前发送授权为`normal-chat-egress-v4`，在共享发送版本中明确包含Luna协作Exa接收方语义；精确auxiliaryRecipientModelIds将当前Luna预设、Provider/API ID与原回答模型、文字及附件身份／hash同时纳入发送指纹，后台Intent完整传递该版本及映射。旧v3/native、Sol辅助映射或旧独立服务授权不能放行新Exa路径；历史Attempt及账本仍保留原授权版本，只读兼容不扩大外发。正常发送与显式重试生成当前材料授权，不新增重复确认。
+Android 当前发送授权为 `normal-chat-egress-v5`。此版绑定图片及 PDF 的辅助识读接收方 GPT-6 Luna，并保留 Luna 协作 Exa 的接收方语义。辅助模型预设、Provider/API ID、回答模型、文字及附件身份和散列共同纳入发送指纹，后台 Intent 完整传递授权版本及接收方映射。历史 Attempt 和账本保留原授权版本。Android 旧版本的回执涉及当前图片或 PDF 辅助识读时，需重新发送才能调用新的识读接收方。Mac 附件授权按精确模型 ID 比对，旧 Haiku 授权无法用于 Luna。
 
 Mac的Luna／Exa receipt版本为`normal-chat-luna-exa-search-v2`，包含`OPENROUTER / GPT_6_LUNA / openai/gpt-6-luna`和`SHA256(JSON([trim后的本次文字,排序后的不可变附件ID]))`。外层发送与独立retrievalRecipient均核验当前版本，旧`normal-chat-luna-search-v1`不能放行Exa。正常发送在读Key／建立连接前核验；显式重试绑定原文字及原附件，不使用后来编辑的草稿。无receipt、旧版本、模型或材料变化均拒绝，不能靠读取兼容扩大外发。普通自身联网沿用原发送语义，不增设弹窗或常驻按键。来源、失败与计量唯一正文见[C12](C12_MODEL_NETWORK_PARITY_CONTRACT.md)。
 

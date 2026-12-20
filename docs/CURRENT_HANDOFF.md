@@ -2,6 +2,14 @@
 
 > 当前合同读取门 · [合同索引](contracts/CONTRACT_INDEX.md) · [治理](CONTRACT_GOVERNANCE_CURRENT.md) · [项目状态](PROJECT_STATUS.md)。
 
+## 2026-12-20 Android 与 macOS 1.0.55
+
+Android 与 macOS 下架 Claude Haiku 5.5。手动选模、Auto、计划任务和旧请求重试停止该模型调用。旧模型身份仍可在历史回复与账单中查看。需要辅助识读的图片与 PDF 由 OpenRouter GPT-6 Luna 读取。规则见 [模型合同](P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md) 和 [发送授权](P3J_NORMAL_CHAT_EXPLICIT_EGRESS_CONFIRMATION_CONTRACT.md)。
+
+Android 1.0.55（119）正式签名 APK 通过 Release 构建与 Lint。OPPO 原签名覆盖后回读 APK 字节、首装时间、应用 UID 与数据目录身份。macOS 以原 Apple Development 签名覆盖，应用启动后 CHAT、WORK、用量库的目录和关键数据指纹一致。
+
+[GitHub 1.0.55](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.55) 对应已覆盖验证的冻结包。发版源码与 998 项冻结输入逐文件匹配。Android APK 的嵌入构建标记沿用封包时的底层基线 `de703a871c16`。附件识读与实际 Provider 回答留待真实使用验证。
+
 ## 2026-12-20 Android 与 macOS 1.0.54
 
 双端 OpenRouter 日常档和 Auto 中的原 Gemini 候选使用 `google/gemini-helium`。旧 OpenRouter Hydrogen 当前选项升级到 Helium，已保存的历史身份和冻结调用按原值读取。RelayCore 普通 Gemini 分组继续使用 Hydrogen。现行规则见 [P6-G](P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md) 与 [RelayCore](RELAYCORE_MODEL_CURRENT_CONTRACT.md)。
