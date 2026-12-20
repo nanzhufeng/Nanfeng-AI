@@ -87,9 +87,11 @@ class UnifiedModelResolver(
             ?: ResolvedModelResult.Unavailable("模型档案不存在或已失效。")
         return when (val value = registry.resolve(provider, presetId)) {
             is ModelRegistryResolution.Resolved -> ResolvedModelResult.Resolved(value.model.let { descriptor ->
-                val maxOutputTokens = if (presetId == ModelPresetId.GEMINI_4_HYDROGEN || presetId == ModelPresetId.GEMINI_4_NEON) {
-                    (descriptor.maxOutputTokens ?: GEMINI_SYNC_OUTPUT_LIMIT).coerceAtMost(GEMINI_SYNC_OUTPUT_LIMIT)
-                } else descriptor.maxOutputTokens
+                val maxOutputTokens = when (presetId) {
+                    ModelPresetId.GEMINI_4_HYDROGEN, ModelPresetId.GEMINI_HELIUM, ModelPresetId.GEMINI_4_NEON ->
+                        (descriptor.maxOutputTokens ?: GEMINI_SYNC_OUTPUT_LIMIT).coerceAtMost(GEMINI_SYNC_OUTPUT_LIMIT)
+                    else -> descriptor.maxOutputTokens
+                }
                 withObservedHealth(ResolvedModel(provider, descriptor.id, NanfengModelServiceCatalog.preset(presetId).displayName, descriptor.capabilities.copy(
                     supportsPdf = "pdf" in descriptor.inputModalities || "file" in descriptor.inputModalities,
                     supportsVideo = "video" in descriptor.inputModalities,
@@ -169,6 +171,7 @@ private object OpenRouterColdStartTextFallback {
         ModelPresetId.GROK_4_6_HIGH to "x-ai/grok-4.6",
         ModelPresetId.GEMINI_3_8_FLASH to "google/gemini-3.8-flash",
         ModelPresetId.GEMINI_4_HYDROGEN to "google/gemini-4-hydrogen",
+        ModelPresetId.GEMINI_HELIUM to "google/gemini-helium",
         ModelPresetId.KIMI_K3 to "moonshotai/kimi-k3",
     )
 

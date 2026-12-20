@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {AUTO_PLANS,autoCandidate,autoTask,conversationAutoMimeTypes} from '../src/auto-chat-routing.mjs';
-const policy=JSON.parse(readFileSync(new URL('../../protocol/fixtures/auto-routing-rc-domestic-20261121.json',import.meta.url)));
+const policy=JSON.parse(readFileSync(new URL('../../protocol/fixtures/auto-routing-rc-domestic-20261220.json',import.meta.url)));
 const profiles=JSON.parse(readFileSync(new URL('../../app/src/main/assets/model_profiles.json',import.meta.url))).profiles;
 const service=(providerId,ids,enabled=true,credentialStored=true)=>({providerId,enabled,credentialStored,presets:ids.map(id=>({id,displayName:id,chatSelectable:true,modelId:profiles.find(p=>p.presetId===id)?.modelId,nativeInputTypes:Object.entries(profiles.find(p=>p.presetId===id)?.capabilities||{}).filter(([k,v])=>v && ["image","pdf","audio","video"].includes(k)).map(([k])=>k==="pdf"?"file":k)}))});
 const services=[service('RELAYCORE_GPT',['RELAYCORE_GPT_6_2_SOL','RELAYCORE_GPT_6_2_ASTRA']),service('RELAYCORE_GEMINI',['RELAYCORE_GEMINI_4_HYDROGEN']),service('DEEPSEEK',['DEEPSEEK_V4_FLASH','DEEPSEEK_V4_PRO']),service('QWEN',['QWEN_3_7_PLUS']),service('OPENROUTER',policy.openRouter)];
@@ -17,6 +17,7 @@ test('actual available Auto model depends on task and complete credentials',()=>
  assert.equal(autoCandidate(services,{mimeTypes:['image/png'],webSearchEnabled:true}).providerId,'OPENROUTER');
  assert.equal(autoCandidate(services.filter(s=>s.providerId!=='OPENROUTER'),{mimeTypes:['image/png'],webSearchEnabled:true}),null);
  assert.equal(autoCandidate(services,{mimeTypes:['application/pdf']}).providerId,'OPENROUTER');
+ assert.equal(autoCandidate(services,{mimeTypes:['application/pdf']}).id,'GEMINI_HELIUM');
  assert.equal(autoCandidate(services.filter(s=>s.providerId!=='OPENROUTER' && s.providerId!=='RELAYCORE_GPT'),{webSearchEnabled:true}).id,'DEEPSEEK_V4_FLASH');
  assert.equal(autoCandidate(services.filter(s=>s.providerId!=='RELAYCORE_GPT')).id,'RELAYCORE_GEMINI_4_HYDROGEN');
  assert.equal(autoCandidate(services.map(s=>({...s,credentialStored:false}))),null);

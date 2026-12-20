@@ -40,7 +40,7 @@ object ComposerModelRoutingCatalog {
         ComposerModelChoice("${PREFIX}daily:gpt-luna", ComposerModelSlot.DAILY, "GPT-6 Luna", listOf(ModelPresetId.GPT_6_LUNA)),
         ComposerModelChoice("${PREFIX}daily:glm-flash", ComposerModelSlot.DAILY, "GLM-5.3 Flash", listOf(ModelPresetId.GLM_5_3_FLASH)),
         ComposerModelChoice("${PREFIX}daily:qwen-plus", ComposerModelSlot.DAILY, "Qwen3.7-Plus", listOf(ModelPresetId.QWEN_3_7_PLUS)),
-        ComposerModelChoice("${PREFIX}daily:gemini-flash", ComposerModelSlot.DAILY, "Gemini 4 Hydrogen", listOf(ModelPresetId.GEMINI_4_HYDROGEN)),
+        ComposerModelChoice("${PREFIX}daily:gemini-flash", ComposerModelSlot.DAILY, "Gemini Helium", listOf(ModelPresetId.GEMINI_HELIUM)),
     )
     /** The canonical 日常 DeepSeek route.  Background title/history jobs consume this value
      * instead of carrying their own model preset, so a menu update follows automatically. */

@@ -2989,7 +2989,7 @@ private fun FeatureReviewSettingsCard() {
             Text("已确认：日常档加入 Mercury 3，经 OpenRouter，紧接 Luna，沿用原选模入口。理由：便于日常调用与外屏辨认；设置和历史归因保留完整身份，无新增常驻按键。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("深度档保留高阶通用推理入口，Gemini 4 Neon 接替 Argon，用于复杂分析与深度对话。沿用选模与模型设置，Argon 继续用于音视频识读。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("保留 Sol 深度入口。OpenRouter 与 RelayCore 使用 GPT-6.2 Sol，沿用现有模型选择和设置。理由是让原 Sol 选择接续新版本，历史回答仍显示原模型。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-            Text("保留 Gemini 日常入口。OpenRouter 使用 Gemini 4 Hydrogen，沿用日常选模和模型设置。理由：接续原有 Gemini 选择与多模态任务，历史账目按原模型显示。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+            Text("保留 Gemini 日常入口。OpenRouter 使用 Gemini Helium，沿用日常选模和模型设置。理由：接续原有 Gemini 选择与多模态任务，历史账目按原模型显示。", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
             Text("已确认：深度档加入 Muse Wonder，经 OpenRouter，位于智谱 GLM 上方；沿用原模型选择入口。已确认：新对话沿用上一次最后选择的模型；重启后保留，只有最后选择自动才沿用自动。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：模型选择弹窗默认字号缩小一档；小、标准、大仅轻微变化，保持辨认稳定。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("已确认：所有模型选择入口的具体模型项显示所属平台图标，便于辨认；沿用原入口，不新增按钮。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)

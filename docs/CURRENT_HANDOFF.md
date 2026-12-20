@@ -2,6 +2,14 @@
 
 > 当前合同读取门 · [合同索引](contracts/CONTRACT_INDEX.md) · [治理](CONTRACT_GOVERNANCE_CURRENT.md) · [项目状态](PROJECT_STATUS.md)。
 
+## 2026-12-20 Android 与 macOS 1.0.54
+
+双端 OpenRouter 日常档和 Auto 中的原 Gemini 候选使用 `google/gemini-helium`。旧 OpenRouter Hydrogen 当前选项升级到 Helium，已保存的历史身份和冻结调用按原值读取。RelayCore 普通 Gemini 分组继续使用 Hydrogen。现行规则见 [P6-G](P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md) 与 [RelayCore](RELAYCORE_MODEL_CURRENT_CONTRACT.md)。
+
+Android 隔离模拟器已核对侧栏慢拖、快甩和返回。1.0.54（118）原签名 APK 通过 Release 与 Lint，OPPO 保数据覆盖后启动及 APK 哈希一致。macOS 原 Apple Development 签名应用覆装后启动，CHAT、WORK、用量库的关键表指纹一致。Helium 的真实模型回答和联网仍待验收。
+
+发布使用上述已安装的冻结包。源码发版分支与 581 项构建输入逐文件对应。Android APK 的内嵌构建标记沿用封包时的底层基线 `de703a871c16`。 [GitHub 1.0.54](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.54)
+
 <a id="2026-12-07-全合同一致性复核"></a>
 
 ## 2026-12-07 合同复核与本地 checkpoint

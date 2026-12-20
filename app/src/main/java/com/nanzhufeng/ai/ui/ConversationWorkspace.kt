@@ -166,8 +166,6 @@ import com.nanzhufeng.ai.R
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -175,7 +173,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -847,15 +844,9 @@ internal fun ConversationWorkspaceDialog(
         }
     }
     val copyText = rememberConversationCopyTextAction()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerState = rememberConversationDrawerState()
     val drawerScope = rememberCoroutineScope()
     val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
-    val settleDrawerOpen: () -> Unit = remember(drawerState, drawerScope) {
-        { drawerScope.launch { drawerState.completeConversationDrawerSwipe(DrawerValue.Open) } }
-    }
-    val settleDrawerClosed: () -> Unit = remember(drawerState, drawerScope) {
-        { drawerScope.launch { drawerState.completeConversationDrawerSwipe(DrawerValue.Closed) } }
-    }
     // Search can briefly leave the full-screen destination to preview or locate one result.
     // Keep one viewport owner per category above searchPageVisible so returning restores the
     // exact result neighbourhood instead of recreating a list at item zero.
@@ -955,11 +946,6 @@ internal fun ConversationWorkspaceDialog(
     }
     val searchReturnSwipeModifier = if (returnToSearchAfterSearchOpen && !searchPageVisible) {
         Modifier.searchAttachmentReturnSwipe(onReturn = ::returnToSearchAfterSearchOpen)
-    } else {
-        Modifier
-    }
-    val quickDrawerOpenModifier = if (!returnToSearchAfterSearchOpen && !searchPageVisible) {
-        Modifier.quickConversationDrawerSwipe(towardOpen = true, onSettle = settleDrawerOpen)
     } else {
         Modifier
     }
@@ -1077,24 +1063,18 @@ internal fun ConversationWorkspaceDialog(
         },
     ) {
     state.attachmentTransfer?.let { transfer -> AttachmentTransferEffect(transfer, onConsumeAttachmentTransfer) }
-    ModalNavigationDrawer(
+    ConversationDrawerLayout(
             drawerState = drawerState,
-            // Keep the established Material drawer gesture: a deliberate right swipe on the
-            // conversation canvas opens the left drawer. Search-result return is a separate,
-            // edge-only observer and must not weaken this normal navigation gesture.
-            gesturesEnabled = true,
-            scrimColor = Color.Transparent,
+            // Horizontal reading children keep first claim. Search return owns its separate edge gesture.
+            gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen,
             drawerContent = {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .conversationDrawerMotion(drawerState)
-                        // Own blank-space hit testing while leaving horizontal drag to Material.
+                        // Own blank-space hit testing while leaving horizontal drag to the drawer host.
                         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                        .then(
-                            if (drawerOpen) Modifier.quickConversationDrawerSwipe(towardOpen = false, onSettle = settleDrawerClosed)
-                            else closedDrawerSemanticsModifier,
-                        ),
+                        .then(closedDrawerSemanticsModifier),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
@@ -1196,7 +1176,6 @@ internal fun ConversationWorkspaceDialog(
                 Modifier
                     .fillMaxSize()
                     .background(ConversationWorkspaceCanvas)
-                    .then(quickDrawerOpenModifier)
                     .then(searchReturnSwipeModifier),
             ) {
                 // A first launch must remain an actually empty local truth until the user chooses
@@ -2441,33 +2420,6 @@ private suspend fun LazyListState.scrollToTrueTop() {
 private val ScreenEdgeGestureWidth = 24.dp
 private val ScreenEdgeGestureTravel = 48.dp
 private const val ScreenEdgeGestureHorizontalRatio = 1.3f
-private val QuickDrawerSwipeTravel = 36.dp
-private const val QuickDrawerSwipeHorizontalRatio = 1.35f
-
-/** Material owns interactive movement. A short, deliberate swipe can still reach the next anchor. */
-internal fun Modifier.quickConversationDrawerSwipe(towardOpen: Boolean, onSettle: () -> Unit): Modifier =
-    pointerInput(towardOpen, onSettle) {
-        val threshold = QuickDrawerSwipeTravel.toPx()
-        val direction = if (towardOpen) 1 else -1
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var childOwnsGesture = false
-            while (true) {
-                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                // Scrollable reading content and revealed row actions keep their own gestures.
-                if (change.isConsumed && change.position != change.previousPosition) childOwnsGesture = true
-                if (change.changedToUpIgnoreConsumed()) {
-                    val delta = change.position - down.position
-                    val travel = delta.x * direction
-                    if (!childOwnsGesture && travel >= threshold &&
-                        travel > abs(delta.y) * QuickDrawerSwipeHorizontalRatio
-                    ) onSettle()
-                    break
-                }
-            }
-        }
-    }
-
 /** A search result may temporarily open its owner conversation; only an inward edge swipe returns. */
 private fun Modifier.searchAttachmentReturnSwipe(onReturn: () -> Unit): Modifier = pointerInput(onReturn) {
     val edgeWidthPx = ScreenEdgeGestureWidth.toPx()

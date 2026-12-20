@@ -160,10 +160,10 @@
       ]
     },
     {
-      "presetId": "GEMINI_4_HYDROGEN",
+      "presetId": "GEMINI_HELIUM",
       "providerId": "OPENROUTER",
-      "modelId": "google/gemini-4-hydrogen",
-      "displayName": "Gemini 4 Hydrogen",
+      "modelId": "google/gemini-helium",
+      "displayName": "Gemini Helium",
       "selection": "日常",
       "exceptionIds": [
         "OR_GEMINI_SEARCH_INTENT",
@@ -537,7 +537,7 @@
         "GPT_6_2_SOL",
         "GPT_6_1_TERRA",
         "GPT_6_LUNA",
-        "GEMINI_4_HYDROGEN",
+        "GEMINI_HELIUM",
         "DEEPSEEK_V4_PRO",
         "DEEPSEEK_V4_FLASH",
         "MUSE_WONDER",
@@ -699,7 +699,7 @@
     {
       "id": "OR_GEMINI_SEARCH_INTENT",
       "appliesTo": [
-        "GEMINI_4_HYDROGEN",
+        "GEMINI_HELIUM",
         "GEMINI_4_NEON"
       ],
       "contract": "docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md",
@@ -722,6 +722,6 @@
       "rule": "同一服务正式目录发布claude-sonnet-5-5与claude-sonnet-5.5，真实请求前者返回后者。只规范响应身份等价；请求ID、原始返回ID、Provider/渠道/版本/倍率保持，不作自动fallback。"
     }
   ],
-  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261121.json",
+  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261220.json",
   "historicalPolicy": "保留各平台历史身份与授权原值；读取兼容不授予新发送权限。新默认、目录映射、同组API别名、精确冻结重试是不同规则，不做全局静默替换。"
 }

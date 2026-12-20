@@ -27,7 +27,7 @@
 | `GPT_6_2_SOL` | GPT-6.2 Sol | `openai/gpt-6.2-sol` | `OPENROUTER` | 深度 | OR_HIGH, CHAT_ATTACHMENT_READING |
 | `GPT_6_1_TERRA` | GPT-6.1 Terra | `openai/gpt-6.1-terra` | `OPENROUTER` | 日常 | CHAT_ATTACHMENT_READING |
 | `GPT_6_LUNA` | GPT-6 Luna | `openai/gpt-6-luna` | `OPENROUTER` | 日常 | CHAT_ATTACHMENT_READING |
-| `GEMINI_4_HYDROGEN` | Gemini 4 Hydrogen | `google/gemini-4-hydrogen` | `OPENROUTER` | 日常 | OR_GEMINI_SEARCH_INTENT, CHAT_ATTACHMENT_READING |
+| `GEMINI_HELIUM` | Gemini Helium | `google/gemini-helium` | `OPENROUTER` | 日常 | OR_GEMINI_SEARCH_INTENT, CHAT_ATTACHMENT_READING |
 | `DEEPSEEK_V4_PRO` | DeepSeek V4 Pro | `deepseek-v4-pro` | `DEEPSEEK` | 深度 | DEEPSEEK_MESSAGES, CHAT_ATTACHMENT_READING |
 | `DEEPSEEK_V4_FLASH` | DeepSeek V4.1 Flash | `deepseek-flash` | `DEEPSEEK` | 日常 | DEEPSEEK_MESSAGES, CHAT_ATTACHMENT_READING |
 | `MUSE_WONDER` | Muse Wonder | `meta/muse-wonder` | `OPENROUTER` | 深度 | OR_MUSE_RESPONSES, CHAT_ATTACHMENT_READING |
@@ -55,7 +55,7 @@
 
 | 规则 ID | 适用预设 | 规则摘要／权威合同 |
 |---|---|---|
-| CHAT_ATTACHMENT_READING | `CLAUDE_OPUS_5_5`, `CLAUDE_SONNET_5_5`, `CLAUDE_HAIKU_5_5`, `GPT_6_2_SOL`, `GPT_6_1_TERRA`, `GPT_6_LUNA`, `GEMINI_4_HYDROGEN`, `DEEPSEEK_V4_PRO`, `DEEPSEEK_V4_FLASH`, `MUSE_WONDER`, `GEMINI_4_NEON`, `GLM_5_3`, `GLM_5_3_FLASH`, `QWEN_3_7_PLUS`, `QWEN_4_MAX`, `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON`, `QWEN_3_8_FLASH` | 原生、本机完整提取或准确披露的辅助识读共用准备；图片/PDF由OpenRouter Haiku、音视频由OpenRouter Argon读取，原选模型最终回答；独立材料授权和物理计量，不伪造原生能力，失败停止，UNKNOWN不重发。（[合同](../P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md)） |
+| CHAT_ATTACHMENT_READING | `CLAUDE_OPUS_5_5`, `CLAUDE_SONNET_5_5`, `CLAUDE_HAIKU_5_5`, `GPT_6_2_SOL`, `GPT_6_1_TERRA`, `GPT_6_LUNA`, `GEMINI_HELIUM`, `DEEPSEEK_V4_PRO`, `DEEPSEEK_V4_FLASH`, `MUSE_WONDER`, `GEMINI_4_NEON`, `GLM_5_3`, `GLM_5_3_FLASH`, `QWEN_3_7_PLUS`, `QWEN_4_MAX`, `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON`, `QWEN_3_8_FLASH` | 原生、本机完整提取或准确披露的辅助识读共用准备；图片/PDF由OpenRouter Haiku、音视频由OpenRouter Argon读取，原选模型最终回答；独立材料授权和物理计量，不伪造原生能力，失败停止，UNKNOWN不重发。（[合同](../P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md)） |
 | RC_REQUIRED | `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA` | Sol/Astra普通文字Responses使用required、external_web_access=true及include web_search_call.action.sources；附件路径遵循RC_COMPANION，真实来源和返回身份分别验证。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_COMPANION | `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON` | 普通文字Sol/Astra自身Responses，其余四款及RC六款联网附件由固定OpenRouter Luna协作Exa Fast限量检索后交回原模型；准确接收方／材料授权，来源、不同币种用量及失败分别保留。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_CLAUDE_EFFORT | `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5` | 普通Messages SSE；Opus medium、Sonnet high，system与完整原材料保留。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
@@ -71,6 +71,6 @@
 | QWEN_CNY | `QWEN_3_7_PLUS`, `QWEN_4_MAX`, `QWEN_3_8_FLASH` | 新本地估算按冻结北京标准价CNY，历史金额不重算，估算不是结算。（[合同](../AI_USAGE_COST_AND_BALANCE_LEDGER_CONTRACT.md)） |
 | RC_GEMINI_GROUNDED_OUTPUT | `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON` | 检索后grounded普通回答与Android现行profile对齐，不发送legacy max_tokens；同模型／Key／端点，无自动协议恢复。合法完成但无可见正文明确EMPTY_COMPLETION，不伪造回答。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
 | OR_MUSE_RESPONSES | `MUSE_WONDER` | Muse纯文字与完整本地可读文件经同OpenRouter／同模型／同Key的Responses原生搜索；不发送不兼容required，不转换媒体路线。结构化真实来源与终态仍验收；费用按真实Responses回执保留。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
-| OR_GEMINI_SEARCH_INTENT | `GEMINI_4_HYDROGEN`, `GEMINI_4_NEON` | 开启自身搜索时在原Chat Completions请求中使用web plugin（engine=native）启动原生grounding，保留搜索指令；不同时发可选server tool或不兼容required。文字／可读文件／媒体共用，禁用或grounded回答不注入；同模型／渠道／Key、来源成功门保持。该plugin兼容例外的后续迁移须同题真实验收。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
+| OR_GEMINI_SEARCH_INTENT | `GEMINI_HELIUM`, `GEMINI_4_NEON` | 开启自身搜索时在原Chat Completions请求中使用web plugin（engine=native）启动原生grounding，保留搜索指令；不同时发可选server tool或不兼容required。文字／可读文件／媒体共用，禁用或grounded回答不注入；同模型／渠道／Key、来源成功门保持。该plugin兼容例外的后续迁移须同题真实验收。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
 | OR_HAIKU_SEARCH_ENTRY | `CLAUDE_HAIKU_5_5` | 联网开启使用原模型OpenRouter Chat Completions web plugin engine=exa，在请求入口检索后由原Haiku回答；原生可选工具与required组合实测仍可跳过。无可读公共计划的原生媒体同请求处理，可读材料仍逐项核验，关闭或grounded不注入。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
 | RC_SONNET_RESPONSE_ALIAS | `RELAYCORE_SONNET_5_5` | 同一服务正式目录发布claude-sonnet-5-5与claude-sonnet-5.5，真实请求前者返回后者。只规范响应身份等价；请求ID、原始返回ID、Provider/渠道/版本/倍率保持，不作自动fallback。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |

@@ -68,6 +68,7 @@
 - 2026-10-11 附件失败修复：模型广场的同一 `Claude-Kiro正价` 0.35组同时列出 `claude-opus-5-5` 与 `claude-opus-5.5`，基础价／最终价一致。旧连字符ID在现有Key上重复504；点号ID经同一Key的Messages SSE重复附件、联网协作与长材料验证。当前双端目录／profile／连接测试／发送采用 `claude-opus-5.5`；仍为Opus5.5／原Key／原正价组，不换Provider、版本或倍率。不按失败动态切API ID、不自动重发。历史Attempt／已落盘账单保留原ID；显式旧失败重试只对这一个已验证同组别名规范化，其他Provider／版本不放宽。API返回原值保留，价格owner兼容两个历史拼写，CNY规则不变。旧20261009／20261010 fixture保留，当前为20261011 fixture。
 - 2026-11-18 使用现有 GPT Key 读取 `/v1/models`，确认目录包含 `gpt-6.2-sol`。界面 0.25× 表示现有 Pro3 分组系数。新模型的分组实际费率与推理未验，缺少可信金额时将费用保留为未知。
 - 当前路由与 Key 分组必须匹配：`RELAYCORE_CLAUDE` 对应 Claude-Kiro正价；`RELAYCORE_GPT` 对应 Codex | Pro3；`RELAYCORE_GEMINI` 对应 Gemini。Key 名称不是分组证据；网站若修改绑定，App 配置必须同步核实。不同分组不能共享本机 Key 记录或偷偷切换。
+- 2026-12-20 公开模型市场列出 `gemini-4-hydrogen` 继续覆盖普通 Gemini 分组，`gemini-helium` 当时仅列在 0.55× 的 Gemini-高高高高级分组。现用 Gemini 凭据维持 Hydrogen 日常路由。 [RelayCore 模型市场](https://relaycore.cn/model-market)
 - 三把网站 Key 的推荐名称为 `南枫AI-Claude-Kiro正价`、`南枫AI-GPT-Pro3`、`南枫AI-Gemini`。Claude Key 已按用户确认切到 Claude-Kiro正价；未来若改分组，必须同步核实应用配置，不能把其他分组冒称普通 Kiro。
 - 六个候选保留手动 RelayCore 二级菜单；普通聊天 Auto 已按 [模型选择与 Auto 合同](P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md) 纳入文本候选，不加入标题／自动整理／定时监控。联网、工具、图片等未获当前 Relay 协议证据的能力不宣称已支持；普通文本及本机已解析文本沿用 OpenAI 兼容接口，显式要求联网时拒绝离线代替。
 - Android 单次返回原始 model ID 保存在回复归因，原请求 ID 仍由 send Attempt 保存；流式返回身份也必须经过 adapter → SSE 聚合 → completed reply。缺失显示“返回模型未验证 · 渠道”；不一致保留回答并告知异常，不自动重发。Desktop 沿用请求快照、实际 model ID 和 Attempt 记录，页脚根据该条消息返回身份与冻结渠道显示，不从当前选择倒推历史。

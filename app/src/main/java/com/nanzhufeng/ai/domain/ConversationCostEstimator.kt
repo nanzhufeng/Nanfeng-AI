@@ -62,6 +62,7 @@ object ConversationCostEstimator {
         "google/gemini-3.7-flash" to price(OPENROUTER_PRICE_VERSION, "0.375", "1.875"),
         "openai/gpt-6.2-sol" to price("openrouter-gpt-6.2-sol-standard-2026-11-18-v1", "2", "10", "0.1"),
         "google/gemini-4-hydrogen" to price("openrouter-gemini-4-hydrogen-2026-11-14-v1", "1.50", "7.50", "0.075"),
+        "google/gemini-helium" to price("openrouter-gemini-helium-2026-12-20-v1", "1.50", "7.50", "0.075"),
         "google/gemini-3.8-flash" to price(GEMINI_3_8_OPENROUTER_PRICE_VERSION, "0.75", "3.75", "0.075"),
         "moonshotai/kimi-k3" to price(OPENROUTER_PRICE_VERSION, "2.55", "12.75", "0.256"),
         "qwen3.8-max" to price(QWEN_PRICE_VERSION, "12", "36", "1.5", "CNY"),

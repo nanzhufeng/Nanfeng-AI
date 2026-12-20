@@ -11,10 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -56,7 +52,7 @@ class ReadingHorizontalTouchTest {
 
     private inner class Fixture(val activity: ComponentActivity, val reading: Boolean, val contentWidth: Int) {
         val scroll = ScrollState(0)
-        val drawer = DrawerState(DrawerValue.Closed)
+        val drawer = ConversationDrawerState()
         var opens = 0
         var bounds = Rect.Zero
         val deltas = mutableListOf<String>()
@@ -81,11 +77,10 @@ class ReadingHorizontalTouchTest {
             activity.setContent {
                 MaterialTheme {
                     val scope = rememberCoroutineScope()
-                    val open: () -> Unit = { opens++; scope.launch { drawer.completeConversationDrawerSwipe(DrawerValue.Open) }; Unit }
+                    val open: () -> Unit = { opens++; scope.launch { drawer.open() }; Unit }
                     CompositionLocalProvider(LocalReadingDrawerOpen provides open) {
-                        ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = true,
-                            drawerContent = { ModalDrawerSheet { Box(Modifier.size(240.dp, 300.dp)) } }) {
-                            Box(Modifier.size(300.dp).nestedScroll(trace).quickConversationDrawerSwipe(towardOpen = true, onSettle = open)) {
+                        ConversationDrawerLayout(drawerState = drawer, gesturesEnabled = true, drawerContent = {}) {
+                            Box(Modifier.size(300.dp).nestedScroll(trace)) {
                                 val scrollModifier = if (reading) Modifier.readingHorizontalScroll(scroll) else Modifier.horizontalScroll(scroll)
                                 Box(Modifier.size(300.dp, 150.dp).onGloballyPositioned { bounds = it.boundsInWindow() }.then(scrollModifier)) {
                                     Box(Modifier.size(contentWidth.dp, 150.dp))
@@ -220,7 +215,22 @@ class ReadingHorizontalTouchTest {
         assertTrue("The drawer must visibly follow the finger before release", drawer.currentOffset > closedOffset)
         touch(MotionEvent.ACTION_UP, 160f, 110f)
         repeat(8) { pump() }
-        assertEquals(1, opens)
+        assertEquals(0, opens)
         assertTrue(drawer.isOpen)
+    }
+
+    @Test fun ordinaryCanvasDragReversesWhileTheFingerIsDown() = exercise {
+        touch(MotionEvent.ACTION_DOWN, 40f, 110f)
+        val closed = drawer.currentOffset
+        for (x in 60..100 step 20) touch(MotionEvent.ACTION_MOVE, x.toFloat(), 110f)
+        val forward = drawer.currentOffset
+        assertTrue(forward > closed)
+        touch(MotionEvent.ACTION_MOVE, 85f, 110f)
+        assertTrue("The drawer must move back before release", drawer.currentOffset < forward)
+        assertTrue(drawer.isClosed)
+        touch(MotionEvent.ACTION_MOVE, 40f, 110f)
+        touch(MotionEvent.ACTION_UP, 40f, 110f)
+        repeat(8) { pump() }
+        assertTrue(drawer.isClosed)
     }
 }

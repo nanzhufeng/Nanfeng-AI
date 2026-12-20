@@ -78,5 +78,9 @@ test('Hydrogen has an independent standard USD tariff', () => {
   assert.equal(hydrogen.chargeMicros, 1538);
   assert.equal(hydrogen.currencyCode, 'USD');
   assert.equal(hydrogen.priceVersion, 'openrouter-gemini-4-hydrogen-2026-11-14-v1');
+  const helium = projectedCost({ ...usage, modelId: 'google/gemini-helium', occurredAtMs: Date.parse('2026-12-20T00:00:00Z') });
+  assert.equal(helium.chargeMicros, 1538);
+  assert.equal(helium.currencyCode, 'USD');
+  assert.equal(helium.priceVersion, 'openrouter-gemini-helium-2026-12-20-v1');
   assert.equal(projectedCost({ ...usage, modelId: 'google/gemini-3.8-flash' }).chargeMicros, 788);
 });

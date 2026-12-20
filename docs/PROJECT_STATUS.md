@@ -2,6 +2,8 @@
 
 ## Current
 
+- 2026-12-20 Android 和 macOS 1.0.54 在原 OpenRouter 日常位置使用 Gemini Helium。Android 侧栏随拖动渐显渐隐，松手后按速度收尾。双端正式包均已同签名覆盖安装，启动与数据回读通过。 [交付说明](CURRENT_HANDOFF.md#2026-12-20-android-与-macos-1054)
+
 - 2026-12-19 Mac 1.0.53 修复搜索分页、输入和附件预览，并将内容相同的附件按一张卡片显示，保留各处来源。原签名覆盖、冷启动、数据指纹和实际图片及文件搜索已核对。[Mac 搜索复盘与验收](verification/2026-12-19-mac-search-review/REPORT.md)
 
 - 2026-12-07 Mac 与 OPPO 已同签名保数据覆盖至 1.0.52（OPPO 116），冷启动与可读数据指纹核对通过。[双端覆盖回执](verification/2026-12-07-windows-parity-cover/REPORT.md#1052-双端同签名覆盖)

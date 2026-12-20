@@ -17,28 +17,28 @@
 
 ## 下载
 
-- Android 1.0.52 · [下载 APK](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.52/Nanfeng-AI-Android-1.0.52.apk)
-- macOS 1.0.52 · [下载 DMG](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.52/Nanfeng-AI-macOS-1.0.52.dmg)（Apple Development 签名，未公证）
+- Android 1.0.54 · [下载 APK](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.54/Nanfeng-AI-Android-1.0.54.apk)
+- macOS 1.0.54 · [下载 DMG](https://github.com/nanzhufeng/Nanfeng-AI/releases/download/v1.0.54/Nanfeng-AI-macOS-1.0.54.dmg)（Apple Development 签名，未公证）
 
-[1.0.52 版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.52)
+[1.0.54 版本说明](https://github.com/nanzhufeng/Nanfeng-AI/releases/tag/v1.0.54)
 
 ## 预览
 
 ### Android
 
-| 对话 | 全屏磨砂侧栏 |
+| 新对话 | 全屏磨砂侧栏 |
 | --- | --- |
-| ![Android 对话](docs/preview/android-conversation-1.0.52.jpg) | ![Android 全屏磨砂侧栏](docs/preview/android-drawer-1.0.52.jpg) |
+| ![Android 新对话](docs/preview/android-conversation-1.0.54.jpg) | ![Android 全屏磨砂侧栏](docs/preview/android-drawer-1.0.54.jpg) |
 
-Android 1.0.52 正式 APK，Pixel 7 隔离模拟器（1080 × 2400），合成会话。
+Android 1.0.54 正式签名 APK，Pixel 7 隔离模拟器（1080 × 2400）。
 
 ### macOS
 
-| 对话 | 历史搜索 |
+| 模型选择 | 关于 |
 | --- | --- |
-| ![macOS 对话](docs/preview/macos-conversation-1.0.52.jpg) | ![macOS 历史搜索](docs/preview/macos-search-1.0.52.jpg) |
+| ![macOS 模型选择](docs/preview/macos-model-1.0.54.jpg) | ![macOS 关于](docs/preview/macos-settings-1.0.54.jpg) |
 
-macOS 1.0.52，来自同一 DMG 的独立验收应用（约 1440 × 900 点），使用合成数据。
+macOS 1.0.54，来自同一发布 DMG 的实装应用。
 
 ## 源码
 

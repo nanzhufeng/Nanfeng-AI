@@ -142,6 +142,7 @@ enum class ModelPresetId {
     MUSE_WONDER,
     GEMINI_4_ARGON,
     GEMINI_4_NEON,
+    GEMINI_HELIUM,
 
     CLAUDE_FABLE_5,
     CLAUDE_FABLE_5_1,

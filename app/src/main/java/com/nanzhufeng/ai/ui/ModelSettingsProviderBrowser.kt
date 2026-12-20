@@ -94,7 +94,7 @@ internal fun modelSettingsPurpose(id: ModelPresetId): String = when (id) {
     ModelPresetId.RELAYCORE_GPT_6_2_SOL -> "专业分析 · 工程与复杂任务"
     ModelPresetId.GPT_6_LUNA -> "轻量问答 · 成本与速度均衡"
     ModelPresetId.RELAYCORE_GPT_6_2_ASTRA -> "高难推理 · 长程复杂任务"
-    ModelPresetId.GEMINI_4_HYDROGEN -> "快速处理文字、图片与文件"
+    ModelPresetId.GEMINI_HELIUM -> "快速处理文字、图片与文件"
     ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN -> "快速处理文字、图片与文件"
     ModelPresetId.RELAYCORE_GEMINI_4_CARBON -> "复杂分析 · 多媒体理解"
     ModelPresetId.QWEN_3_7_PLUS -> "日常问答 · 轻量多媒体任务"

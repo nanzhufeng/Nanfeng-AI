@@ -1,6 +1,9 @@
 package com.nanzhufeng.ai.ui
 
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.TargetBasedAnimation
 import kotlin.math.abs
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +34,28 @@ class ConversationDrawerGlassTest {
         assertTrue(drawerForegroundBlur(0.28f) < 0.1f)
         assertEquals(0f, drawerForegroundBlur(0.48f), 0f)
         assertEquals(0f, drawerForegroundBlur(1f), 0f)
+    }
+
+    @Test
+    fun `foreground appears continuously and stays fully readable when expanded`() {
+        assertEquals(0f, drawerForegroundOpacity(0f), 0f)
+        assertEquals(1f, drawerForegroundOpacity(1f), 0f)
+        assertTrue(drawerForegroundOpacity(0.1f) < 0.1f)
+        for (step in 1..100) {
+            val rise = drawerForegroundOpacity(step / 100f) - drawerForegroundOpacity((step - 1) / 100f)
+            assertTrue(rise in 0f..0.03f)
+        }
+    }
+
+    @Test
+    fun `settling retains release velocity and finishes promptly for a compact drawer`() {
+        fun motion(velocity: Float) = TargetBasedAnimation(
+            conversationDrawerSettleSpec, Float.VectorConverter, -340f, 0f, velocity,
+        )
+        val slow = motion(80f)
+        val fast = motion(1_200f)
+        assertTrue(fast.getValueFromNanos(32_000_000) > slow.getValueFromNanos(32_000_000))
+        assertTrue(slow.durationNanos < 320_000_000)
     }
 
     @Test

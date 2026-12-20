@@ -762,7 +762,7 @@ private fun StringBuilder.appendZhipuWebSearch(query: String? = null, count: Int
 private fun StringBuilder.appendOpenRouterSearch(options: ChatRequestOptions, model: ResolvedModel?) {
     if(model?.providerId==ProviderId.OPENROUTER && model.modelId=="anthropic/claude-haiku-5.5") {
         if(!options.groundedAnswer) append(",\"plugins\":[{\"id\":\"web\",\"engine\":\"exa\",\"max_results\":5}]")
-    } else if(model?.providerId==ProviderId.OPENROUTER && model.modelId in setOf("google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon", "google/gemini-4-neon")) {
+    } else if(model?.providerId==ProviderId.OPENROUTER && model.modelId in setOf("google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-helium", "google/gemini-4-argon", "google/gemini-4-neon")) {
         if(!options.groundedAnswer) append(",\"plugins\":[{\"id\":\"web\",\"engine\":\"native\",\"max_results\":5}]")
     } else if(options.openRouterExaSearchOnly) {
         append(",\"tools\":[{\"type\":\"openrouter:web_search\",\"parameters\":{\"engine\":\"exa\",\"mode\":\"fast\",\"max_uses\":2,\"max_results\":3,\"max_total_results\":6,\"max_characters\":1500}}],\"tool_choice\":\"required\",\"provider\":{\"only\":[\"OpenAI\"],\"allow_fallbacks\":false}")

@@ -286,20 +286,20 @@ class P2ModelServiceContractsTest {
     fun `settings repository migrates old OpenRouter Gemini selections while preserving RelayCore`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("model_service_settings_v1", Context.MODE_PRIVATE)
-        for (old in listOf("GEMINI_3_7_FLASH", "GEMINI_3_8_FLASH")) {
+        for (old in listOf("GEMINI_3_7_FLASH", "GEMINI_3_8_FLASH", "GEMINI_4_HYDROGEN")) {
             preferences.edit().putString("OPENROUTER.preset", old).commit()
             val repository = AndroidModelServiceSettingsRepository(context)
-            assertEquals(ModelPresetId.GEMINI_4_HYDROGEN, repository.load(ProviderId.OPENROUTER).presetId)
+            assertEquals(ModelPresetId.GEMINI_HELIUM, repository.load(ProviderId.OPENROUTER).presetId)
             assertEquals(ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN, repository.load(ProviderId.RELAYCORE_GEMINI).presetId)
         }
-        assertEquals(ModelPresetId.GEMINI_4_HYDROGEN, ComposerModelRoutingCatalog.choice("logical:daily:gemini-flash").routes.single())
+        assertEquals(ModelPresetId.GEMINI_HELIUM, ComposerModelRoutingCatalog.choice("logical:daily:gemini-flash").routes.single())
     }
 
     @Test
     fun `catalog contains the approved logical provider models`() {
         assertEquals(
-            listOf("Gemini 4 Hydrogen", "Qwen3.7-Plus", "Qwen4 Max", "Qwen3.8 Flash", "DeepSeek V4 Pro", "DeepSeek V4.1 Flash", "GLM-5.3", "GLM-5.3 Flash"),
-            NanfengModelServiceCatalog.presets.filter { it.id in setOf(ModelPresetId.GEMINI_4_HYDROGEN, ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_4_MAX, ModelPresetId.QWEN_3_8_FLASH, ModelPresetId.DEEPSEEK_V4_PRO, ModelPresetId.DEEPSEEK_V4_FLASH, ModelPresetId.GLM_5_3, ModelPresetId.GLM_5_3_FLASH) }.map { it.displayName },
+            listOf("Gemini Helium", "Qwen3.7-Plus", "Qwen4 Max", "Qwen3.8 Flash", "DeepSeek V4 Pro", "DeepSeek V4.1 Flash", "GLM-5.3", "GLM-5.3 Flash"),
+            NanfengModelServiceCatalog.presets.filter { it.id in setOf(ModelPresetId.GEMINI_HELIUM, ModelPresetId.QWEN_3_7_PLUS, ModelPresetId.QWEN_4_MAX, ModelPresetId.QWEN_3_8_FLASH, ModelPresetId.DEEPSEEK_V4_PRO, ModelPresetId.DEEPSEEK_V4_FLASH, ModelPresetId.GLM_5_3, ModelPresetId.GLM_5_3_FLASH) }.map { it.displayName },
         )
     }
 

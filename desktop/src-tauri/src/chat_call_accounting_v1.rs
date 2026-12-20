@@ -55,6 +55,7 @@ pub fn estimate(id:&str, display:&str, input:Option<i64>, output:Option<i64>, ca
         "openai/gpt-6.2-sol" => (2., 10., Some(0.1), "USD", "openrouter-gpt-6.2-sol-standard-2026-11-18-v1".into()),
         "google/gemini-4-neon" => (3., 15., Some(0.15), "USD", "openrouter-gemini-4-neon-standard-2026-11-20-v1".into()),
         "google/gemini-4-hydrogen" => (1.50, 7.50, Some(0.075), "USD", "openrouter-gemini-4-hydrogen-2026-11-14-v1".into()),
+        "google/gemini-helium" => (1.50, 7.50, Some(0.075), "USD", "openrouter-gemini-helium-2026-12-20-v1".into()),
         "claude-opus-5-5"|"claude-opus-5.5"|"claude-sonnet-5-5"|"gpt-6.1-sol"|"gpt-6-astra"|"gemini-3.8-flash"|"gemini-3.1-pro" => {
             let channel=display.split(" · ").nth(1).or_else(||current.then_some(match id {"claude-opus-5-5"|"claude-opus-5.5"|"claude-sonnet-5-5"=>"Kiro正价","gpt-6.1-sol"|"gpt-6-astra"=>"Pro3",_=>"Gemini"}))?;
             let m=match channel {"Kiro"=>0.08,"Kiro正价"=>0.35,"Pro1"=>0.12,"Pro2"=>0.18,"Pro3"=>0.25,"Gemini"=>0.28,_=>return None};
@@ -138,6 +139,9 @@ pub fn estimate(id:&str, display:&str, input:Option<i64>, output:Option<i64>, ca
         assert_eq!(hydrogen.micros, 1538);
         assert_eq!(hydrogen.currency, "USD");
         assert_eq!(hydrogen.version, "openrouter-gemini-4-hydrogen-2026-11-14-v1");
+        let helium = super::estimate("google/gemini-helium", "", Some(1000), Some(100), Some(500), 1797724800000).unwrap();
+        assert_eq!((helium.micros, helium.currency.as_str()), (1538, "USD"));
+        assert_eq!(helium.version, "openrouter-gemini-helium-2026-12-20-v1");
         assert_eq!(before.micros,788);assert_eq!(after.micros,866);
         assert_eq!(after.version,"openrouter-gemini-3.8-flash-observed-2026-10-30-v1");
     }

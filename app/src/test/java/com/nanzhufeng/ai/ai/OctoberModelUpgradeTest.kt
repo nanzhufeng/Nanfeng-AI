@@ -62,6 +62,25 @@ class OctoberModelUpgradeTest {
             assertTrue(InMemoryVersionedModelRegistry(listOf(corrupted)).resolve(ProviderId.OPENROUTER, preset) is ModelRegistryResolution.Rejected)
         }
     }
+    @Test fun `Helium requires its standard API ID and leaves Hydrogen's archived identity intact`() {
+        val preset = ModelPresetId.GEMINI_HELIUM
+        val parsed = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(
+            java.io.File("../protocol/fixtures/model-upgrade-20261009.json").readBytes(),
+        )
+        val oldFlash = parsed.single { it.id == "google/gemini-3.8-flash" }
+        val helium = oldFlash.copy(id = "google/gemini-helium", displayName = "Gemini Helium")
+        val hydrogen = oldFlash.copy(id = "google/gemini-4-hydrogen", displayName = "Gemini 4 Hydrogen")
+        val unsupported = listOf(helium.copy(id = "~google/gemini-helium-latest"), helium.copy(id = "${helium.id}:batch"))
+        val verifier = OpenRouterRegistrySnapshotVerifier()
+        val now = java.time.Instant.parse("2026-12-20T00:00:00Z")
+        val before = verifier.verify(OpenRouterCatalogResponse(parsed + unsupported, null), now)!!
+        assertNull(before.modelFor(preset))
+        val after = verifier.verify(OpenRouterCatalogResponse(parsed - oldFlash + helium + hydrogen, null), now)!!
+        assertEquals(helium.id, after.modelFor(preset)?.id)
+        assertEquals(hydrogen.id, after.modelFor(ModelPresetId.GEMINI_4_HYDROGEN)?.id)
+        assertEquals(preset, NanfengModelServiceCatalog.currentPreset(ModelPresetId.GEMINI_4_HYDROGEN))
+    }
+
     @Test fun `live October catalog resolves exact new IDs without requiring retired models`() {
         val bytes = java.io.File("../protocol/fixtures/model-upgrade-20261009.json").readBytes()
         val parsed = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(bytes)
@@ -81,8 +100,9 @@ class OctoberModelUpgradeTest {
     }
     @Test fun `current menus contain new daily models and Sol immediately before DeepSeek Pro`() {
         val daily = ComposerModelRoutingCatalog.daily.flatMap { it.routes }.map { it.name }
-        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_5_5", "GPT_6_LUNA", "GEMINI_4_HYDROGEN")))
+        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_5_5", "GPT_6_LUNA", "GEMINI_HELIUM")))
         assertFalse(daily.contains("GEMINI_3_8_FLASH"))
+        assertFalse(daily.contains("GEMINI_4_HYDROGEN"))
         assertEquals("Gemini 3.8", composerModelShortNameForUser("Gemini 3.8 Flash"))
         assertFalse(daily.contains("GPT_5_6_TERRA"))
         val deep = ComposerModelRoutingCatalog.deep.flatMap { it.routes }.map { it.name }

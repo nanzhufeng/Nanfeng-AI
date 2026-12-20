@@ -256,14 +256,14 @@ export function compactModelName(value) {
     'GPT-6 Luna': '6 Luna', 'openai/gpt-6-luna': '6 Luna',
     'Claude Fable 5': 'Fable 5', 'Claude Opus 5': 'Opus 5', 'Claude Sonnet 5': 'Sonnet 5', 'Claude Haiku 4.5': 'Haiku 4.5',
     'GPT-5.6 Sol': '5.6 Sol', 'GPT-5.6 Terra': '5.6 Terra', 'GPT-5.6 Luna': '5.6 Luna',
-    'Grok 4.1 Fast': '4.1 Fast', 'Grok 4.6 High': '4.6 High', 'Gemini 3.7 Flash': 'Gemini 3.7', 'Gemini 3.8 Flash': 'Gemini 3.8', 'Gemini 4 Hydrogen': '4 Hydrogen',
+    'Grok 4.1 Fast': '4.1 Fast', 'Grok 4.6 High': '4.6 High', 'Gemini 3.7 Flash': 'Gemini 3.7', 'Gemini 3.8 Flash': 'Gemini 3.8', 'Gemini 4 Hydrogen': '4 Hydrogen', 'Gemini Helium': 'Helium',
     'Qwen3.7-Plus': 'Qwen 3.7', 'Qwen3.8-Max': 'Qwen 3.8', 'Qwen3.6 Flash': 'Qwen 3.6',
     'DeepSeek V4 Pro': 'DS V4', 'DeepSeek V4 Flash': 'DS V4', 'DeepSeek V4.1 Flash': 'DS V4.1', 'GLM-5.3': 'GLM 5.3', 'GLM-5.3 Flash': 'GLM 5.3', 'GLM-OCR': 'GLM-OCR',
     // A legacy/imported message can lack its frozen display label.  Keep this
     // fallback aligned with Android's compact catalog names; never expose a
     // raw provider route in the reading footer.
     'anthropic/claude-fable-5': 'Fable 5', 'anthropic/claude-opus-5': 'Opus 5', 'anthropic/claude-opus-5-fast': 'Opus 5', 'anthropic/claude-sonnet-5': 'Sonnet 5',
-    'openai/gpt-5.6-sol': '5.6 Sol', 'openai/gpt-5.6-terra': '5.6 Terra', 'google/gemini-3.7-flash': 'Gemini 3.7', 'google/gemini-3.8-flash': 'Gemini 3.8', 'google/gemini-4-hydrogen': '4 Hydrogen',
+    'openai/gpt-5.6-sol': '5.6 Sol', 'openai/gpt-5.6-terra': '5.6 Terra', 'google/gemini-3.7-flash': 'Gemini 3.7', 'google/gemini-3.8-flash': 'Gemini 3.8', 'google/gemini-4-hydrogen': '4 Hydrogen', 'google/gemini-helium': 'Helium',
     'deepseek-v4-pro': 'DS V4', 'deepseek-v4-flash': 'DS V4', 'deepseek-flash': 'DS V4.1',
     'inception/mercury-3': 'Mercury 3',
     'meta/muse-wonder': 'Muse Wonder',
@@ -275,7 +275,7 @@ export function compactModelName(value) {
 
 const DAILY_COMPOSER_MODEL_IDS = Object.freeze([
   'CLAUDE_SONNET_5_5', 'CLAUDE_HAIKU_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
-  'GLM_5_3_FLASH', 'QWEN_3_7_PLUS', 'GEMINI_4_HYDROGEN',
+  'GLM_5_3_FLASH', 'QWEN_3_7_PLUS', 'GEMINI_HELIUM',
 ]);
 const DEEP_COMPOSER_MODEL_IDS = Object.freeze([
   'CLAUDE_OPUS_5_5', 'GPT_6_2_SOL', 'DEEPSEEK_V4_PRO',
@@ -371,10 +371,13 @@ const upgradedModelIds = Object.freeze({
   RELAYCORE_GPT_6_1_SOL: "RELAYCORE_GPT_6_2_SOL",
   "gpt-6.1-sol": "RELAYCORE_GPT_6_2_SOL",
   "openai/gpt-6.1-sol": "GPT_6_2_SOL",
-  GEMINI_3_7_FLASH: "GEMINI_4_HYDROGEN",
-  GEMINI_3_8_FLASH: "GEMINI_4_HYDROGEN",
-  "google/gemini-3.7-flash": "GEMINI_4_HYDROGEN",
-  "google/gemini-3.8-flash": "GEMINI_4_HYDROGEN",
+  GEMINI_3_7_FLASH: "GEMINI_HELIUM",
+  GEMINI_3_8_FLASH: "GEMINI_HELIUM",
+  GEMINI_4_HYDROGEN: "GEMINI_HELIUM",
+  "google/gemini-3.7-flash": "GEMINI_HELIUM",
+  "google/gemini-3.8-flash": "GEMINI_HELIUM",
+  "google/gemini-4-hydrogen": "GEMINI_HELIUM",
+  "google/gemini-helium": "GEMINI_HELIUM",
   "claude-opus-5": "CLAUDE_OPUS_5_5", "claude-sonnet-5": "CLAUDE_SONNET_5_5", "claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "gpt-5.6-sol": "GPT_6_2_SOL", "gpt-5.6-terra": "GPT_6_LUNA", "gpt-5.6-luna": "GPT_6_LUNA", "anthropic/claude-opus-5": "CLAUDE_OPUS_5_5", "anthropic/claude-sonnet-5": "CLAUDE_SONNET_5_5", "anthropic/claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "openai/gpt-5.6-sol": "GPT_6_2_SOL", "openai/gpt-5.6-terra": "GPT_6_LUNA", "openai/gpt-5.6-luna": "GPT_6_LUNA", "CLAUDE_OPUS_5": "CLAUDE_OPUS_5_5", "CLAUDE_SONNET_5": "CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_4_5": "CLAUDE_HAIKU_5_5", "GPT_5_6_SOL": "GPT_6_2_SOL", "GPT_5_6_TERRA": "GPT_6_LUNA", "GPT_5_6_LUNA": "GPT_6_LUNA"});
 const currentComposerModelId = value => upgradedModelIds[value] || (['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-flash'].includes(value) ? 'DEEPSEEK_V4_FLASH' : value);
 const currentComposerModelName = (value, modelId) => {
@@ -384,7 +387,7 @@ const currentComposerModelName = (value, modelId) => {
   if (modelId === 'QWEN_3_8_FLASH') return 'Qwen3.8 Flash';
   if (modelId === 'GEMINI_4_NEON') return 'Gemini 4 Neon';
   if (modelId === 'GPT_6_2_SOL') return 'GPT-6.2 Sol';
-  if (modelId === 'GEMINI_4_HYDROGEN') return 'Gemini 4 Hydrogen';
+  if (modelId === 'GEMINI_HELIUM') return 'Gemini Helium';
   return value === 'DeepSeek V4 Flash' ? 'DeepSeek V4.1 Flash' : value;
 };
 

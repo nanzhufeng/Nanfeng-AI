@@ -8,7 +8,7 @@ object NanfengModelServiceCatalog {
         ModelPresetId.CLAUDE_HAIKU_4_5 -> ModelPresetId.CLAUDE_HAIKU_5_5
         ModelPresetId.GPT_5_6_SOL, ModelPresetId.GPT_6_1_SOL -> ModelPresetId.GPT_6_2_SOL
         ModelPresetId.GPT_5_6_TERRA, ModelPresetId.GPT_5_6_LUNA -> ModelPresetId.GPT_6_LUNA
-        ModelPresetId.GEMINI_3_7_FLASH, ModelPresetId.GEMINI_3_8_FLASH -> ModelPresetId.GEMINI_4_HYDROGEN
+        ModelPresetId.GEMINI_3_7_FLASH, ModelPresetId.GEMINI_3_8_FLASH, ModelPresetId.GEMINI_4_HYDROGEN -> ModelPresetId.GEMINI_HELIUM
         ModelPresetId.RELAYCORE_GPT_6_1_SOL -> ModelPresetId.RELAYCORE_GPT_6_2_SOL
         ModelPresetId.GEMINI_4_ARGON -> ModelPresetId.GEMINI_4_NEON
         ModelPresetId.RELAYCORE_GPT_6_ASTRA -> ModelPresetId.RELAYCORE_GPT_6_2_ASTRA
@@ -228,22 +228,29 @@ object NanfengModelServiceCatalog {
             usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
-            id = ModelPresetId.GEMINI_4_HYDROGEN,
-            displayName = "Gemini 4 Hydrogen",
+            id = ModelPresetId.GEMINI_HELIUM,
+            displayName = "Gemini Helium",
             description = "快速处理文字、图片和文件任务。",
             modelFamilyHint = "Google · OpenRouter",
         ),
         ModelPresetDescriptor(
+            id = ModelPresetId.GEMINI_4_HYDROGEN,
+            displayName = "Gemini 4 Hydrogen",
+            description = "原 OpenRouter 日常档，供旧记录识别。",
+            modelFamilyHint = "Google · OpenRouter",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
             id = ModelPresetId.GEMINI_3_8_FLASH,
             displayName = "Gemini 3.8 Flash",
-            description = "已由 Gemini 4 Hydrogen 替换；保留仅为识别历史记录。",
+            description = "原 OpenRouter 日常档，供旧记录识别。",
             modelFamilyHint = "Google · OpenRouter",
             usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.GEMINI_3_7_FLASH,
             displayName = "Gemini 3.7 Flash",
-            description = "已由 Gemini 4 Hydrogen 替换；保留仅为识别历史记录。",
+            description = "原 OpenRouter 日常档，供旧记录识别。",
             modelFamilyHint = "Google · OpenRouter",
             usage = ModelPresetUsage.RETIRED,
         ),
@@ -378,7 +385,7 @@ object NanfengModelServiceCatalog {
             ModelPresetId.CLAUDE_HAIKU_5_5,
             ModelPresetId.GPT_6_2_SOL,
             ModelPresetId.CLAUDE_OPUS_5_5,
-            ModelPresetId.GEMINI_4_HYDROGEN,
+            ModelPresetId.GEMINI_HELIUM,
         ),
         AutoTask.COMPLEX_REASONING to listOf(
             ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,
@@ -399,7 +406,7 @@ object NanfengModelServiceCatalog {
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_LUNA,
             ModelPresetId.CLAUDE_HAIKU_5_5,
-            ModelPresetId.GEMINI_4_HYDROGEN,
+            ModelPresetId.GEMINI_HELIUM,
         ),
         AutoTask.ATTACHMENT to listOf(
             ModelPresetId.QWEN_3_7_PLUS,
@@ -409,7 +416,7 @@ object NanfengModelServiceCatalog {
             ModelPresetId.GLM_5_3_FLASH,
             ModelPresetId.DEEPSEEK_V4_PRO,
             ModelPresetId.GLM_5_3,
-            ModelPresetId.GEMINI_4_HYDROGEN,
+            ModelPresetId.GEMINI_HELIUM,
             ModelPresetId.GPT_6_LUNA,
             ModelPresetId.CLAUDE_SONNET_5_5,
             ModelPresetId.GPT_6_2_SOL,
@@ -490,6 +497,7 @@ fun composerModelShortNameForUser(displayName: String): String = if (displayName
     "Gemini 4 Argon" -> "4 Argon"
     "Gemini 4 Neon" -> "4 Neon"
     "Gemini 4 Hydrogen" -> "4 Hydrogen"
+    "Gemini Helium" -> "Helium"
     "Claude Fable 5" -> "Fable 5"
     "Claude Fable 5.1" -> "Fable 5.1"
     "Claude Opus 5" -> "Opus 5"

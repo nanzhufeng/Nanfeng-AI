@@ -21,6 +21,7 @@ const flatPrices = new Map([
   ['google/gemini-3.7-flash', price('openrouter-public-prices-2026-08-v1', 0.375, 1.875)],
   ['openai/gpt-6.2-sol', price('openrouter-gpt-6.2-sol-standard-2026-11-18-v1', 2, 10, 0.1)],
   ['google/gemini-4-hydrogen', price('openrouter-gemini-4-hydrogen-2026-11-14-v1', 1.50, 7.50, 0.075)],
+  ['google/gemini-helium', price('openrouter-gemini-helium-2026-12-20-v1', 1.50, 7.50, 0.075)],
   ['google/gemini-3.8-flash', price('openrouter-gemini-3.8-flash-intro-2026-09-v1', 0.75, 3.75, 0.075)],
   ['moonshotai/kimi-k3', price('openrouter-public-prices-2026-08-v1', 2.55, 12.75, 0.256)],
   ['qwen3.8-max', price('qwen-cn-beijing-standard-2026-08-v2', 12, 36, 1.5, 'CNY')],

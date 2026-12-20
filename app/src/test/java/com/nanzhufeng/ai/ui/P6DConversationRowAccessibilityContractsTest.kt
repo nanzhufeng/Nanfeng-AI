@@ -40,25 +40,13 @@ class P6DConversationRowAccessibilityContractsTest {
             assertTrue("legacy contract must route Android UI to the current contract", File(legacyContract).readText().contains("ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md"))
         }
         for (token in listOf(
-            "gesturesEnabled = true",
+            "gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen",
             "val baseRowHeight = if (batchEditing) 44.dp else 36.dp",
             "modifier = modifier.width(176.dp).height(rowHeight)",
             "fun dismissRevealedConversation(): Boolean",
             "private val ComposerModelCompactDisplayWidth = 88.dp",
             "onOverlayBack",
         )) assertTrue("current UI implementation drifted from its contract anchor $token", source.contains(token))
-    }
-
-    @Test
-    fun `conversation drawer keeps full canvas swipe and completes opening quickly`() {
-        for (token in listOf(
-            "gesturesEnabled = true",
-            "Modifier.quickConversationDrawerSwipe(towardOpen = true",
-            "Modifier.quickConversationDrawerSwipe(towardOpen = false",
-            "QuickDrawerSwipeTravel = 36.dp",
-            "travel > abs(delta.y) * QuickDrawerSwipeHorizontalRatio",
-            ".then(quickDrawerOpenModifier)",
-        )) assertTrue("quick drawer gesture must retain $token", source.contains(token))
     }
 
     @Test
@@ -182,7 +170,7 @@ class P6DConversationRowAccessibilityContractsTest {
 
     @Test
     fun `FB-P6-106 drawer and rendered transcript text use the same reduced reading scale`() {
-        val drawerHostStart = source.indexOf("ModalNavigationDrawer(")
+        val drawerHostStart = source.indexOf("ConversationDrawerLayout(")
         val drawerHost = source.substring(
             drawerHostStart,
             source.indexOf("if (state.temporaryRecovery != null)", drawerHostStart),
@@ -565,8 +553,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(appSource.contains("ConversationDrawerRowSurface by mutableStateOf(ConversationDrawerBaseSurface)"))
         assertTrue(appSource.contains("ForegroundSurface by mutableStateOf(Color.White)"))
         assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
-        assertTrue(source.contains("scrimColor = Color.Transparent"))
-        assertTrue(source.contains("else closedDrawerSemanticsModifier"))
+        assertTrue(source.contains(".then(closedDrawerSemanticsModifier)"))
         assertTrue(source.contains("ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color.White)"))
         assertTrue(source.contains("LaunchedEffect(drawerOpen)"))
         assertTrue(source.contains("snapshotFlow { drawerState.currentValue }"))
@@ -792,7 +779,7 @@ class P6DConversationRowAccessibilityContractsTest {
 
     @Test
     fun `drawer keeps Material standard right-swipe opening available from the chat canvas`() {
-        assertTrue(source.contains("gesturesEnabled = true"))
+        assertTrue(source.contains("gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen"))
         assertFalse(source.contains("openConversationDrawerOnStrictEdgeSwipe"))
     }
 
@@ -1180,8 +1167,8 @@ class P6DConversationRowAccessibilityContractsTest {
     @Test
     fun `conversation overlays dismiss as cancel before drawer or workspace and preserve drafts`() {
         for (token in listOf(
-            "ModalNavigationDrawer(",
-            "val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)",
+            "ConversationDrawerLayout(",
+            "val drawerState = rememberConversationDrawerState()",
             "PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true)",
             "onDismiss = { composerMenu = ComposerMenu.NONE }",
             "detectTapGestures(onTap = { onDismiss() })",

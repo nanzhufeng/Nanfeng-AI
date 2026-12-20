@@ -134,6 +134,7 @@ class OpenRouterRegistrySnapshotVerifier {
             ModelPresetId.GEMINI_4_ARGON to "google/gemini-4-argon",
             ModelPresetId.GEMINI_4_NEON to "google/gemini-4-neon",
             ModelPresetId.GEMINI_4_HYDROGEN to "google/gemini-4-hydrogen",
+            ModelPresetId.GEMINI_HELIUM to "google/gemini-helium",
         ).mapNotNull { (preset, id) -> candidates.firstOrNull { it.id == id }?.let { ModelPresetMapping(preset, it.id) } }
         if (current.isEmpty() && (opus == null || sol == null || terra == null)) return null
         val mappings = buildList {

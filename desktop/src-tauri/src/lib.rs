@@ -26008,7 +26008,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_gemini_choices_reopen_as_hydrogen_and_prepare_the_exact_route() {
+    fn legacy_gemini_choices_reopen_as_helium_and_prepare_the_exact_route() {
         let (directory, store, imported) = imported_store();
         let workspace = &imported.summary.id;
         let conversation = store.mutate_domain(DomainMutationArgs {
@@ -26024,7 +26024,7 @@ mod tests {
         store.save_desktop_model_service_setting_record("OPENROUTER", true, "GEMINI_4_HYDROGEN", 0).unwrap();
         {
             let connection = store.connection().unwrap();
-            connection.execute("INSERT INTO p6g_conversation_override(workspace_id,conversation_id,revision,model_id) VALUES(?1,?2,1,'google/gemini-3.8-flash')", params![workspace,id]).unwrap();
+            connection.execute("INSERT INTO p6g_conversation_override(workspace_id,conversation_id,revision,model_id) VALUES(?1,?2,1,'google/gemini-4-hydrogen')", params![workspace,id]).unwrap();
             connection.execute("INSERT INTO p6g_composer_default(id,revision,model_id) VALUES(1,1,'GEMINI_3_7_FLASH')", []).unwrap();
         }
         drop(store);
@@ -26034,12 +26034,12 @@ mod tests {
             &reopened.credentials, "OPENROUTER", b"fixture-credential-only",
         ).unwrap();
         let selection = reopened.p6g_selection(workspace, id).unwrap();
-        assert_eq!(selection.conversation_override.model_id.as_deref(), Some("GEMINI_4_HYDROGEN"));
-        assert_eq!(selection.global_default.model_id.as_deref(), Some("GEMINI_4_HYDROGEN"));
+        assert_eq!(selection.conversation_override.model_id.as_deref(), Some("GEMINI_HELIUM"));
+        assert_eq!(selection.global_default.model_id.as_deref(), Some("GEMINI_HELIUM"));
         let connection = reopened.connection().unwrap();
         let (provider, model, _, _) = reopened.ordinary_chat_route(&connection, workspace, id, None).unwrap();
         assert_eq!(provider, "OPENROUTER");
-        assert_eq!(model, "google/gemini-4-hydrogen");
+        assert_eq!(model, "google/gemini-helium");
         assert_eq!(canonical_desktop_model_choice("RELAYCORE_GEMINI_3_8_FLASH"), "RELAYCORE_GEMINI_4_HYDROGEN");
         assert_eq!(canonical_desktop_model_choice("gemini-3.8-flash"), "RELAYCORE_GEMINI_4_HYDROGEN");
     }
@@ -27354,7 +27354,7 @@ mod tests {
             .into_iter()
             .find(|item| item.provider_id == "OPENROUTER")
             .unwrap();
-        assert_eq!(openrouter.preset_id, "GEMINI_4_HYDROGEN");
+        assert_eq!(openrouter.preset_id, "GEMINI_HELIUM");
         assert_eq!(openrouter.revision, 5);
         let table_sql: String = store
             .connection()

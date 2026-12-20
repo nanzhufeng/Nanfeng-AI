@@ -59,7 +59,7 @@ test('C05 daily candidates show the section title and runtime Provider plus live
     'GPT-6 Luna',
     'GLM-5.3 Flash',
     'Qwen3.7-Plus',
-    'Gemini 4 Hydrogen',
+    'Gemini Helium',
     'OpenRouter · 实时联网',
     '当前高峰 · 实时联网',
     '智谱 · 实时联网',

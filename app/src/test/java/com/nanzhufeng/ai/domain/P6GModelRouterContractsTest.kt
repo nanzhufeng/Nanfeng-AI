@@ -139,7 +139,7 @@ class P6GModelRouterContractsTest {
 
     @Test fun `composer picker preserves the approved daily and deep ordering`() {
         assertEquals(
-            listOf("Claude Sonnet 5.5", "Claude Haiku 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini 4 Hydrogen"),
+            listOf("Claude Sonnet 5.5", "Claude Haiku 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini Helium"),
             ComposerModelRoutingCatalog.daily.map { it.label },
         )
         assertEquals(

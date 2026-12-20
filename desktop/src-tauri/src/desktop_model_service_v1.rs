@@ -389,7 +389,7 @@ impl Serialize for PresetDescriptor {
     }
 }
 
-pub const PRESETS: [PresetDescriptor; 40] = [
+pub const PRESETS: [PresetDescriptor; 41] = [
     PresetDescriptor {
         id: "CLAUDE_OPUS_5_5",
         provider_id: "OPENROUTER",
@@ -557,20 +557,29 @@ pub const PRESETS: [PresetDescriptor; 40] = [
         chat_selectable: false,
     },
     PresetDescriptor {
+        id: "GEMINI_HELIUM",
+        provider_id: "OPENROUTER",
+        model_id: "google/gemini-helium",
+        display_name: "Gemini Helium",
+        description: "快速处理文字、图片和文件任务。",
+        family: "Google · OpenRouter",
+        chat_selectable: true,
+    },
+    PresetDescriptor {
         id: "GEMINI_4_HYDROGEN",
         provider_id: "OPENROUTER",
         model_id: "google/gemini-4-hydrogen",
         display_name: "Gemini 4 Hydrogen",
-        description: "快速处理文字、图片和文件任务。",
+        description: "原 OpenRouter 日常档，供旧记录识别。",
         family: "Google · OpenRouter",
-        chat_selectable: true,
+        chat_selectable: false,
     },
     PresetDescriptor {
         id: "GEMINI_3_8_FLASH",
         provider_id: "OPENROUTER",
         model_id: "google/gemini-3.8-flash",
         display_name: "Gemini 3.8 Flash",
-        description: "已由 Gemini 4 Hydrogen 替换；保留仅为识别历史记录。",
+        description: "原 OpenRouter 日常档，供旧记录识别。",
         family: "Google · OpenRouter",
         chat_selectable: false,
     },
@@ -762,7 +771,8 @@ pub fn current_preset_id(value: &str) -> &str {
         "openai/gpt-5.6-terra" | "gpt-5.6-terra" => "GPT_6_LUNA",
         "openai/gpt-5.6-luna" | "gpt-5.6-luna" => "GPT_6_LUNA",
         "GEMINI_4_ARGON" | "google/gemini-4-argon" => "GEMINI_4_NEON",
-        "GEMINI_3_7_FLASH" | "GEMINI_3_8_FLASH" | "google/gemini-3.7-flash" | "google/gemini-3.8-flash" => "GEMINI_4_HYDROGEN",
+        "GEMINI_3_7_FLASH" | "GEMINI_3_8_FLASH" | "GEMINI_4_HYDROGEN"
+        | "google/gemini-3.7-flash" | "google/gemini-3.8-flash" | "google/gemini-4-hydrogen" | "google/gemini-helium" => "GEMINI_HELIUM",
         _ => value,
     }
 }
@@ -807,8 +817,9 @@ fn october_catalog_migrates_old_selections_and_excludes_them_from_new_choices() 
         ("GPT_6_1_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
         ("GPT_5_6_TERRA", "GPT_6_LUNA", "openai/gpt-6-luna"),
         ("GPT_5_6_LUNA", "GPT_6_LUNA", "openai/gpt-6-luna"),
-        ("GEMINI_3_7_FLASH", "GEMINI_4_HYDROGEN", "google/gemini-4-hydrogen"),
-        ("GEMINI_3_8_FLASH", "GEMINI_4_HYDROGEN", "google/gemini-4-hydrogen"),
+        ("GEMINI_3_7_FLASH", "GEMINI_HELIUM", "google/gemini-helium"),
+        ("GEMINI_3_8_FLASH", "GEMINI_HELIUM", "google/gemini-helium"),
+        ("GEMINI_4_HYDROGEN", "GEMINI_HELIUM", "google/gemini-helium"),
     ] {
         assert_eq!(current_preset_id(old), new);
         assert_eq!(preset("OPENROUTER", old).unwrap().model_id, model);

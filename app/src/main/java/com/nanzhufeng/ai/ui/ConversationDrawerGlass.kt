@@ -3,11 +3,7 @@ package com.nanzhufeng.ai.ui
 import android.animation.ValueAnimator
 import android.os.Build
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -20,10 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,13 +29,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 
-internal suspend fun DrawerState.completeConversationDrawerSwipe(destination: DrawerValue) {
-    // Allow Material to process the same pointer-up and choose its settle target.
-    withFrameNanos { }
-    if (targetValue == destination) return
-    if (destination == DrawerValue.Open) open() else close()
-}
-
 private val supportsBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 // This veil preserves enough of the blurred chat to show large shapes under the drawer.
 private const val drawerFrostTintOpacity = 0.64f
@@ -51,12 +38,17 @@ internal fun conversationDrawerFraction(offset: Float, width: Float, isOpen: Boo
     return (1f + offset / width).coerceIn(0f, 1f)
 }
 
-private fun DrawerState.openFraction(width: Float): Float =
+private fun ConversationDrawerState.openFraction(width: Float): Float =
     conversationDrawerFraction(currentOffset, width, isOpen)
 
 internal fun drawerForegroundBlur(fraction: Float): Float {
     val unfocused = (1f - fraction / 0.48f).coerceIn(0f, 1f)
     return unfocused * unfocused * unfocused
+}
+
+internal fun drawerForegroundOpacity(fraction: Float): Float {
+    val reveal = (fraction / 0.78f).coerceIn(0f, 1f)
+    return reveal * reveal * (3f - 2f * reveal)
 }
 
 internal fun drawerBackdropBlur(fraction: Float, position: Float): Float {
@@ -66,9 +58,8 @@ internal fun drawerBackdropBlur(fraction: Float, position: Float): Float {
 }
 
 @Composable
-internal fun Modifier.conversationDrawerBackdrop(state: DrawerState, neutral: Color): Modifier {
+internal fun Modifier.conversationDrawerBackdrop(state: ConversationDrawerState, neutral: Color): Modifier {
     val source = rememberGraphicsLayer()
-    val soft = rememberGraphicsLayer()
     val strong = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
     val reversed = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -79,11 +70,10 @@ internal fun Modifier.conversationDrawerBackdrop(state: DrawerState, neutral: Co
             ceil(size.width * blurScale).toInt(),
             ceil(size.height * blurScale).toInt(),
         )
-        val softRadius = 9.dp.toPx() * blurScale
         val strongRadius = 34.dp.toPx() * blurScale
-        val softBlur = if (supportsBackdropBlur) BlurEffect(softRadius, softRadius, TileMode.Clamp) else null
         val strongBlur = if (supportsBackdropBlur) BlurEffect(strongRadius, strongRadius, TileMode.Clamp) else null
         val stops = FloatArray(17) { it / 16f }
+        strong.renderEffect = strongBlur
         onDrawWithContent {
             val fraction = state.openFraction(size.width)
             if (fraction == 0f || blurSize.width == 0 || blurSize.height == 0) {
@@ -91,10 +81,9 @@ internal fun Modifier.conversationDrawerBackdrop(state: DrawerState, neutral: Co
                 return@onDrawWithContent
             }
 
-            val strengths = stops.map { drawerBackdropBlur(fraction, if (reversed) 1f - it else it) }
-            if (softBlur == null || strongBlur == null) {
+            if (strongBlur == null) {
                 drawContent()
-                drawRect(Brush.horizontalGradient(strengths.map { neutral.copy(alpha = it) }))
+                drawRect(Brush.horizontalGradient(stops.map { neutral.copy(alpha = drawerBackdropBlur(fraction, if (reversed) 1f - it else it)) }))
                 return@onDrawWithContent
             }
 
@@ -102,20 +91,23 @@ internal fun Modifier.conversationDrawerBackdrop(state: DrawerState, neutral: Co
             // masks are composed on the smaller surface, then blended across the window.
             val content = this
             source.record { content.drawContent() }
-            strong.renderEffect = strongBlur
             strong.record(blurSize) { scale(blurScale, Offset.Zero) { drawLayer(source) } }
             if (fraction == 1f) {
                 scale(1f / blurScale, Offset.Zero) { drawLayer(strong) }
                 drawRect(neutral.copy(alpha = drawerFrostTintOpacity))
             } else {
-                soft.renderEffect = softBlur
-                soft.record(blurSize) { scale(blurScale, Offset.Zero) { drawLayer(source) } }
+                val mask = Brush.horizontalGradient(stops.map {
+                    Color.Black.copy(alpha = drawerBackdropBlur(fraction, if (reversed) 1f - it else it))
+                })
                 frost.record(blurSize) {
-                    // The resulting sharp, soft and strong weights are
-                    // (1-s)^2, 2s(1-s) and s^2. No radius switches at any position.
-                    drawMaskedBlur(soft, maskPaint, strengths.map { 2f * it / (1f + it) })
-                    drawMaskedBlur(strong, maskPaint, strengths.map { it * it })
-                    drawRect(Brush.horizontalGradient(strengths.map { neutral.copy(alpha = it * drawerFrostTintOpacity) }))
+                    // Clip both the blur and the tint with one feathered mask.
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(Rect(Offset.Zero, size), maskPaint)
+                        drawLayer(strong)
+                        drawRect(neutral.copy(alpha = drawerFrostTintOpacity))
+                        drawRect(mask, blendMode = BlendMode.DstIn)
+                        canvas.restore()
+                    }
                 }
                 drawLayer(source)
                 scale(1f / blurScale, Offset.Zero) { drawLayer(frost) }
@@ -124,26 +116,15 @@ internal fun Modifier.conversationDrawerBackdrop(state: DrawerState, neutral: Co
     }
 }
 
-private fun DrawScope.drawMaskedBlur(layer: GraphicsLayer, paint: Paint, mask: List<Float>) {
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(Rect(Offset.Zero, size), paint)
-        drawLayer(layer)
-        drawRect(
-            brush = Brush.horizontalGradient(mask.map { Color.Black.copy(alpha = it) }),
-            blendMode = BlendMode.DstIn,
-        )
-        canvas.restore()
-    }
-}
-
 @Composable
-internal fun Modifier.conversationDrawerMotion(state: DrawerState): Modifier {
-    if (!supportsBackdropBlur || !ValueAnimator.areAnimatorsEnabled()) return this
-    val maxRadius = with(LocalDensity.current) { 14.dp.toPx() }
+internal fun Modifier.conversationDrawerMotion(state: ConversationDrawerState): Modifier {
+    if (!ValueAnimator.areAnimatorsEnabled()) return this
+    val maxRadius = with(LocalDensity.current) { 10.dp.toPx() }
     return graphicsLayer {
         val fraction = state.openFraction(size.width)
+        alpha = drawerForegroundOpacity(fraction)
         val radius = maxRadius * drawerForegroundBlur(fraction)
-        renderEffect = if (fraction > 0f && radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+        renderEffect = if (supportsBackdropBlur && fraction > 0f && radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
     }
 }
 

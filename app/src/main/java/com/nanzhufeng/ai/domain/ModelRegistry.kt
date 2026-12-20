@@ -76,6 +76,7 @@ class InMemoryVersionedModelRegistry(
             ModelPresetId.GEMINI_4_ARGON -> "google/gemini-4-argon"
             ModelPresetId.GEMINI_4_NEON -> "google/gemini-4-neon"
             ModelPresetId.GEMINI_4_HYDROGEN -> "google/gemini-4-hydrogen"
+            ModelPresetId.GEMINI_HELIUM -> "google/gemini-helium"
             ModelPresetId.GEMINI_3_8_FLASH -> "google/gemini-3.8-flash"
             else -> null
         }

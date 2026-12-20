@@ -633,7 +633,7 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
                     object.insert("provider".into(),json!({"only":["OpenAI"],"allow_fallbacks":false}));
                 }
                 "OPENROUTER_SERVER_TOOL" => {
-                    if request.provider_id=="OPENROUTER" && matches!(request.model_id.as_str(), "google/gemini-3.8-flash" | "google/gemini-4-hydrogen" | "google/gemini-4-argon" | "google/gemini-4-neon" | "anthropic/claude-haiku-5.5") {
+                    if request.provider_id=="OPENROUTER" && matches!(request.model_id.as_str(), "google/gemini-3.8-flash" | "google/gemini-4-hydrogen" | "google/gemini-helium" | "google/gemini-4-argon" | "google/gemini-4-neon" | "anthropic/claude-haiku-5.5") {
                         // The optional server tool can skip historical questions. Start native
                         // grounding at request entry without changing model, key or recipient.
                         if !request.grounded_answer {object.insert("plugins".into(),json!([{"id":"web","engine":if request.model_id=="anthropic/claude-haiku-5.5" {"exa"} else {"native"},"max_results":5}]));}
@@ -2195,7 +2195,7 @@ mod tests {
     }
     #[test]
     fn gemini_toggle_selects_native_grounding_for_all_message_shapes_only_when_enabled() {
-        for model_id in ["google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-4-argon", "google/gemini-4-neon"] {
+        for model_id in ["google/gemini-3.8-flash", "google/gemini-4-hydrogen", "google/gemini-helium", "google/gemini-4-argon", "google/gemini-4-neon"] {
         for messages in [json!([{"role":"user","content":"力帆与理想有什么关系"}]),json!([{"role":"user","content":[{"type":"text","text":"first.md fact"},{"type":"text","text":"second.json fact"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]}])] {
             for route in ["NONE","OPENROUTER_SERVER_TOOL"] {for grounded in [false,true] {
                 let mut input=request("https://openrouter.ai/api/v1/chat/completions".into());input.provider_id="OPENROUTER".into();input.model_id=model_id.into();input.web_search_route=route.into();input.grounded_answer=grounded;input.messages=messages.clone();
