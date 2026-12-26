@@ -76,6 +76,58 @@ python3 -m unittest discover -s protocol/tests -p 'test_model_service_contract.p
 
 新型号先用公开合成控制和真实选中接口，不用用户私人原件或同品牌另一渠道的成功来代替。没有跑过的场景写NOT RUN；只验证文本就只开放有证据的文本能力。
 
+### 附件生成快速排查
+
+更新聊天模型或切换渠道时，先在同一部署、同一联网设置下对照普通文字与文本附件，找到第一个出现差异的阶段。普通文字可能由原模型直接联网，也可能调用辅助检索。附件还要验证原件读取、事项规划、回执归属、断点与原模型综合。下列步骤用来定位故障，终态与授权以 [C12](../C12_MODEL_NETWORK_PARITY_CONTRACT.md) 为准，展示以 [P6F](../P6F_CONVERSATION_TRANSCRIPT_PRESENTATION_AND_MESSAGE_ACTIONS_CONTRACT.md) 为准。
+
+**先用两份合成材料复现**。样本在 [attachment-timeline-v1.json](../../protocol/fixtures/attachment-timeline-v1.json)，双端执行器测试直接读取。
+
+1. `same` 用同一段时间轴文字分别直接发送和作为 Markdown 附件分析，两边均开联网。Sonnet 5.6 基准为文字使用原生搜索，附件只查一次月相问题，综合请求携带时间轴原文和来源且不重复开启工具。新型号检查自己的接收方、端点和工具，不照搬 Sonnet 的调用次数。增加新部署时把它加入对照用例，同时确认实际目录枚举到了该型号。
+2. `seven` 含不同主体和相反主张。以每批四项的路线模拟 4＋3，第二批只让 A6 缺少匹配来源。应保留 A1–A5 和 A7，显示 6/7，原模型仍有正文，明确续查仅提交 A6。另测整批无来源、局部编号重置、错号和重复号。其他批量策略按实际路由核对。
+3. 再测无预算、预算不足、实报不明、跨日重开和网络终态未知。看物理调用 ID 和已覆盖事项，不能仅凭正文判断是否重复收费。对图片、PDF 和长文分别检查辅助识读授权、原件与末尾标记。
+
+| 首个异常 | 优先检查 | 修复后应看到 |
+|---|---|---|
+| 两种输入都失败 | 目录中的精确模型 ID、渠道、协议、工具参数、返回身份和流结束信号 | 同一授权链路能正常完成，无静默换模 |
+| 文字正常，附件查询出现文件名、表头或重复时间码 | Android `AttachmentWebSearchPlan.kt` 与 Mac `attachment_web_search_v1.rs`，先确认读取结果，再看实际查询 | 原文保留，重复问题合并，独立主张和长尾仍在 |
+| 批次有费用但缺证 | 核对 `WEB_SEARCH_NO_SOURCES`、`WEB_SEARCH_SCOPE_MISMATCH`、`RESPONSE_FORMAT`，分别看原生来源、逐行编号与引用、响应格式 | 费用照实记录，只保留能独立归属的有效行。不能用网址或行序猜配，不能把汇总来源归到末项 |
+| 仍有余额却没有答案 | 在 `AttachmentWebSearchCoordinator.kt`、`NormalChatOpenRouterExecutor.kt` 和 `attachment_web_search_execution_v1.rs` 区分未发综合请求、请求失败和正文未落库 | 已确认的缺证或预算暂停能基于原件及已有证据作答。另查 `ANSWER_CONTEXT_LIMIT`、空正文和流中断，禁止把未知状态当作可继续 |
+| 重开后重复查询或账单异常 | 对照原任务、材料指纹、模型、查询、原调用账本及本地检查点 | 已覆盖且仍有效的事项不重发，复用保留原费用。身份不符、持久化失败或 UNKNOWN 停止外发 |
+| 已存正文却被检索日志盖住 | 核对消息投影、Android `AssistantProcessRow` 和 Desktop `assistantProcessRow`、`renderAssistantDetail` | 对照 [P6F](../P6F_CONVERSATION_TRANSCRIPT_PRESENTATION_AND_MESSAGE_ACTIONS_CONTRACT.md#对话内逐批检索结果)，验证运行中、失败、完成及重开后的独立详情与原文 |
+
+**从仓库根目录运行离线回归**。使用 Android Studio JBR 和已缓存依赖，先退出真实验收及私有材料回放环境。Gradle 的 `--offline` 只控制依赖，不能替代测试自身的外发控制。下列命令在子 Shell 中运行，检测到专项环境变量会停止，不启用忽略用例；同一工作树只运行一份 Gradle 测试任务。
+
+```sh
+(
+set -e
+python3 -c 'import os, sys; sys.exit("请在未启用专项验收变量的环境运行" if any(k.startswith("NFAI_") for k in os.environ) else 0)'
+python3 protocol/scripts/verify-model-service-contract.py
+./gradlew --offline :app:testDebugUnitTest \
+  --tests '*NormalChatGenerationStabilityTest' --tests '*AttachmentWebSearch*Test' \
+  --tests '*AttachmentSearchCheckpointTest' --tests '*RetrievalDisclosureTest'
+cargo test --offline --manifest-path desktop/src-tauri/Cargo.toml --lib -- \
+  attachment_web_search attachment_search_checkpoint retrieval_budget live_retrieval question_web_research
+npm --prefix desktop run test:node -- --test tests/failed-retrieval-receipt.test.mjs
+)
+```
+
+核对测试名及执行数，尤其是 Android 的 `Sonnet 56 online`、`seven claims`、`daily Room reopen`，Mac 的 `sonnet_online`、`seven_claims`、`live_retrieval_batches_resume`，以及两端的目录遍历用例。把新故障缩成不含用户材料的合成回执，先证明能复现，再让同一用例随修复通过。离线通过后，真实部署仍按下方验收门单独判定。历史复盘见[可选预算与逐项回执](../verification/2026-12-24-optional-retrieval/REPORT.md)。
+
+### 模型升级的正式包验收门
+
+使用目标平台的冻结正式包，先核对安装读回哈希、精确模型和渠道。按变更选择代表性文件类型。可本机读取的 Markdown 用一份短文件、两个只出现在文件中的首尾标记和一道可通过官方来源核验的公开题。原生媒体和辅助识读有变化时，用对应类型再走实际路径。先复用已有证据和价格预检，尽量一次用户提交、短答。读取、检索、回答按物理调用分别记币种、金额与计价依据。确实只读本机时记录零次调用。标题等附带费用单列。`UNKNOWN` 不重发，也不填零。重开后用同一会话核对文件、回答、来源及调用数。
+
+每个平台录入一份本地 JSON 回执。可参考 [CLI 反例与完整结构](../../scripts/tests/verify_model_upgrade_acceptance_test.py)。回执记录 `INSTALLED_RELEASE_LIVE`、正式包和安装读回 SHA-256、设备与系统、冻结时间，每个目标 preset 的一次实际提交和预算预检，以及各阶段证据文件的相对路径与 SHA-256。检索要记录完整范围和结构化来源。原选模型最终答复须正常结束、含每个文件的独有标记，重开须读回同一条记录且调用数相同。任一阶段 `NOT_RUN`、`UNKNOWN`、范围不符或缺少费用证据，门禁退出非零。操作者须据实核对截图、脱敏回执与账本，校验器只验证绑定和记录一致性。
+
+```sh
+python3 scripts/verify_model_upgrade_acceptance.py \
+  --platform android --candidate "$CANDIDATE_APK" \
+  --baseline-catalog "$PREVIOUS_ACCEPTED_CATALOG" --preset CLAUDE_SONNET_5_6 \
+  --receipt "$ANDROID_MODEL_UPGRADE_RECEIPT"
+```
+
+`--baseline-catalog` 使用上一验收包冻结的模型维护目录，自动核对其后的新增型号与受影响路由。仅改运行时协议、能力或规划代码时，用 `--preset` 补齐同一平台受影响型号。可重复传入。正常的移除、展示名和排序调整按对应离线及历史兼容验收处理。双端正式素材准备脚本在复制安装包前执行各自门禁，读取 `NANFENG_RELEASE_BASELINE_CATALOG`、可选的 `NANFENG_MODEL_UPGRADE_PRESETS`（逗号分隔），以及对应的 `NANFENG_ANDROID_MODEL_UPGRADE_RECEIPT`、`NANFENG_MACOS_MODEL_UPGRADE_RECEIPT`。源码 CI 仅跑校验器反例，无真实调用或装机。由其他路径交付或覆盖候选包时，同样运行正式包验收命令。
+
 ## 6. 交付与回滚
 
 把本次模型／协议／能力差异写领域合同，长期取舍写decision-log，代码范围、测试命令、skip、构建、原生及服务结果写PROJECT_STATUS/CURRENT_HANDOFF；不要将测试数写成永久规则。

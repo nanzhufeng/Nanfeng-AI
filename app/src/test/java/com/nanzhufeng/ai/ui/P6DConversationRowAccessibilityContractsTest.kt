@@ -23,7 +23,7 @@ class P6DConversationRowAccessibilityContractsTest {
             "Android 侧栏／主界面标题双击、菜单／滑出操作带“重命名”统一打开正常改名弹窗",
             "点击遮罩关闭",
             "禁止遗留橙色常量",
-            "会话标题使用 `14sp / 18sp / Normal`",
+            "会话标题标准基线为 `16sp / 22sp / Normal`",
             "日期分隔线在同一会话内始终使用统一的低对比中性分隔色",
             "新 Assistant 内容到达而该会话未打开时",
             "来源只有有效 http(s) 链接时才显示入口",
@@ -40,11 +40,11 @@ class P6DConversationRowAccessibilityContractsTest {
             assertTrue("legacy contract must route Android UI to the current contract", File(legacyContract).readText().contains("ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md"))
         }
         for (token in listOf(
-            "gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen",
+            "gesturesEnabled = !searchPageVisible,",
             "val baseRowHeight = if (batchEditing) 44.dp else 36.dp",
             "modifier = modifier.width(176.dp).height(rowHeight)",
             "fun dismissRevealedConversation(): Boolean",
-            "private val ComposerModelCompactDisplayWidth = 88.dp",
+            "private val ComposerModelCompactDisplayWidth = 104.dp",
             "onOverlayBack",
         )) assertTrue("current UI implementation drifted from its contract anchor $token", source.contains(token))
     }
@@ -81,18 +81,13 @@ class P6DConversationRowAccessibilityContractsTest {
     }
 
     @Test
-    fun `provider thinking is a collapsed neutral disclosure rather than visible answer prose`() {
-        for (token in listOf(
-            "PresentationBlock.Reasoning",
-            "AssistantReasoningDisclosure",
-            "var expanded by rememberSaveable",
-            "text = \"思考过程\"",
-            "if (expanded)",
-            "RoundedCornerShape(16.dp)",
-            "color = NeutralSystemSurface",
-            "收起思考过程",
-            "展开思考过程",
-        )) assertTrue("missing reasoning disclosure contract: $token", source.contains(token))
+    fun `assistant process controls precede prose and use a message scoped dialog`() {
+        val row = source.indexOf("AssistantProcessRow(message.messageId.value")
+        assertTrue(row >= 0)
+        assertTrue(row < source.indexOf("if (textBlocks.isNotEmpty()) Box", row))
+        assertFalse(source.contains("AssistantDisclosure("))
+        assertTrue(source.contains("message.readingBlocks().forEachIndexed"))
+        assertTrue(source.contains("rememberSaveable(messageId) { mutableStateOf<AssistantDetail?>"))
     }
 
     @Test
@@ -109,8 +104,15 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(source.contains("var conversationActionTarget by remember"))
         assertTrue(source.contains("ConversationActionMenuTarget(conversation.id.value, anchor)"))
         assertTrue(source.contains(".onGloballyPositioned { rowBounds = it.boundsInRoot() }"))
-        assertTrue(source.contains("Text(conversationListLocalDate(conversation.createdAt)"))
-        assertFalse(source.contains("Text(conversationListLocalDate(conversation.updatedAt)"))
+        assertTrue(source.contains("text = conversationListLocalDate(conversation.createdAt)"))
+        assertFalse(source.contains("text = conversationListLocalDate(conversation.updatedAt)"))
+        val row = source.substringAfter("private fun ConversationNavigationRow(").substringBefore("internal fun InlineConversationTitle(")
+        val titleAndDate = row.substringAfterLast("Row(").substringBefore("InlineConversationTitle(")
+        val dateLabel = row.substringAfter("text = conversationListLocalDate(conversation.createdAt)")
+            .substringBefore("softWrap = false")
+        assertTrue(titleAndDate.contains("verticalAlignment = Alignment.Bottom"))
+        assertTrue(source.contains("private val DrawerConversationDateFontSize = 11.sp"))
+        assertTrue(dateLabel.contains("scaledConversationTextUnit(DrawerConversationDateFontSize)"))
         assertTrue(source.contains("softWrap = false"))
         assertTrue(source.contains("Modifier.wrapContentWidth(Alignment.End)"))
         assertTrue(source.contains("TextAlign.End"))
@@ -169,7 +171,7 @@ class P6DConversationRowAccessibilityContractsTest {
     }
 
     @Test
-    fun `FB-P6-106 drawer and rendered transcript text use the same reduced reading scale`() {
+    fun `FB-P6-106 drawer and rendered transcript text use the shared reading scale`() {
         val drawerHostStart = source.indexOf("ConversationDrawerLayout(")
         val drawerHost = source.substring(
             drawerHostStart,
@@ -179,19 +181,23 @@ class P6DConversationRowAccessibilityContractsTest {
         val row = source.substring(source.indexOf("private fun ConversationNavigationRow"), source.indexOf("private data class ConversationActionMenuTarget"))
         val presentation = source.substring(source.indexOf("private fun PresentationBlockView"), source.indexOf("private fun inlineText"))
 
-        assertTrue(source.contains("private const val ConversationTextScaleFactor = 0.99f"))
-        assertTrue(source.contains("private fun Typography.scaledForConversationText()"))
+        val sizing = File("src/main/java/com/nanzhufeng/ai/ui/AppTextSizing.kt").readText()
+        assertTrue(sizing.contains("internal const val ConversationTextScaleFactor = 0.99f"))
+        assertTrue(source.contains("private fun Typography.scaledForConversationText("))
         assertTrue(drawerHost.contains("ConversationTextScale {"))
         assertTrue(messageBubble.contains("val textContent: @Composable () -> Unit = {"))
         assertTrue(messageBubble.contains("CompositionLocalProvider(LocalReplyEmphasisPlan provides replyEmphasis)"))
         assertTrue(messageBubble.contains("ConversationTextScale {"))
-        assertTrue(row.contains("centeredControlTextStyle(scaledConversationTextUnit(14.sp))"))
+        assertTrue(source.contains("private val DrawerConversationTitleFontSize = 16.sp"))
+        assertTrue(row.contains("centeredControlTextStyle(scaledAppTextUnit(DrawerConversationTitleFontSize))"))
         assertTrue(row.contains("Icon(icon, contentDescription = label, modifier = Modifier.size(17.dp))"))
         for (token in listOf("scaledConversationTextUnit(typography.bodyLineHeight)", "scaledConversationTextUnit(typography.noteLineHeight)", "scaledConversationTextUnit(typography.listLineHeight)")) {
             assertTrue("missing typography-owned scaled message line-height $token", presentation.contains(token))
         }
-        assertTrue(source.contains("body = 16.sp, bodyLineHeight = 25.sp"))
-        assertTrue(source.contains("list = 15.sp, listLineHeight = 24.sp"))
+        assertTrue(sizing.contains("internal const val ConversationStandardFontSizeSp = 16.5f"))
+        assertTrue(source.contains("private val ConversationBodyLineHeight = 25.sp"))
+        assertTrue(source.contains("body = ConversationBodyFontSize, bodyLineHeight = ConversationBodyLineHeight"))
+        assertTrue(source.contains("list = ConversationBodyFontSize, listLineHeight = ConversationBodyLineHeight"))
     }
 
     @Test
@@ -289,7 +295,13 @@ class P6DConversationRowAccessibilityContractsTest {
 
     @Test
     fun `FB-P6-111 transcript date divider uses the shared neutral divider token on both sides`() {
-        val dateDivider = source.substring(source.indexOf("private fun TranscriptDateDivider"), source.indexOf("private data class TranscriptScrollMetrics"))
+        val transcriptLabels = source.substringAfter("private fun TranscriptDateDivider").substringBefore("private data class TranscriptScrollMetrics")
+        val dateDivider = transcriptLabels.substringBefore("private fun ImportedConversationProvenance")
+        val provenance = transcriptLabels.substringAfter("private fun ImportedConversationProvenance")
+        assertTrue(dateDivider.contains("style = MaterialTheme.typography.labelSmall"))
+        assertTrue(provenance.contains("style = MaterialTheme.typography.bodySmall"))
+        assertFalse(dateDivider.contains("fontSize ="))
+        assertFalse(provenance.contains("fontSize ="))
         assertTrue(Regex("HorizontalDivider\\(modifier = Modifier\\.weight\\(1f\\), color = SubtleDivider\\)").findAll(dateDivider).count() == 2)
         val theme = File("src/main/java/com/nanzhufeng/ai/ui/NanfengAiApp.kt").readText()
         assertTrue(theme.contains("internal var SubtleDivider by mutableStateOf(NeutralBorder)"))
@@ -552,7 +564,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(appSource.contains("ConversationDrawerCanvas by mutableStateOf(Color(0xFFF2F2F2))"))
         assertTrue(appSource.contains("ConversationDrawerRowSurface by mutableStateOf(ConversationDrawerBaseSurface)"))
         assertTrue(appSource.contains("ForegroundSurface by mutableStateOf(Color.White)"))
-        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
+        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerFrostTint)"))
         assertTrue(source.contains(".then(closedDrawerSemanticsModifier)"))
         assertTrue(source.contains("ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color.White)"))
         assertTrue(source.contains("LaunchedEffect(drawerOpen)"))
@@ -585,7 +597,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(drawer.contains("shape = CircleShape"))
         assertTrue(drawer.contains("R.drawable.ic_lucide_file_pen"))
         assertTrue(drawer.contains("contentDescription = null, modifier = Modifier.size(18.dp)"))
-        assertTrue(drawer.contains("Text(\"新对话\", style = centeredControlTextStyle(MaterialTheme.typography.labelLarge.fontSize), maxLines = 1)"))
+        assertTrue(drawer.contains("Text(\"新对话\", style = centeredControlTextStyle(newConversationFontSize), maxLines = 1)"))
         assertFalse(drawer.contains("Text(\"新建本地对话\")"))
         assertTrue(projectDrawer.contains("Text(\"项目\","))
         assertTrue(projectDrawer.contains("contentDescription = \"项目列表菜单\""))
@@ -612,7 +624,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(modelEntry.contains("fontFamily = ComposerModelRoundedBoldFontFamily"))
         assertTrue(modelEntry.contains("fontWeight = FontWeight.Bold"))
         assertFalse(modelEntry.contains("fontWeight = FontWeight.Normal"))
-        assertTrue(source.contains("private val ComposerModelCompactDisplayWidth = 88.dp"))
+        assertTrue(source.contains("private val ComposerModelCompactDisplayWidth = 104.dp"))
         assertTrue(source.contains("private val ComposerModelExpandedDisplayWidth = 200.dp"))
         assertTrue(source.contains("private val ComposerModelExpandedBreakpoint = 600.dp"))
         assertTrue(source.contains("private fun composerModelDisplayLabel(presets: List<ModelPresetId>)"))
@@ -624,11 +636,11 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(modelService.contains("raw.contains(preset.displayName, ignoreCase = true)"))
         assertFalse(modelService.contains(".removePrefix(\"GPT-\")"))
         assertTrue(modelEntry.contains("modifier = Modifier.width(modelWidth).height(48.dp)"))
-        assertTrue(modelEntry.contains("modifier = Modifier.fillMaxWidth().height(singleLineControlHeight(36.dp, 12.sp))"))
+        assertTrue(modelEntry.contains("modifier = Modifier.fillMaxWidth().height(singleLineControlHeight(36.dp, modelFontSize))"))
         assertFalse(source.contains("if (presets.size > 1) \"对比\""))
         assertTrue(modelEntry.contains("interactionSource.collectIsPressedAsState()"))
         assertTrue(modelEntry.contains("label,"))
-        assertTrue(modelEntry.contains("centeredControlTextStyle(12.sp)"))
+        assertTrue(modelEntry.contains("centeredControlTextStyle(modelFontSize)"))
         assertTrue(composer.contains("ConversationComposerDock("))
         assertTrue(composer.indexOf("ComposerModelEntry(") < composer.indexOf("ComposerSendButton"))
     }
@@ -672,8 +684,11 @@ class P6DConversationRowAccessibilityContractsTest {
             "TileMode.Mirror",
         )) assertFalse("conversation transcript must not retain the removed frost effect: $token", source.contains(token))
         assertFalse(source.contains(".conversationEdgeFrost()"))
-        assertTrue(source.contains(".conversationEdgeGrayFade()"))
-        assertTrue(source.contains("private val ConversationWorkspaceCanvas: Color get() = PageBackground"))
+        assertTrue(source.contains(".conversationEdgeGrayFade(edgeColor = ConversationWorkspaceCanvas)"))
+        assertTrue(appSource.contains("private val LightConversationWorkspaceCanvas = Color(0xFFFDFFFD)"))
+        assertTrue(appSource.contains("ConversationDrawerFrostTint = LightConversationWorkspaceCanvas"))
+        assertTrue(appSource.contains("ConversationWorkspaceCanvas = LightConversationWorkspaceCanvas"))
+        assertTrue(appSource.contains("ConversationWorkspaceCanvas = PageBackground"))
         assertTrue(source.contains("background(ConversationWorkspaceCanvas)"))
     }
 
@@ -778,8 +793,10 @@ class P6DConversationRowAccessibilityContractsTest {
     }
 
     @Test
-    fun `drawer keeps Material standard right-swipe opening available from the chat canvas`() {
-        assertTrue(source.contains("gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen"))
+    fun `drawer keeps right-swipe opening available even when the conversation came from search`() {
+        assertTrue(source.contains("gesturesEnabled = !searchPageVisible,"))
+        assertTrue(source.contains("LocalReadingDrawerOpen provides if (!searchPageVisible)"))
+        assertTrue(source.contains("if (returnToSearchAfterSearchOpen && !drawerState.isOpen)"))
         assertFalse(source.contains("openConversationDrawerOnStrictEdgeSwipe"))
     }
 
@@ -860,14 +877,17 @@ class P6DConversationRowAccessibilityContractsTest {
     @Test
     fun `FB-P6-031 routes document image video and audio preview footprints by attachment type`() {
         val attachment = source.substring(source.indexOf("private fun AttachmentPreviewChip"), source.indexOf("private fun PdfPreviewDialog"))
-        for (token in listOf("val isImage = mimeType.startsWith(\"image/\")", "val isPdf = mimeType == \"application/pdf\"", "val isVideo = mimeType == \"video/mp4\"", "val isAudio = mimeType in", "val isText = com.nanzhufeng.ai.domain.isSafeTextAttachment(mimeType, displayName)", "isVideo -> Modifier.widthIn(min = 144.dp, max = 220.dp).height(128.dp)", "isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)", "isAudio -> Modifier.width(176.dp).height(42.dp)", "isText -> Modifier.widthIn(min = 164.dp, max = 228.dp).heightIn(min = 96.dp, max = 128.dp)", "AttachmentTextSnippet", "AttachmentTextPreviewUnavailable", "else -> Modifier.size(92.dp)", "contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit")) assertTrue("missing $token", attachment.contains(token))
+        for (token in listOf("val isImage = mimeType.startsWith(\"image/\")", "val isPdf = mimeType == \"application/pdf\"", "val isVideo = mimeType == \"video/mp4\"", "val isAudio = mimeType in", "val isText = com.nanzhufeng.ai.domain.isSafeTextAttachment(mimeType, displayName)", "isVideo -> Modifier.widthIn(min = 144.dp, max = 220.dp).height(128.dp)", "isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)", "isAudio -> Modifier.width(176.dp).height(42.dp)", "DocumentAttachmentLabel", "onOpenTextPreview(attachmentId)", "onOpenPdfPreview(attachmentId)", "contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit")) assertTrue("missing $token", attachment.contains(token))
+        val document = source.substringAfter("private fun DocumentAttachmentLabel").substringBefore("private fun ComposerAttachmentPreview")
+        for (token in listOf("CircleShape", "Icons.AutoMirrored.Outlined.Article", "Icons.Rounded.ChevronRight", "maxLines = 1", "TextOverflow.Ellipsis")) assertTrue("missing $token", document.contains(token))
+        assertFalse(attachment.contains("AttachmentTextSnippet"))
         assertFalse(attachment.contains("Surface(color = AccentOrangeSoft"))
         assertFalse(attachment.contains("Modifier.size(72.dp)"))
     }
 
     @Test
-    fun `navigation titles use the shared reading scale while section labels remain visually secondary`() {
-        for (token in listOf("centeredControlTextStyle(scaledConversationTextUnit(14.sp))", "lineHeight = scaledConversationTextUnit(18.sp)", "fontWeight = FontWeight.Normal", "overflow = TextOverflow.Ellipsis", "Text(\"已置顶\", style = MaterialTheme.typography.labelSmall", "Text(\"最近\", style = MaterialTheme.typography.labelSmall", "conversation.pinnedAt != null", "R.drawable.ic_nanfeng_conversation_bubble", "Modifier.size(18.dp)")) {
+    fun `navigation titles use their own app-scaled size while section labels remain visually secondary`() {
+        for (token in listOf("centeredControlTextStyle(scaledAppTextUnit(DrawerConversationTitleFontSize))", "lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight)", "fontWeight = FontWeight.Normal", "overflow = TextOverflow.Ellipsis", "Text(\"已置顶\", style = sectionLabelStyle", "Text(\"最近\", style = sectionLabelStyle", "conversation.pinnedAt != null", "R.drawable.ic_nanfeng_conversation_bubble", "Modifier.size(18.dp)")) {
             assertTrue("missing $token", source.contains(token))
         }
         assertFalse(source.contains("conversation.title, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge"))
@@ -1010,7 +1030,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(source.contains("floatingComposerHeight = with(density) { coordinates.size.height.toDp() }"))
         assertTrue(source.contains(".align(Alignment.BottomCenter)"))
         assertTrue(source.contains("padding(bottom = jumpToLatestBottomPadding + 28.dp)"))
-        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
+        assertTrue(source.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerFrostTint)"))
         val temporary = source.substring(source.indexOf("private fun TemporaryConversationPane"))
         assertTrue(temporary.contains("Box(Modifier.fillMaxSize())"))
         assertTrue(temporary.contains(".align(Alignment.BottomCenter)"))
@@ -1028,7 +1048,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertFalse(draftComposer.contains("TextButton(onClick = { onRemoveAttachment(attachment.id) }"))
         assertTrue(dock.contains("attachmentPreview?.invoke()"))
         assertTrue(dock.contains("Draft previews are intentionally inside this single white surface"))
-        for (token in listOf("contentDescription = if (isVideo) \"草稿视频代表帧\" else \"草稿图片预览\"", "isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)", "isText -> Modifier.widthIn(min = 164.dp, max = 228.dp).heightIn(min = 96.dp, max = 128.dp)", "AttachmentTextSnippet", "contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit", "contentDescription = \"移除草稿附件", "IconButton(\n            onClick = onRemove")) {
+        for (token in listOf("contentDescription = if (isVideo) \"草稿视频代表帧\" else \"草稿图片预览\"", "isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)", "DocumentAttachmentLabel", "contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit", "contentDescription = \"移除草稿附件", "IconButton(\n            onClick = onRemove")) {
             assertTrue("missing $token", draftPreview.contains(token))
         }
     }
@@ -1279,7 +1299,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(source.contains("selected -> if (glass && translatedPx == 0f) AccentOrangeSoft.copy("))
         val row = source.substring(source.indexOf("private fun ConversationNavigationRow"), source.indexOf("private data class ConversationActionMenuTarget"))
         assertTrue(row.contains("contentColor = BodyText"))
-        assertTrue(row.contains("color = if (selected) AccentOrange else BodyText"))
+        assertTrue(row.contains("color = DrawerConversationTitleText"))
         assertTrue(row.contains("tint = if (selected) AccentOrange else SecondaryText"))
     }
 
@@ -1292,7 +1312,7 @@ class P6DConversationRowAccessibilityContractsTest {
         for (token in listOf("internal fun chatRoleVisual", "MessageRole.USER -> ChatRoleVisual(", "ActiveUserBubbleSurface", "ActiveUserBubbleAccent", "MessageRole.ASSISTANT -> ChatRoleVisual(NeutralAssistantSurface", "MessageRole.SYSTEM -> ChatRoleVisual(NeutralSystemSurface", "MessageRole.TOOL -> ChatRoleVisual(ToolSurface")) assertTrue("missing $token", appSource.contains(token))
         assertFalse(attachment.contains("AccentOrangeSoft"))
         assertFalse(composerAttachment.contains("AccentOrangeSoft"))
-        assertTrue(composerAttachment.contains("background(if (isPdf || isText) ForegroundSurface else NeutralAssistantSurface)"))
+        assertTrue(composerAttachment.contains("DocumentAttachmentLabel"))
         for (token in listOf("is PresentationBlock.Quote -> Row", "height(IntrinsicSize.Min)", "Box(Modifier.width(3.dp).fillMaxHeight()", "SecondaryText.copy(alpha = 0.42f)")) assertTrue("missing quote format token $token", presentation.contains(token))
         assertFalse(presentation.contains("fontStyle = androidx.compose.ui.text.font.FontStyle.Italic"))
         assertTrue(presentation.contains("is PresentationBlock.Note -> InlinePresentationText("))
@@ -1313,7 +1333,7 @@ class P6DConversationRowAccessibilityContractsTest {
     @Test
     fun `FB-P6-089 gives assistant information blocks local hierarchy tables and individual copy actions`() {
         val presentation = source.substring(source.indexOf("private fun PresentationBlockView"), source.indexOf("private fun inlineText"))
-        for (token in listOf("is PresentationBlock.Table -> MarkdownTable(block, findBlockIndex)", "CopyableInformationSurface", "MarkdownTable(block", "if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy", "contentDescription = if (copied) \"已复制\" else \"复制\$label\"", "color = if (darkCode) Color(0xFF414543) else Color.White", "readingHorizontalScroll(scrollState)", "adaptiveTableColumnWeights(block)", "cellWidths = columnWeights.map", "trailingHeaderInset = 38.dp", "复制表格（保留 Markdown 格式）", "tableMarkdownText(block)", "VerticalDivider(", "contentAlignment = Alignment.Center", "textAlign = androidx.compose.ui.text.style.TextAlign.Center")) assertTrue("missing formatted assistant content token $token", presentation.contains(token))
+        for (token in listOf("is PresentationBlock.Table -> MarkdownTable(block, findBlockIndex, useConversationFont = typographyOverride == null)", "CopyableInformationSurface", "MarkdownTable(block", "if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy", "contentDescription = if (copied) \"已复制\" else \"复制\$label\"", "color = if (darkCode) Color(0xFF414543) else Color.White", "readingHorizontalScroll(scrollState)", "adaptiveTableColumnWeights(block)", "cellWidths = columnWeights.map", "trailingHeaderInset = 38.dp", "复制表格（保留 Markdown 格式）", "tableMarkdownText(block)", "VerticalDivider(", "contentAlignment = Alignment.Center", "textAlign = androidx.compose.ui.text.style.TextAlign.Center")) assertTrue("missing formatted assistant content token $token", presentation.contains(token))
         val inline = source.substring(source.indexOf("private fun inlineText"), source.indexOf("private fun ConversationActions"))
         assertTrue(inline.contains("appendChatGptImportedText(\"\${span.label} ↗\")"))
     }
@@ -1325,7 +1345,7 @@ class P6DConversationRowAccessibilityContractsTest {
         assertTrue(presentation.contains("is PresentationBlock.HorizontalRule -> Box("))
         assertTrue(presentation.contains("Arrangement.spacedBy(if (assistantDocument) 8.dp else 6.dp)"))
         assertTrue(presentation.contains("val typography = typographyOverride ?: if (assistantDocument) AssistantDocumentTypography else UserBubbleTypography"))
-        assertTrue(source.contains("headingOne = 26.sp, headingTwo = 22.sp, headingMinor = 18.sp"))
+        assertTrue(source.contains("headingOne = ConversationBodyFontSize, headingTwo = ConversationBodyFontSize, headingMinor = ConversationBodyFontSize"))
         assertTrue(presentation.contains("Modifier.widthIn(min = 14.dp, max = 22.dp)"))
         assertTrue(presentation.contains("Spacer(Modifier.width(4.dp))"))
         assertTrue(presentation.contains("val listFontSize = scaledConversationTextUnit(typography.list)"))

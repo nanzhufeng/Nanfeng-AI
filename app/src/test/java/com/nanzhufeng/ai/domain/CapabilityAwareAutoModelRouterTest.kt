@@ -8,7 +8,7 @@ import java.time.Instant
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class CapabilityAwareAutoModelRouterTest {
     @Test fun `Auto plans prioritize Relay and domestic before OpenRouter without changing manual routes`() {
-        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/auto-routing-rc-domestic-20261220-haiku-retired.json").readText())
+        val fixture = org.json.JSONObject(java.io.File("../protocol/fixtures/auto-routing-rc-domestic-20261222-claude-56.json").readText())
         for ((task, facts) in listOf("DEFAULT_TEXT" to AutoRoutingFacts(), "COMPLEX_REASONING" to AutoRoutingFacts(requiresComplexReasoning=true), "ATTACHMENT" to AutoRoutingFacts(hasAttachment=true))) {
             val expected=fixture.getJSONObject("plans").getJSONArray(task)
             assertEquals((0 until expected.length()).map { ModelPresetId.valueOf(expected.getString(it)) },AutoModelRouter.candidates(facts))
@@ -19,7 +19,7 @@ class CapabilityAwareAutoModelRouterTest {
             }
         }
         val snapshot=NormalChatRoutingSnapshot(emptyMap(),emptySet(),true)
-        assertEquals(listOf(ModelPresetId.CLAUDE_OPUS_5_5),snapshot.presets(ConversationDraft(updatedAt=Instant.EPOCH),"logical:deep:claude-opus"))
+        assertEquals(listOf(ModelPresetId.CLAUDE_OPUS_5_6),snapshot.presets(ConversationDraft(updatedAt=Instant.EPOCH),"logical:deep:claude-opus"))
     }
     @Test fun `auto priorities are read from the central model catalog rather than router model IDs`() {
         val source = java.io.File("src/main/java/com/nanzhufeng/ai/domain/ChatModelRouting.kt").readText()

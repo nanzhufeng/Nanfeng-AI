@@ -13,6 +13,9 @@ import org.junit.Test
 /** Replace only the socket; parsing, terminal handling and callbacks are production code. */
 internal class InterruptedStreamConnection(wire: String, private val failRead: Boolean = false,
     private val failClose: Boolean = false, private val failHeaders: Boolean = false, private val readError: java.io.IOException? = null) : HttpsURLConnection(URL("https://example.invalid/chat/completions")) {
+    var beforeClose: () -> Unit = {}
+    var beforeEof: () -> Unit = {}
+    var beforeDisconnect: () -> Unit = {}
     val written = ByteArrayOutputStream()
     var disconnected = false
     var closes = 0
@@ -20,12 +23,12 @@ internal class InterruptedStreamConnection(wire: String, private val failRead: B
     override fun getOutputStream() = written
     override fun getResponseCode(): Int { if(failHeaders) throw EOFException("synthetic headers failure"); return 200 }
     override fun getInputStream() = object : InputStream() {
-        override fun read(): Int = bytes.read().also { if (it < 0 && failRead) throw (readError ?: EOFException("synthetic read failure")) }
+        override fun read(): Int = bytes.read().also { if (it < 0) beforeEof(); if (it < 0 && failRead) throw (readError ?: EOFException("synthetic read failure")) }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-            bytes.read(buffer, offset, length).also { if (it < 0 && failRead) throw (readError ?: EOFException("synthetic read failure")) }
-        override fun close() { closes++; if (failClose) throw EOFException("synthetic close failure") }
+            bytes.read(buffer, offset, length).also { if (it < 0) beforeEof(); if (it < 0 && failRead) throw (readError ?: EOFException("synthetic read failure")) }
+        override fun close() { closes++; beforeClose(); if (failClose) throw EOFException("synthetic close failure") }
     }
-    override fun disconnect() { disconnected = true }
+    override fun disconnect() { beforeDisconnect(); disconnected = true }
     override fun connect() = Unit
     override fun usingProxy() = false
     override fun getCipherSuite() = "synthetic"

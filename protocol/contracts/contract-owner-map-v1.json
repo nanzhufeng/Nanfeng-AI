@@ -7,7 +7,9 @@
       "owners": [
         "app/src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt",
         "app/src/main/java/com/nanzhufeng/ai/domain/ChatModelRouting.kt",
-        "app/src/main/java/com/nanzhufeng/ai/ui/ConversationFoundationViewModel.kt"
+        "app/src/main/java/com/nanzhufeng/ai/ui/ConversationFoundationViewModel.kt",
+        "app/src/main/java/com/nanzhufeng/ai/ui/ConversationDrawerLayout.kt",
+        "app/src/main/java/com/nanzhufeng/ai/ui/ConversationDrawerGlass.kt"
       ],
       "reviewScope": "领域入口与实现定位、历史/独立模块边界；不是逐行功能或真实设备验收"
     },

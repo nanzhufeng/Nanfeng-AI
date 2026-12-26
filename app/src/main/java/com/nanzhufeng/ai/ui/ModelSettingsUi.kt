@@ -552,19 +552,30 @@ private fun ContextSelectionAuditRecord.conversationTitle(titles: Map<String, St
 private fun ProviderDiagnosticRecord.conversationTitle(titles: Map<String, String>): String =
     conversationId?.let { titles[it] ?: "已删除的对话" } ?: "连接测试或历史未关联记录"
 
-private fun ProviderDiagnosticRecord.userFacingSummary(): String = when (errorClass) {
-    ProviderDiagnosticErrorClass.AUTHENTICATION -> "API Key 无效或没有访问权限。"
-    ProviderDiagnosticErrorClass.BALANCE -> "服务额度或余额不足。"
-    ProviderDiagnosticErrorClass.RATE_LIMIT -> "请求过于频繁，请稍后再试。"
-    ProviderDiagnosticErrorClass.MODEL_NOT_FOUND -> "当前服务商找不到这个模型。"
-    ProviderDiagnosticErrorClass.STREAM_REQUIRED -> "当前模型只支持另一种响应方式。"
-    ProviderDiagnosticErrorClass.INVALID_REQUEST -> "当前模型不接受这类请求参数。"
-    ProviderDiagnosticErrorClass.TIMEOUT -> "等待服务响应超时。"
-    ProviderDiagnosticErrorClass.NETWORK -> "未收到服务器响应，请检查网络后重试。"
-    ProviderDiagnosticErrorClass.RESPONSE_TOO_LARGE -> "服务返回内容过大，无法安全读取。"
-    ProviderDiagnosticErrorClass.RESPONSE_FORMAT -> "服务返回的数据格式无法识别。"
-    ProviderDiagnosticErrorClass.SERVER -> "服务暂时异常，请稍后重试。"
-    ProviderDiagnosticErrorClass.UNKNOWN -> "调用失败，请查看技术详情。"
+private fun ProviderDiagnosticRecord.userFacingSummary(): String {
+    val detail = redactedBody.orEmpty()
+    if (detail.startsWith("RETRIEVAL_TRANSPORT_")) {
+        val stage = com.nanzhufeng.ai.ai.ProviderTransportStage.entries.firstOrNull { detail.endsWith("_AT_${it.name}") }
+        if ("WebRetrievalDeadlineExceeded" in detail) {
+            return "本轮检索已达到 120 秒总时限。" + requireNotNull(com.nanzhufeng.ai.ai.retrievalFailureCode(stage,true).retrievalFailureLabel)
+        }
+        val code = com.nanzhufeng.ai.ai.retrievalFailureCode(stage, errorClass == ProviderDiagnosticErrorClass.TIMEOUT)
+        return requireNotNull(code.retrievalFailureLabel)
+    }
+    return when (errorClass) {
+        ProviderDiagnosticErrorClass.AUTHENTICATION -> "API Key 无效或没有访问权限。"
+        ProviderDiagnosticErrorClass.BALANCE -> "服务额度或余额不足。"
+        ProviderDiagnosticErrorClass.RATE_LIMIT -> "请求过于频繁，请稍后再试。"
+        ProviderDiagnosticErrorClass.MODEL_NOT_FOUND -> "当前服务商找不到这个模型。"
+        ProviderDiagnosticErrorClass.STREAM_REQUIRED -> "当前模型只支持另一种响应方式。"
+        ProviderDiagnosticErrorClass.INVALID_REQUEST -> "当前模型不接受这类请求参数。"
+        ProviderDiagnosticErrorClass.TIMEOUT -> "等待服务响应超时。"
+        ProviderDiagnosticErrorClass.NETWORK -> "未收到服务器响应，请检查网络后重试。"
+        ProviderDiagnosticErrorClass.RESPONSE_TOO_LARGE -> "服务返回内容过大，无法安全读取。"
+        ProviderDiagnosticErrorClass.RESPONSE_FORMAT -> "服务返回的数据格式无法识别。"
+        ProviderDiagnosticErrorClass.SERVER -> "服务暂时异常，请稍后重试。"
+        ProviderDiagnosticErrorClass.UNKNOWN -> "调用失败，请查看技术详情。"
+    }
 }
 
 private fun ProviderId.userLabel(): String = when (this) {

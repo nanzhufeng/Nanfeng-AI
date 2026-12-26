@@ -56,7 +56,7 @@ class AndroidModelServiceSettingsRepository(context: Context) : ModelServiceSett
 
         fun migratePreset(saved: String): ModelPresetId? = when (saved) {
             "FLAGSHIP", "CLAUDE_OPUS_4_1" -> ModelPresetId.CLAUDE_FABLE_5
-            "BALANCED", "CLAUDE_SONNET_4", "CLAUDE_SONNET_3_7" -> ModelPresetId.CLAUDE_SONNET_5_5
+            "BALANCED", "CLAUDE_SONNET_4", "CLAUDE_SONNET_3_7" -> ModelPresetId.CLAUDE_SONNET_5_6
             "FAST", "CLAUDE_HAIKU_3_5" -> ModelPresetId.CLAUDE_HAIKU_5_5
             "GPT_5_1", "GPT_5" -> ModelPresetId.GPT_6_2_SOL
             "GPT_5_MINI" -> ModelPresetId.GPT_6_LUNA

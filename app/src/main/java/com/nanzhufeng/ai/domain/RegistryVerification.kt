@@ -122,6 +122,8 @@ class OpenRouterRegistrySnapshotVerifier {
         val gemini = candidates.firstOrNull { it.id == "google/gemini-3.8-flash" }
         val kimiK3 = candidates.firstOrNull { it.id == "moonshotai/kimi-k3" }
         val current = listOf(
+            ModelPresetId.CLAUDE_OPUS_5_6 to "anthropic/claude-opus-5.6",
+            ModelPresetId.CLAUDE_SONNET_5_6 to "anthropic/claude-sonnet-5.6",
             ModelPresetId.CLAUDE_OPUS_5_5 to "anthropic/claude-opus-5.5",
             ModelPresetId.CLAUDE_SONNET_5_5 to "anthropic/claude-sonnet-5.5",
             ModelPresetId.CLAUDE_HAIKU_5_5 to "anthropic/claude-haiku-5.5",

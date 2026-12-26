@@ -114,9 +114,16 @@ data class ChatRequestOptions(
 }
 
 enum class ReasoningEffort(val wireValue: String) {
+    LOW("low"),
     MEDIUM("medium"),
     HIGH("high"),
 }
+
+internal fun isBoundedClaudeAttachmentRetrieval(model: ResolvedModel?, options: ChatRequestOptions): Boolean =
+    model?.providerId == ProviderId.OPENROUTER &&
+        (model.modelId == "anthropic/claude-opus-5.6" || model.modelId == "anthropic/claude-sonnet-5.6") &&
+        options.webSearchRoute == OfficialWebSearchRoute.OPENROUTER_SERVER_TOOL &&
+        options.explicitSearchQuery != null && !options.groundedAnswer && !options.openRouterExaSearchOnly
 
 /**
  * Deep selections that represent Claude or ChatGPT reasoning products share one explicit
@@ -124,15 +131,15 @@ enum class ReasoningEffort(val wireValue: String) {
  * provider model-ID substring, so both direct deep selection and Auto's chosen route are covered.
  */
 internal fun openRouterDefaultReasoningEffort(modelId: String): ReasoningEffort? = when (modelId) {
-    "anthropic/claude-opus-5.5" -> ReasoningEffort.MEDIUM
-    "anthropic/claude-sonnet-5.5", "openai/gpt-6.1-sol", "openai/gpt-6.2-sol", "google/gemini-4-neon" -> ReasoningEffort.HIGH
+    "anthropic/claude-opus-5.5", "anthropic/claude-opus-5.6" -> ReasoningEffort.MEDIUM
+    "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.6", "openai/gpt-6.1-sol", "openai/gpt-6.2-sol", "google/gemini-4-neon" -> ReasoningEffort.HIGH
     else -> null
 }
 
 internal object OpenRouterDeepReasoningPolicy {
     private val highPresets = setOf(
         ModelPresetId.CLAUDE_FABLE_5_1,
-        ModelPresetId.CLAUDE_SONNET_5_5,
+        ModelPresetId.CLAUDE_SONNET_5_6,
         ModelPresetId.GPT_6_1_SOL,
         ModelPresetId.GPT_6_2_SOL,
         ModelPresetId.GEMINI_4_NEON,
@@ -142,7 +149,7 @@ internal object OpenRouterDeepReasoningPolicy {
     )
 
     private fun effort(preset: ModelPresetId): ReasoningEffort? = when {
-        preset == ModelPresetId.CLAUDE_OPUS_5_5 -> ReasoningEffort.MEDIUM
+        preset == ModelPresetId.CLAUDE_OPUS_5_6 -> ReasoningEffort.MEDIUM
         preset in highPresets -> ReasoningEffort.HIGH
         else -> null
     }
@@ -766,6 +773,8 @@ private fun StringBuilder.appendOpenRouterSearch(options: ChatRequestOptions, mo
         if(!options.groundedAnswer) append(",\"plugins\":[{\"id\":\"web\",\"engine\":\"native\",\"max_results\":5}]")
     } else if(options.openRouterExaSearchOnly) {
         append(",\"tools\":[{\"type\":\"openrouter:web_search\",\"parameters\":{\"engine\":\"exa\",\"mode\":\"fast\",\"max_uses\":2,\"max_results\":3,\"max_total_results\":6,\"max_characters\":1500}}],\"tool_choice\":\"required\",\"provider\":{\"only\":[\"OpenAI\"],\"allow_fallbacks\":false}")
+    } else if (isBoundedClaudeAttachmentRetrieval(model, options)) {
+        append(",\"tools\":[{\"type\":\"openrouter:web_search\",\"parameters\":{\"max_uses\":4,\"max_results\":3,\"max_total_results\":6}}]")
     } else {
         append(",\"tools\":[{\"type\":\"openrouter:web_search\",\"parameters\":{\"max_results\":5,\"max_total_results\":10}}]")
     }

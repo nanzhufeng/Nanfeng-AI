@@ -1,6 +1,7 @@
 package com.nanzhufeng.ai.ui
 
-private const val ComposerDraftTextBaseSizeSp = 16f
+internal const val ConversationStandardFontSizeSp = 16.5f
+internal const val ConversationTextScaleFactor = 0.99f
 
 internal fun composerNativeTextSizeSp(appTextScale: Float): Float =
-    ComposerDraftTextBaseSizeSp * appTextScale
+    ConversationStandardFontSizeSp * ConversationTextScaleFactor * appTextScale

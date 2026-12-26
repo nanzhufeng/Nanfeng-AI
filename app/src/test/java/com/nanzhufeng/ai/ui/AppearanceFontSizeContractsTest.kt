@@ -84,16 +84,15 @@ class AppearanceFontSizeContractsTest {
         assertTrue(conversation.contains("scaledAppTextUnit(value * ConversationTextScaleFactor)"))
         assertTrue(conversation.contains("val drawerIdentityVisualSize = scaledAppIconSize(36.dp)"))
         assertTrue(conversation.contains("Modifier.height(drawerIdentityHeaderReservedHeight)"))
-        assertTrue(conversation.contains("fontSize = scaledAppTextUnit(22.sp)"))
-        assertTrue(conversation.contains("fontSize = scaledConversationTextUnit(16.sp)"))
-        assertTrue(conversation.contains("lineHeight = scaledConversationTextUnit(20.sp)"))
+        assertTrue(conversation.contains("fontSize = scaledConversationTextUnit(ConversationBodyFontSize)"))
+        assertTrue(conversation.contains("lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight)"))
     }
 
     @Test
     fun `native composer text and hint follow the same font size preference`() {
-        assertEquals(12.8f, composerNativeTextSizeSp(AppFontSize.SMALL.scale), 0.001f)
-        assertEquals(16f, composerNativeTextSizeSp(AppFontSize.STANDARD.scale), 0.001f)
-        assertEquals(19.84f, composerNativeTextSizeSp(AppFontSize.LARGE.scale), 0.001f)
+        assertEquals(13.068f, composerNativeTextSizeSp(AppFontSize.SMALL.scale), 0.001f)
+        assertEquals(16.335f, composerNativeTextSizeSp(AppFontSize.STANDARD.scale), 0.001f)
+        assertEquals(20.2554f, composerNativeTextSizeSp(AppFontSize.LARGE.scale), 0.001f)
 
         val conversation = File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
         val composer = conversation.substringAfter("private fun ComposerDraftTextField(").substringBefore("/** Native AndroidView selection")

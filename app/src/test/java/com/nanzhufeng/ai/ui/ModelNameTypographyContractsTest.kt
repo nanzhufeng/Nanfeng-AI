@@ -22,6 +22,18 @@ class ModelNameTypographyContractsTest {
     }
 
     @Test
+    fun `composer model label and relay marker use their original sizes at the app font scale`() {
+        val workspace = File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
+        val modelEntry = workspace.substringAfter("private fun ComposerModelEntry(")
+            .substringBefore("private fun ConversationComposerDock")
+        val relayMarker = modelEntry.substringAfter("if (relayCore) {")
+        assertTrue(modelEntry.contains("val modelFontSize = scaledAppTextUnit(12.sp)"))
+        assertTrue(modelEntry.contains("style = centeredControlTextStyle(modelFontSize)"))
+        assertTrue(relayMarker.contains("centeredControlTextStyle(scaledAppTextUnit(7.sp))"))
+        assertTrue(relayMarker.contains("lineHeight = scaledAppTextUnit(9.sp)"))
+    }
+
+    @Test
     fun `every model surface including the main composer entry is bold`() {
         val workspace = File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
         val composer = workspace.substringAfter("private fun ComposerModelEntry(").substringBefore("private fun ConversationComposerDock")

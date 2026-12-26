@@ -110,9 +110,7 @@ class GlmOcrUiContractsTest {
 
     @Test fun `ocr owns a centered fixed header outside the settings scroll container`() {
         val workspace = File("src/main/java/com/nanzhufeng/ai/ui/GlmOcrWorkspace.kt").readText()
-        assertTrue(workspace.contains("private fun OcrTopBar"))
-        assertTrue(workspace.contains("contentAlignment = Alignment.Center"))
-        assertTrue(workspace.contains("GLM_OCR_WORKSPACE_TITLE"))
+        assertTrue(workspace.contains("CenteredBackPageHeader(\n                title = GLM_OCR_WORKSPACE_TITLE,"))
         val app = File("src/main/java/com/nanzhufeng/ai/ui/NanfengAiApp.kt").readText()
         val routeOwner = app.substringAfter("if (route == P5ARoute.OCR)").substringBefore("Column(")
         assertTrue(routeOwner.contains("GlmOcrWorkspacePage("))
@@ -129,7 +127,7 @@ class GlmOcrUiContractsTest {
         assertTrue(source.contains("val returnToPreviousLevel = if (detailVisible) viewModel::closeDetail else onBack"))
         assertTrue(source.contains("BackHandler(onBack = returnToPreviousLevel)"))
         assertTrue(source.contains("p5aDismissOnInwardEdgeSwipe(returnToPreviousLevel)"))
-        assertTrue(source.contains("OcrTopBar(onBack = returnToPreviousLevel)"))
+        assertTrue(source.contains("onBack = returnToPreviousLevel"))
     }
 
     @Test fun `ocr invocation metadata and both files join existing settings and search surfaces`() {

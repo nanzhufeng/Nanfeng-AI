@@ -15,9 +15,10 @@ data class NormalChatEgressAuthorization(
     val recipientModelIds: Map<ModelPresetId, String>,
     val auxiliaryRecipientModelIds: Map<ModelPresetId, String> = emptyMap(),
     val auxiliaryServiceEngines: Map<String,String> = emptyMap(),
+    val retrievalGrantMicros: Long = 0,
 ) {
     init {
-        require(approvedAtEpochMs > 0L)
+        require(approvedAtEpochMs > 0L && retrievalGrantMicros in 0..RetrievalBudget.MAX_GRANT)
         require(draftFingerprint.matches(Regex("[0-9a-f]{64}")))
         require(disclosureVersion == DISCLOSURE_VERSION)
         require(recipientChoiceId.isNotBlank() && recipientPresets.isNotEmpty())
@@ -38,6 +39,15 @@ data class NormalChatEgressAuthorization(
 
     fun allowsRecipient(preset: ModelPresetId, providerId: ProviderId, modelId: String): Boolean =
         NanfengModelServiceCatalog.providerFor(preset) == providerId && (recipientModelIds[preset] ?: auxiliaryRecipientModelIds[preset]) == modelId
+
+    // Auto freezes the resolved preset. Explicit retry reselects the same single route.
+    fun retrievalIdentity(message:MessageNode):String {
+        val preset=recipientPresets.singleOrNull() ?: return draftFingerprint
+        val choice=ComposerModelRoutingCatalog.choices.firstOrNull {it.routes==listOf(preset)} ?: return draftFingerprint
+        return fingerprint(message.content.filterIsInstance<ContentBlock.Text>().joinToString("") { it.text },
+            message.content.filterIsInstance<ContentBlock.Attachment>().map { it.attachment },
+            choice.id,recipientPresets,recipientModelIds,auxiliaryRecipientModelIds,auxiliaryServiceEngines)
+    }
 
     fun independentSearchGrant():IndependentSearchServiceGrant? = auxiliaryServiceEngines[IndependentSearchServiceGrant.SERVICE_ID]?.let {
         IndependentSearchServiceGrant(disclosureVersion,IndependentSearchServiceGrant.SERVICE_ID,it,draftFingerprint)

@@ -19,8 +19,8 @@ object DirectV1OpenRouterLogicalModelMappings {
         OpenRouterLogicalModelMapping(
             CompareMvpLogicalModels.claude,
             setOf(
-                ModelPresetId.CLAUDE_OPUS_5_5,
-                ModelPresetId.CLAUDE_SONNET_5_5,
+                ModelPresetId.CLAUDE_OPUS_5_6,
+                ModelPresetId.CLAUDE_SONNET_5_6,
                 ModelPresetId.CLAUDE_FABLE_5,
                 ModelPresetId.CLAUDE_FABLE_5_1,
                 ModelPresetId.CLAUDE_OPUS_5,

@@ -33,7 +33,7 @@ class ConversationEntryCheckpointRecoveryTest {
         assertEquals(astra, restoredModels.readGlobalDefault().modelId)
         val snapshot = NormalChatRoutingSnapshot(emptyMap(), emptySet(), autoRoutingEnabled = true)
         // Missing/unavailable provider profiles never turn the manual choice into an automatic route.
-        assertEquals(listOf(ModelPresetId.CLAUDE_OPUS_5_5), snapshot.presets(ConversationDraft(updatedAt = java.time.Instant.EPOCH), restoredModels.readConversationOverride(current).modelId))
+        assertEquals(listOf(ModelPresetId.CLAUDE_OPUS_5_6), snapshot.presets(ConversationDraft(updatedAt = java.time.Instant.EPOCH), restoredModels.readConversationOverride(current).modelId))
         val disk = File(context.applicationInfo.dataDir, "shared_prefs/entry-checkpoint-fixture.xml").readText()
         assertTrue(disk.contains("fixture-opus"))
         assertFalse(disk.contains("fixture-astra"))

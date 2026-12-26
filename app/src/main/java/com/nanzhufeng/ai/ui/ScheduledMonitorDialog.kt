@@ -1,17 +1,15 @@
 package com.nanzhufeng.ai.ui
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -31,7 +28,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,15 +35,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.nanzhufeng.ai.domain.ScheduledMonitorCadence
 import com.nanzhufeng.ai.domain.ScheduledMonitorStatus
 import com.nanzhufeng.ai.domain.ScheduledMonitorTask
@@ -68,68 +67,92 @@ internal fun ScheduledMonitorDialog(
     onDelete: (ScheduledMonitorTask) -> Unit,
     onRequestNotifications: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val onBack = if (state.creating) onCancelCreate else onDismiss
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val pageBackground = PageBackground
+        ScheduledMonitorSystemBars(darkIcons = pageBackground.luminance() > 0.5f)
         Surface(
-            color = PageBackground,
-            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            color = pageBackground,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(
-                        if (state.creating) "新建计划" else "已计划",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(if (state.creating) Alignment.CenterStart else Alignment.Center).semantics { heading() },
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.CenterEnd).size(48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭已计划")
-                    }
-                }
-                if (state.creating && state.refining) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator(color = AccentOrange)
-                        Text("正在用千问整理提醒草案", fontWeight = FontWeight.Bold)
-                        Text("仅发送本对话开头的一问一答；不会发送完整对话或附件。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                    }
-                } else if (state.creating) {
-                    ScheduledMonitorEditor(
-                        state = state,
-                        onTitleChanged = onTitleChanged,
-                        onInstructionChanged = onInstructionChanged,
-                        onCadenceChanged = onCadenceChanged,
-                        onCancel = onCancelCreate,
-                        onCreate = onCreate,
-                    )
-                } else {
-                    OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Rounded.Notifications, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("开启结果通知")
-                    }
-                    state.notice?.let { Text(it, color = AccentOrange, style = MaterialTheme.typography.bodySmall) }
-                    if (state.tasks.isEmpty()) {
-                        Text("暂无计划。可以添加新闻、公告或价格等长期跟踪任务。", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        state.tasks.forEach { task ->
-                            ScheduledMonitorTaskCard(task, onPause = onPause, onDelete = onDelete)
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                CenteredBackPageHeader(
+                    title = if (state.creating) "新建计划" else "已计划",
+                    backContentDescription = if (state.creating) "返回已计划" else "返回侧栏",
+                    onBack = onBack,
+                )
+                Column(
+                    modifier = Modifier
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (state.creating && state.refining) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(color = AccentOrange)
+                            Text("正在用千问整理提醒草案", fontWeight = FontWeight.Bold)
+                            Text("仅发送本对话开头的一问一答；不会发送完整对话或附件。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                    Button(onClick = onStartCreate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(18.dp)) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("添加计划")
+                    } else if (state.creating) {
+                        ScheduledMonitorEditor(
+                            state = state,
+                            onTitleChanged = onTitleChanged,
+                            onInstructionChanged = onInstructionChanged,
+                            onCadenceChanged = onCadenceChanged,
+                            onCancel = onCancelCreate,
+                            onCreate = onCreate,
+                        )
+                    } else {
+                        OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Icon(Icons.Rounded.Notifications, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("开启结果通知")
+                        }
+                        state.notice?.let { Text(it, color = AccentOrange, style = MaterialTheme.typography.bodySmall) }
+                        if (state.tasks.isEmpty()) {
+                            Text("暂无计划。可以添加新闻、公告或价格等长期跟踪任务。", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            state.tasks.forEach { task ->
+                                ScheduledMonitorTaskCard(task, onPause = onPause, onDelete = onDelete)
+                            }
+                        }
+                        Button(onClick = onStartCreate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(18.dp)) {
+                            Icon(Icons.Rounded.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("添加计划")
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun ScheduledMonitorSystemBars(darkIcons: Boolean) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = darkIcons
+            isAppearanceLightNavigationBars = darkIcons
         }
     }
 }

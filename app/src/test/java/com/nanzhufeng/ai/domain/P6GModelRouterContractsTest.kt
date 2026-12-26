@@ -139,28 +139,28 @@ class P6GModelRouterContractsTest {
 
     @Test fun `composer picker preserves the approved daily and deep ordering`() {
         assertEquals(
-            listOf("Claude Sonnet 5.5", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini Helium"),
+            listOf("Claude Sonnet 5.6", "DeepSeek V4.1 Flash", "GPT-6.1 Terra", "GPT-6 Luna", "GLM-5.3 Flash", "Qwen3.7-Plus", "Gemini Helium"),
             ComposerModelRoutingCatalog.daily.map { it.label },
         )
         assertEquals(
-            listOf("Claude Opus 5.5", "GPT-6.2 Sol", "DeepSeek V4 Pro", "Muse Wonder", "Gemini 4 Neon", "GLM-5.3", "Qwen4 Max"),
+            listOf("Claude Opus 5.6", "GPT-6.2 Sol", "DeepSeek V4 Pro", "Muse Wonder", "Gemini 4 Neon", "GLM-5.3", "Qwen4 Max"),
             ComposerModelRoutingCatalog.deep.map { it.label },
         )
     }
 
     @Test fun `composer uses compact labels while picker retains complete catalog names`() {
-        assertEquals("Claude Opus 5.5", ComposerModelRoutingCatalog.deep[0].label)
+        assertEquals("Claude Opus 5.6", ComposerModelRoutingCatalog.deep[0].label)
         assertEquals("GPT-6.2 Sol", ComposerModelRoutingCatalog.deep[1].label)
         assertEquals("DeepSeek V4 Pro", ComposerModelRoutingCatalog.deep[2].label)
-        assertEquals("Claude Sonnet 5.5", ComposerModelRoutingCatalog.daily[0].label)
-        assertEquals("Opus 5.5", composerModelShortNameForUser(ComposerModelRoutingCatalog.deep[0].label))
+        assertEquals("Claude Sonnet 5.6", ComposerModelRoutingCatalog.daily[0].label)
+        assertEquals("Opus 5.6", composerModelShortNameForUser(ComposerModelRoutingCatalog.deep[0].label))
         assertEquals("6.2 Sol", composerModelShortNameForUser(ComposerModelRoutingCatalog.deep[1].label))
         assertEquals("6.1 Sol", composerModelShortNameForUser("GPT-6.1 Sol"))
         assertEquals("DS V4", composerModelShortNameForUser(ComposerModelRoutingCatalog.deep[2].label))
         assertEquals("Fable 5.1", composerModelShortNameForUser("Claude Fable 5.1"))
         assertEquals("6 Astra", composerModelShortNameForUser("GPT-6 Astra"))
         assertEquals("4.6 High", composerModelShortNameForUser("Grok 4.6 High"))
-        assertEquals("Sonnet 5.5", composerModelShortNameForUser(ComposerModelRoutingCatalog.daily[0].label))
+        assertEquals("Sonnet 5.6", composerModelShortNameForUser(ComposerModelRoutingCatalog.daily[0].label))
         assertEquals("Gemini 3.8", composerModelShortNameForUser("Gemini 3.8 Flash"))
         assertEquals("Qwen 3.7", composerModelShortNameForUser("Qwen3.7-Plus"))
         assertEquals("Qwen 3.8", composerModelShortNameForUser("Qwen3.8-Max"))

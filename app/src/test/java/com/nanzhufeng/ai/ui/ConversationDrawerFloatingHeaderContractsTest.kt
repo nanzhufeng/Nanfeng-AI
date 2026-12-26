@@ -23,7 +23,7 @@ class ConversationDrawerFloatingHeaderContractsTest {
         assertTrue(header.contains(".statusBarsPadding()"))
         assertTrue(header.contains("R.drawable.nanfeng_ai_icon_foreground_image"))
         assertTrue(header.contains("Text(\n                        \"南枫 AI\","))
-        assertTrue(header.contains("fontSize = scaledAppTextUnit(22.sp)"))
+        assertTrue(header.contains("fontSize = scaledConversationTextUnit(ConversationBodyFontSize)"))
         assertTrue(header.contains("fontFamily = DrawerIdentityRoundedFontFamily"))
         assertTrue(header.contains("fontWeight = FontWeight.Bold"))
     }

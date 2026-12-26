@@ -528,7 +528,7 @@ test('empty new-chat canvas keeps the Android Auto Daily Deep picker available b
   assert.ok(!root.match(/data-action="toggle-p6g-model-picker"[^>]*disabled/));
 
   const daily = renderChatFirstShell({ data: fixture, native: true, selectedConversationId: null, composerDraft: '', pane: 'chat', status: '', error: '', connection: {}, p6gModelPickerOpen: true, p6gSelection: { pickerTier: 'DAILY' } });
-  for (const token of ['DeepSeek V4.1 Flash', 'Claude Sonnet 5.5', 'GPT-6 Luna', 'GLM-5.3 Flash', 'Qwen3.7-Plus', 'Gemini Helium']) assert.ok(daily.includes(token), token);
+  for (const token of ['DeepSeek V4.1 Flash', 'Claude Sonnet 5.6', 'GPT-6 Luna', 'GLM-5.3 Flash', 'Qwen3.7-Plus', 'Gemini Helium']) assert.ok(daily.includes(token), token);
   for (const token of ['选择具体模型', 'OpenRouter · 未联网', '智谱 · 未联网', '千问 · 未联网']) assert.ok(daily.includes(token), token);
   for (const removed of ['高效处理日常工作。', '适合快速问答与高频文本任务。', '能力与成本更均衡。', '智谱官方直连的快速文本任务。', '日常问答与轻量多媒体任务。', '快速处理文字、图片和文件任务。', '<small>OPENROUTER</small>', '<small>DEEPSEEK</small>', '<small>ZHIPU</small>', '<small>QWEN</small>', '本地确定性 fixture']) assert.ok(!daily.includes(removed), removed);
   assert.ok(css.includes('.composer-model-sheet-header > strong {'));
@@ -838,27 +838,28 @@ test('P6-F2-B renders a lazy local image thumbnail and keeps original reads behi
   for (const token of ['chat-attachment-info-overlay', 'opacity:0', 'chat-image-attachment:hover .chat-attachment-info-overlay']) assert.ok(`${html}\n${await readFile(resolve(root, 'src/image-preview.css'), 'utf8')}`.includes(token));
 });
 
-test('FB-P6-030 separates attachment disclosure from message tools and shows the actual file format', async () => {
+test('FB-P6-030 keeps the full document name and action separate from message tools', async () => {
   const localFile = { id: 'file-one', displayName: 'private-notes.txt', mimeType: 'application/octet-stream', byteCount: 9 };
   const rendered = renderChatFirstShell({ data: { summary: { id: 'workspace-one' }, exchange: { conversations: [{ id: 'one', title: '附件', messages: [{ id: 'message-file', role: 'user', blocks: [{ kind: 'ASSET_REF', asset: localFile }] }] }] } }, native: true, selectedConversationId: 'one', composerDraft: '', chatSearch: '', profileOpen: false, sidebarOpen: false, pane: 'chat', status: '', error: '', connection: {} });
-  assert.match(rendered, /chat-document-attachment[\s\S]*chat-text-content-preview[\s\S]*chat-file-format-label[\s\S]*>TXT<[\s\S]*chat-attachment-info-overlay/);
+  assert.match(rendered, /chat-document-attachment[^>]*data-action="open-text-preview"[^>]*title="private-notes.txt"[\s\S]*chat-document-icon[\s\S]*chat-document-name">private-notes.txt[\s\S]*chat-document-chevron/);
   assert.ok(!rendered.includes('private-notes.txt · application/octet-stream'));
-  assert.ok(!rendered.includes('chat-attachment-preview-glyph'));
-  for (const token of ['chat-file-format-label', 'chat-attachment-info-overlay{position:absolute', 'opacity:0', 'chat-sidebar-divider::after']) assert.ok(`${shell}\n${css}\n${await readFile(resolve(root, 'src/image-preview.css'), 'utf8')}`.includes(token));
+  assert.ok(!rendered.includes('chat-text-content-preview'));
+  const attachmentCss = await readFile(resolve(root, 'src/image-preview.css'), 'utf8');
+  assert.match(attachmentCss, /\.chat-document-name\s*\{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis/);
 });
 
 test('FB-P6-031 gives each main attachment type its phone-reference content surface', async () => {
   const fixture = type => ({ id: `${type}-one`, displayName: `private.${type}`, mimeType: type === 'pdf' ? 'application/pdf' : type === 'video' ? 'video/mp4' : type === 'audio' ? 'audio/mpeg' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const render = asset => renderChatFirstShell({ data: { summary: { id: 'workspace-one' }, exchange: { conversations: [{ id: 'one', title: '附件', messages: [{ id: 'message-file', role: 'user', blocks: [{ kind: 'ASSET_REF', asset }] }] }] } }, native: true, selectedConversationId: 'one', composerDraft: '', chatSearch: '', profileOpen: false, sidebarOpen: false, pane: 'chat', status: '', error: '', connection: {} });
-  assert.match(render(fixture('pdf')), /chat-document-attachment[\s\S]*open-pdf-preview[\s\S]*chat-pdf-content-preview/);
-  assert.match(render(fixture('docx')), /chat-document-attachment[\s\S]*chat-file-format-label[\s\S]*>DOCX</);
+  assert.match(render(fixture('pdf')), /chat-document-attachment[\s\S]*open-pdf-preview[\s\S]*chat-document-name">private.pdf</);
+  assert.match(render(fixture('docx')), /chat-document-attachment[\s\S]*open-text-preview[\s\S]*chat-document-name">private.docx</);
   assert.match(render(fixture('video')), /chat-video-attachment[\s\S]*open-video-preview[\s\S]*chat-video-play/);
   assert.match(render(fixture('audio')), /chat-audio-attachment[\s\S]*open-audio-preview[\s\S]*chat-audio-track/);
   const imageCss = await readFile(resolve(root, 'src/image-preview.css'), 'utf8');
   for (const token of ['.chat-attachment-visual', 'aspect-ratio: 16 / 10', '.chat-video-play', '.chat-audio-player', 'background: var(--attachment-media-canvas);', '.chat-text-content-preview pre', 'font-size:8px']) assert.ok(imageCss.includes(token));
 });
 
-test('FB-P6-181 gives main-chat attachments the same real-content previews as the phone reference', async () => {
+test('FB-P6-181 keeps media previews and opens document content on demand', async () => {
   const assets = [
     { id: 'image-real', displayName: 'photo.png', mimeType: 'image/png', byteCount: 68 },
     { id: 'video-real', displayName: 'clip.mp4', mimeType: 'video/mp4', byteCount: 1024 },
@@ -891,14 +892,14 @@ test('FB-P6-181 gives main-chat attachments the same real-content previews as th
   for (const token of [
     'data:image/png;base64,IMAGE',
     'data:image/png;base64,VIDEO',
-    'data:image/png;base64,PDF',
-    '# 本机 Markdown',
+    'data-action="open-pdf-preview" data-attachment-id="pdf-real"',
+    'data-action="open-text-preview" data-attachment-id="text-real"',
     '1:32',
     'chat-video-play',
     'chat-audio-track',
-    'chat-file-format-label',
-    '>DOCX<',
+    '>report.docx<',
   ]) assert.ok(html.includes(token), token);
+  for (const deferred of ['data:image/png;base64,PDF', '# 本机 Markdown', 'data-chat-attachment-preview="pdf-real"']) assert.ok(!html.includes(deferred), deferred);
   assert.ok(!html.includes('chat-attachment-preview-glyph'));
   const appSource = await readFile(resolve(root, 'src/app.mjs'), 'utf8');
   assert.match(appSource, /scheduleAttachmentCardPreviewReads\(\)/);
@@ -953,6 +954,11 @@ test('assistant footer keeps Android’s time, short model, and RMB amount on on
   assert.match(css, /\.chat-message-tools \{[^}]*gap: 12px;[^}]*min-height: 32px;[^}]*margin-top: 10px;/s);
   assert.match(css, /\.chat-message-metadata \{[^}]*font-size: 12px;[^}]*line-height: 1\.5;/s);
   assert.match(css, /\.chat-message-action-more svg \{[^}]*width: 18px;[^}]*height: 18px;[^}]*fill: currentColor;[^}]*stroke: none;/s);
+});
+
+test('narrow windows keep the conversation scroll owner bounded when the rail hides', () => {
+  assert.match(css, /@media \(max-width: 900px\)\s*\{\s*\.chat-transcript-stage \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.doesNotMatch(css, /\.chat-transcript-stage\s*\{[^}]*display:\s*block/);
 });
 
 test('Desktop keeps the header capsule geometry and full-width conversation edge fades', () => {

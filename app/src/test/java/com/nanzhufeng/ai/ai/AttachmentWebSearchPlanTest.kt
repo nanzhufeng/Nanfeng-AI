@@ -8,6 +8,32 @@ import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
 class AttachmentWebSearchPlanTest {
+    @Test fun `formatted readback markers are excluded without dropping public identifiers`() {
+        val cases = JSONObject(java.io.File("../protocol/fixtures/attachment-readback-marker-cases-v1.json").readText())
+        for (type in listOf("markdown", "structured")) {
+            val plan = AttachmentWebSearchPlan.build(cases.getString(type))
+            assertEquals(type, 1, plan.items.size)
+            assertTrue(plan.queryText().contains("Python 3.14.0"))
+            assertFalse(plan.queryText().contains("RIME-836Q"))
+            assertFalse(plan.queryText().contains("JADE-519V"))
+        }
+        assertTrue(AttachmentWebSearchPlan.build(cases.getString("publicIdentifier")).queryText().contains("RFC 9110"))
+    }
+
+    @Test fun `file roundtrip markers stay outside web search scope`() {
+        val material = java.io.File("../protocol/fixtures/nanfeng-public-acceptance-b7f2.md").readText()
+        val plan = AttachmentWebSearchPlan.build(material)
+        assertEquals(
+            listOf("Public task: Verify the Python 3.14.0 release date on python.org."),
+            plan.items.map { it.query },
+        )
+        val numbered = AttachmentWebSearchPlan.build("# 1. Python\n$material\n# 2. Linux\nLinux 6.1 release.")
+        assertEquals(2, numbered.items.size)
+        assertFalse(numbered.queryText().contains("RIME-836Q"))
+        assertFalse(numbered.queryText().contains("JADE-519V"))
+        assertTrue(numbered.queryText().contains("Linux 6.1"))
+    }
+
     @Test fun `ordinary topic carries searched information without a factual truth verdict`() {
         val result=AttachmentWebSearchPlan.evidence(AttachmentWebSearchPlan.build("印象派"),"[A1] 已检索\n印象派关注现代生活与光影。\n来源：https://www.metmuseum.org/essays/impressionism",listOf("https://www.metmuseum.org/essays/impressionism"))
         assertNotNull(result);assertTrue(requireNotNull(result).contains("已检索"));assertFalse(result.contains("证据不足"));assertFalse(result.contains("已核实"))
@@ -40,7 +66,8 @@ class AttachmentWebSearchPlanTest {
         assertEquals(12,facts.items.size)
         val oldTopics=JSONObject().put("items",org.json.JSONArray((1..6).map {JSONObject().put("id","A$it").put("status","verified").put("summary","示例公司财报已发布。").put("urls",org.json.JSONArray(listOf("https://example.org/report")))}))
         assertNull(AttachmentWebSearchPlan.evidence(facts,oldTopics.toString(),listOf("https://example.org/report")))
-        val multiple=AttachmentWebSearchPlan.build("以下是附件 first.md 转换内容：\n$topicMaterial\n以下是附件 second.md 转换内容：\n$topicMaterial")
+        val multiple=AttachmentWebSearchPlan.build("以下是附件 first.md 转换内容：\n$topicMaterial\n以下是附件 second.md 转换内容：\n${topicMaterial.replace("示例公司","另一公司")}")
+        assertEquals(12,AttachmentWebSearchPlan.build("$topicMaterial\n以下是附件 duplicate.md 转换内容：\n$topicMaterial").items.size)
         assertEquals(24,multiple.items.size)
         assertEquals((1..24).map {"A$it"},multiple.items.map {it.id})
         assertEquals(listOf(1,2,1,2),multiple.items.take(4).map {it.fileOrdinal})
@@ -188,7 +215,12 @@ Rust官方日期是2025年9月18日。 citeturn0search1
     }
     @Test fun `clipped material and private section cannot silently inherit another topic source`() {
         val clipped=AttachmentWebSearchPlan.build("(1) Python 3.14.0在2025年发布。\n"+"无".repeat(600_001)+"\n(2) Rust 1.90.0在2025年发布。")
-        assertTrue(clipped.limited)
+        val paragraph=(1..1800).joinToString("，") {"第${it}组公开数据"}+"，最后一组。"
+        val split=AttachmentWebSearchPlan.build(paragraph)
+        assertEquals(paragraph,split.items.joinToString("") {it.query})
+        assertTrue(split.items.all {it.query.length<=8192})
+        assertFalse(clipped.limited)
+        assertTrue(clipped.items.last().query.contains("Rust 1.90.0"))
         val plan=AttachmentWebSearchPlan.build("(1) Python 3.14.0在2025年发布。\n私密事项：内部项目2026年收入。\n相关链接：https://private.example.test/report")
         assertTrue(plan.items.single().urls.isEmpty())
     }

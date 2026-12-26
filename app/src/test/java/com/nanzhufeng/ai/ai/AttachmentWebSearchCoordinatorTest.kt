@@ -3,13 +3,67 @@ package com.nanzhufeng.ai.ai
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class AttachmentWebSearchCoordinatorTest {
-    @Test fun `failed supplement cannot erase earlier native unverified evidence`() {
+    @Test fun onlyValidExplicitGrantsAndKnownReceiptsCanAdvance() {
+        val budget=com.nanzhufeng.ai.domain.RetrievalBudget("",1_000_000)
+        for(text in listOf("","0","-1","0.001","1e2","9000000000.01")) assertNull(com.nanzhufeng.ai.domain.RetrievalBudget.parse(text))
+        assertEquals(1010000L,com.nanzhufeng.ai.domain.RetrievalBudget.parse("1.01"))
+        val half=budget.record("CNY",500_000)
+        assertTrue(half.canSearch())
+        assertFalse(half.record("CNY",1).canSearch())
+        assertFalse(half.record("USD",1).canSearch())
+        assertFalse(half.record(null,null).canSearch())
+        assertFalse(half.record("CNY",Long.MAX_VALUE).canSearch())
+        assertEquals("检索预算 ¥1 · 已用 未知 · 剩余待确认",budget.record(null,null).summary())
+    }
+
+    @Test fun cumulativeCostAndPeakReserveControlOnlyNewBatches() {
+        val fixture=org.json.JSONObject(java.io.File("../protocol/fixtures/attachment-round-v1.json").readText())
+        val rows=fixture.getJSONArray("cases")
+        repeat(rows.length()) { index ->
+            val row=rows.getJSONObject(index)
+            val fees=row.getJSONArray("micros")
+            var calls=0
+            val seen=mutableListOf<String>()
+            val out=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->
+                seen+=batch.items.map {it.id}
+                val cost=if (fees.isNull(calls)) null else ProviderReportedCost(fees.getLong(calls),row.getString("currency"),"fixture")
+                calls++
+                val result=reply(batch)
+                result.copy(reply=result.reply.copy(reportedProviderCost=cost,returnedModelId="fixture"))
+            },taskBudget=com.nanzhufeng.ai.domain.RetrievalBudget("fixture",70_000)) as RelayCoreWebSearchCompanion.Result.Ready
+            assertEquals(row.toString(),row.getInt("calls"),calls)
+            assertEquals((1..calls*4).map {"A$it"},seen)
+            assertEquals(calls*4,out.coveredCount)
+            assertEquals(calls*4<fixture.getInt("items"),out.paused)
+        }
+    }
+    @Test fun unknownChargeOrFailureDoesNotFanOut() {
+        val counts=listOf("success","insufficient","WEB_SEARCH_SCOPE_MISMATCH","WEB_SEARCH_NO_SOURCES","RESPONSE_FORMAT").map { kind ->
+            var calls=0
+            AttachmentWebSearchCoordinator.run(plan(),{false},{ batch,_ ->
+                calls++
+                when(kind) {
+                    "success","insufficient" -> reply(batch, kind=="insufficient")
+                    else -> RelayCoreWebSearchCompanion.Result.Failed(kind)
+                }
+            })
+            calls
+        }
+        assertEquals(listOf(1,1,1,1,1),counts)
+    }
+    @Test fun ordinaryAttachmentKeepsLongClaimIntact() {
+        val claim="公开机构披露2026年数据，"+"公开指标为123,456.75万元，".repeat(6)+"尾项仍属同一事实。"
+        assertEquals(listOf(claim), AttachmentWebSearchPlan.build(claim).items.map {it.query})
+    }
+
+    @Test fun `native unverified evidence stays visible without supplement`() {
         val two=AttachmentWebSearchPlan.Plan(plan().items.take(2));var calls=0
         val result=AttachmentWebSearchCoordinator.run(two,{false},{batch,_->
             if(++calls==1) reply(batch,true) else RelayCoreWebSearchCompanion.Result.Failed("WEB_SEARCH_SCOPE_MISMATCH")
         }) as RelayCoreWebSearchCompanion.Result.Ready
-        assertEquals(3,calls);assertEquals(2,result.coveredCount);assertTrue(result.completeScope)
+        assertEquals(1,calls);assertEquals(2,result.coveredCount);assertTrue(result.completeScope)
         assertTrue(result.reply.text.contains("证据不足，仍未核实"));assertEquals(2,result.reply.webSources.size)
         assertFalse(result.reply.text.contains("未完成查询"))
     }
@@ -19,39 +73,68 @@ class AttachmentWebSearchCoordinatorTest {
         return RelayCoreWebSearchCompanion.Result.Ready(ChatAdapterDecodedResult.Text("逐项核验结果：\n$text",10,2,webSearchPerformed=true,
             webSources=batch.items.map {ProviderWebSource("https://example.org/${it.id}","官方资料")}),itemEvidence=batch.items.associate {it.id to "${it.id} ${it.query}\n${if(unverified) "证据不足，仍未核实" else "已核实"}：已执行该项查询。\n来源：https://example.org/${it.id}"})
     }
-    @Test fun `known empty single query gets one supplement but unknown does not resend`() {
-        val single=AttachmentWebSearchPlan.Plan(plan().items.take(1));var calls=0
-        val result=AttachmentWebSearchCoordinator.run(single,{false},{batch,_->if(++calls==1) RelayCoreWebSearchCompanion.Result.Failed("WEB_SEARCH_NO_SOURCES") else reply(batch)}) as RelayCoreWebSearchCompanion.Result.Ready
-        assertEquals(2,calls);assertTrue(result.completeScope)
-        calls=0;val fail=AttachmentWebSearchCoordinator.run(single,{false},{_,_->calls++;RelayCoreWebSearchCompanion.Result.Failed("WEB_SEARCH_NO_SOURCES")})
-        assertEquals(2,calls);assertTrue(fail is RelayCoreWebSearchCompanion.Result.Failed)
-    }
-    @Test fun `complete material reaches search and final evidence past the old 12 limit`() {
-        val seen=mutableListOf<String>();val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->seen+=batch.items.map {it.id};reply(batch)}) as RelayCoreWebSearchCompanion.Result.Ready
-        assertEquals((1..20).map {"A$it"},seen);assertEquals(20,result.coveredCount);assertTrue(result.completeScope)
-        assertTrue(result.answerContext().contains("公开事项20"));assertEquals(20,result.reply.webSources.size)
-    }
-    @Test fun `insufficient batch results receive one targeted query per item`() {
-        var calls=0;val singles=mutableListOf<String>();val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->calls++;if(batch.items.size==1) singles+=batch.items.single().id;reply(batch,batch.items.size>1)}) as RelayCoreWebSearchCompanion.Result.Ready
-        assertEquals((1..20).map {"A$it"},singles);assertEquals(25,calls);assertTrue(result.completeScope);assertFalse(result.reply.text.contains("证据不足"))
-    }
-    @Test fun `unknown child stops searching without a resend but retains prior evidence`() {
-        val saved=mutableSetOf<String>()
-        val cache=object:AttachmentSearchCheckpointCache {
-            override fun load(item:AttachmentWebSearchPlan.Item):RelayCoreWebSearchCompanion.Result.Ready?=null
-            override fun save(item:AttachmentWebSearchPlan.Item,evidence:String,result:RelayCoreWebSearchCompanion.Result.Ready) {saved+=item.id}
+    @Test fun `known and unknown failures keep original status without supplement`() {
+        for (unknown in listOf(true,false)) {
+            var calls=0
+            val failure=RelayCoreWebSearchCompanion.Result.Failed(if(unknown) "NETWORK" else "WEB_SEARCH_NO_SOURCES",unknown=unknown)
+            val result=AttachmentWebSearchCoordinator.run(plan(),{false},{_,_->calls++;failure})
+            assertSame(failure,result)
+            assertEquals(1,calls)
         }
-        var calls=0;val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->if(++calls==2) RelayCoreWebSearchCompanion.Result.Failed("NETWORK",unknown=true) else reply(batch)},cache=cache) as RelayCoreWebSearchCompanion.Result.Failed
-        assertEquals(2,calls);assertTrue(result.unknown);assertEquals("NETWORK",result.code)
-        assertEquals(setOf("A1","A2","A3","A4"),saved)
-
+    }
+    @Test fun `one batch retains full plan and accurately marks unsent tail`() {
+        val seen=mutableListOf<String>()
+        val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->seen+=batch.items.map {it.id};reply(batch)}) as RelayCoreWebSearchCompanion.Result.Ready
+        assertEquals((1..4).map {"A$it"},seen)
+        assertEquals(20,result.plannedCount)
+        assertEquals(4,result.coveredCount)
+        assertFalse(result.completeScope)
+        assertTrue(result.answerContext().contains("公开事项20"))
+        assertTrue(result.reply.text.contains("尚未发起"))
+        assertEquals(4,result.reply.webSources.size)
+    }
+    @Test fun `unknown after cache hit stops without replacing earlier evidence`() {
+        val cached=plan().items.take(4)
+        val cache=object:AttachmentSearchCheckpointCache {
+            override fun load(item:AttachmentWebSearchPlan.Item)=if(item in cached) reply(AttachmentWebSearchPlan.Plan(listOf(item))) else null
+            override fun save(item:AttachmentWebSearchPlan.Item,evidence:String,result:RelayCoreWebSearchCompanion.Result.Ready) = error("unknown cannot replace evidence")
+        }
+        var calls=0
+        val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->
+            calls++
+            assertEquals("A5",batch.items.first().id)
+            RelayCoreWebSearchCompanion.Result.Failed("NETWORK",unknown=true)
+        },cache=cache) as RelayCoreWebSearchCompanion.Result.Failed
+        assertEquals(1,calls);assertTrue(result.unknown);assertEquals("NETWORK",result.code)
     }
     @Test fun `cancellation prevents any later batch and final answer`() {
         var cancelled=false;var calls=0;val result=AttachmentWebSearchCoordinator.run(plan(),{cancelled},{batch,_ ->calls++;cancelled=true;reply(batch)})
         assertEquals(1,calls);assertEquals("USER_CANCELLED",(result as RelayCoreWebSearchCompanion.Result.Failed).code)
     }
+    @Test fun `a nearly spent phase does not admit another request even for ordinary research`() {
+        var elapsed=0L
+        val budget=RetrievalBatchBudget {elapsed}
+        repeat(3) {
+            val started=requireNotNull(budget.admit())
+            elapsed+=39_000L
+            budget.finished(started)
+        }
+        assertNull(budget.admit())
+    }
+
+    @Test fun `inventory time is included before the first batch`() {
+        var calls = 0
+        val result = AttachmentWebSearchCoordinator.run(plan(), { false }, { batch, _ ->
+            calls++
+            reply(batch)
+        }, { 120_000L })
+        assertEquals(0, calls)
+        assertEquals("WEB_SEARCH_BUDGET_EXHAUSTED", (result as RelayCoreWebSearchCompanion.Result.Failed).code)
+        assertFalse(result.unknown)
+    }
+
     @Test fun `whole task deadline leaves explicit scope incompleteness`() {
-        var elapsed=0L;var calls=0;val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->calls++;elapsed=600001;reply(batch)},{elapsed}) as RelayCoreWebSearchCompanion.Result.Ready
-        assertEquals(1,calls);assertFalse(result.completeScope);assertTrue(result.reply.text.contains("检索时限或次数上限"))
+        var elapsed=0L;var calls=0;val result=AttachmentWebSearchCoordinator.run(plan(),{false},{batch,_ ->calls++;elapsed=600001;reply(batch).let { it.copy(reply=it.reply.copy(returnedModelId="test",reportedProviderCost=ProviderReportedCost(1,"USD","fixture"))) }},{elapsed},taskBudget=com.nanzhufeng.ai.domain.RetrievalBudget("test",0)) as RelayCoreWebSearchCompanion.Result.Ready
+        assertEquals(1,calls);assertFalse(result.completeScope);assertTrue(result.reply.text.contains("检索时限"))
     }
 }

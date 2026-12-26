@@ -85,9 +85,9 @@ private val relayFamilies = listOf(
 )
 
 internal fun modelSettingsPurpose(id: ModelPresetId): String = when (id) {
-    ModelPresetId.CLAUDE_OPUS_5_5 -> "深度推理 · 复杂分析与代码"
+    ModelPresetId.CLAUDE_OPUS_5_6 -> "深度推理 · 复杂分析与代码"
     ModelPresetId.RELAYCORE_OPUS_5_5 -> "深度推理 · 复杂分析与代码"
-    ModelPresetId.CLAUDE_SONNET_5_5 -> "日常对话 · 写作与代码"
+    ModelPresetId.CLAUDE_SONNET_5_6 -> "日常对话 · 写作与代码"
     ModelPresetId.RELAYCORE_SONNET_5_5 -> "日常对话 · 写作与代码"
     ModelPresetId.CLAUDE_HAIKU_5_5 -> "快速回复 · 高频轻量任务"
     ModelPresetId.GPT_6_2_SOL -> "专业分析 · 工程与复杂任务"

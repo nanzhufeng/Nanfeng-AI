@@ -44,7 +44,10 @@ export function installModalLayerOwner(root) {
   }, true);
   doc.addEventListener('keydown', event => {
     const layer = top();
-    if (!layer) return;
+    if (!layer) {
+      if (event.key === 'Enter' || event.key === ' ') invoker = selectorFor(event.target);
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault(); event.stopImmediatePropagation();
       const close = layer.matches('[data-action="dismiss-settings-picker"]') ? layer : layer.querySelector('[data-action^="close-"]');

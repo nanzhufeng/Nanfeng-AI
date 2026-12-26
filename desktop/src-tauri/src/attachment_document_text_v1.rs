@@ -198,7 +198,14 @@ mod tests {
             assert_eq!(plan.items.len(),20,"{mime}");assert!(!plan.limited);assert!(plan.query_text().contains("Python事项20"));projections.push(text);
         }
         let plan=crate::attachment_web_search_v1::build(&projections.join("\n### 附件\n"));
-        assert_eq!(plan.items.len(),20*projections.len());assert!(!plan.limited);
+        // Identical claims from multiple files share one search item.
+        assert_eq!(plan.items.len(), 20);
+        assert!(!plan.limited);
+        let mixed = format!("{}\n### 附件\n{}\n(21) Rust项目在2026年发布。", projections[0], projections[1]);
+        let plan = crate::attachment_web_search_v1::build(&mixed);
+        assert_eq!(plan.items.len(), 21);
+        assert!(plan.query_text().contains("Rust项目"));
+        assert!(!plan.limited);
     }
     #[test] fn malformed_and_unsafe_documents_are_not_successful_projections() {
         assert!(extract(&archive(&[("../xl/worksheets/sheet1.xml","<x/>")]),XLSX).is_err());

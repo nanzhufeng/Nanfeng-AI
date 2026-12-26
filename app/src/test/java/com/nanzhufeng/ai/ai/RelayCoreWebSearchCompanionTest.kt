@@ -64,8 +64,8 @@ class RelayCoreWebSearchCompanionTest {
     @Test fun `every current selectable model retains the same multiple file search scope`() {
         val profiles=org.json.JSONObject(java.io.File("src/main/assets/model_profiles.json").readText()).getJSONArray("profiles")
         val ids=(0 until profiles.length()).associate {profiles.getJSONObject(it).let {row -> ModelPresetId.valueOf(row.getString("presetId")) to row.getString("modelId")}} + mapOf(
-            ModelPresetId.CLAUDE_SONNET_5_5 to "anthropic/claude-sonnet-5.5",ModelPresetId.CLAUDE_HAIKU_5_5 to "anthropic/claude-haiku-5.5",
-            ModelPresetId.CLAUDE_OPUS_5_5 to "anthropic/claude-opus-5.5",ModelPresetId.GPT_6_1_SOL to "openai/gpt-6.1-sol",
+            ModelPresetId.CLAUDE_SONNET_5_6 to "anthropic/claude-sonnet-5.6",ModelPresetId.CLAUDE_HAIKU_5_5 to "anthropic/claude-haiku-5.5",
+            ModelPresetId.CLAUDE_OPUS_5_6 to "anthropic/claude-opus-5.6",ModelPresetId.GPT_6_1_SOL to "openai/gpt-6.1-sol",
             ModelPresetId.GPT_6_LUNA to "openai/gpt-6-luna",ModelPresetId.GEMINI_3_8_FLASH to "google/gemini-3.8-flash")
         val material=(1..3).joinToString("\n") {file -> "以下是附件 private-name-$file.md 转换内容：\n"+(1..4).joinToString("\n") {item -> "($item) Python版本${file*10+item}于2025年发布。"}}
         val plan=AttachmentWebSearchPlan.build(material)
@@ -278,10 +278,10 @@ class RelayCoreWebSearchCompanionTest {
         println("LIVE_RELAY_ANDROID_COMPANION answerModel=${spec.apiId} retrievalModel=${search.modelId} visibleChars=${reply.text.length} sources=${retrieval.reply.webSources.size} inputTokens=${reply.inputTokens} outputTokens=${reply.outputTokens}")
     }
 
-    @Test fun `all 19 models execute the complete shared scope through their actual adapters`() {
+    @Test fun `all catalog models cover twenty low cost items across the full plan through their actual adapters`() {
         val profiles=org.json.JSONObject(java.io.File("src/main/assets/model_profiles.json").readText()).getJSONArray("profiles")
         val ids=(0 until profiles.length()).associate {profiles.getJSONObject(it).let {r ->ModelPresetId.valueOf(r.getString("presetId")) to r.getString("modelId")}} + mapOf(
-            ModelPresetId.CLAUDE_SONNET_5_5 to "anthropic/claude-sonnet-5.5",ModelPresetId.CLAUDE_HAIKU_5_5 to "anthropic/claude-haiku-5.5",ModelPresetId.CLAUDE_OPUS_5_5 to "anthropic/claude-opus-5.5",
+            ModelPresetId.CLAUDE_SONNET_5_6 to "anthropic/claude-sonnet-5.6",ModelPresetId.CLAUDE_HAIKU_5_5 to "anthropic/claude-haiku-5.5",ModelPresetId.CLAUDE_OPUS_5_6 to "anthropic/claude-opus-5.6",
             ModelPresetId.GPT_6_1_SOL to "openai/gpt-6.1-sol",ModelPresetId.GPT_6_LUNA to "openai/gpt-6-luna",ModelPresetId.GEMINI_3_8_FLASH to "google/gemini-3.8-flash")
         val material=(1..20).joinToString("\n") {"- 公开事项${it}：机构在2026年发布第${it}项数据。"}
         for(entry in NanfengModelServiceCatalog.chatPresets) {
@@ -297,14 +297,18 @@ class RelayCoreWebSearchCompanionTest {
                     override fun execute(request:ProviderChatRequest,credential:CharArray):ProviderChatOutcome {
                         assertEquals(preset.name,receiver.modelId,org.json.JSONObject(request.jsonBody).getString("model"));assertTrue(request.expectsStream)
                         batch.items.forEach {assertTrue("$preset lost ${it.id}",request.jsonBody.contains(it.query));seen+=it.id};calls++
-                        return ProviderChatOutcome.StreamedResponse(200,batch.items.joinToString("\n\n") {"[${it.id}] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/${it.id}"},null,100,20,null,false,
+                        return ProviderChatOutcome.StreamedResponse(200,batch.items.joinToString("\n\n") {"[${it.id}] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/${it.id}"},null,100,20,ProviderReportedCost(100,"USD","fixture"),false,
                             webSources=batch.items.map {ProviderWebSource("https://example.org/${it.id}","公开来源")},webSearchPerformed=true,returnedModelId=receiver.modelId)
                     }
                 }
                 RelayCoreWebSearchCompanion(transport).search(receiver,NanfengModelServiceCatalog.provider(receiver.providerId)!!.fixedEndpoint,"分析报告",emptyList(),approval,
                     {"synthetic-test-key".toCharArray().also {keys+=it}},null,{},batchPlan=batch,receiverPreset=receiverPreset,receiverAdapter=if(companion) null else adapter,receiverOptions=options)
-            },batchSize=AttachmentWebSearchCoordinator.batchSize(options.webSearchRoute)).let {assertTrue("${preset.name}:$it",it is RelayCoreWebSearchCompanion.Result.Ready);it as RelayCoreWebSearchCompanion.Result.Ready}
-            assertEquals(preset.name,(1..20).map {"A$it"},seen);assertEquals(if(options.webSearchRoute==OfficialWebSearchRoute.ZHIPU_CHAT_COMPLETIONS) 20 else 5,calls);assertTrue(preset.name,result.completeScope);assertEquals(20,result.coveredCount);assertTrue(keys.all {key ->key.all {it=='\u0000'}})
+            },taskBudget=RetrievalBudget("fixture",1_000_000),batchSize=AttachmentWebSearchCoordinator.batchSize(options.webSearchRoute)).let {assertTrue("${preset.name}:$it",it is RelayCoreWebSearchCompanion.Result.Ready);it as RelayCoreWebSearchCompanion.Result.Ready}
+            val limit=if(options.webSearchRoute==OfficialWebSearchRoute.ZHIPU_CHAT_COMPLETIONS) 1 else 4
+            assertEquals(preset.name,(1..20).map {"A$it"},seen)
+            assertEquals(20/limit,calls);assertTrue(preset.name,result.completeScope)
+            assertEquals(20,result.plannedCount);assertEquals(20,result.coveredCount)
+            assertTrue(keys.all {key ->key.all {it=='\u0000'}})
         }
     }
 

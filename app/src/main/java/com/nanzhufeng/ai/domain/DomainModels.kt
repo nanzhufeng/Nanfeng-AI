@@ -171,6 +171,8 @@ enum class ModelPresetId {
     GLM_5_3,
     GLM_5_3_FLASH,
     GLM_OCR,
+    CLAUDE_OPUS_5_6,
+    CLAUDE_SONNET_5_6,
 }
 
 /** Chat presets may be routed into the composer; utility presets own a dedicated workflow. */

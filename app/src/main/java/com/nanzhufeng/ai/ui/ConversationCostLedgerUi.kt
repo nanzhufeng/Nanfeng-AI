@@ -490,7 +490,10 @@ private fun ConversationCostCategoryCell(
     }
     val amount = record.footerCostLabel()
     Text(amount ?: "接口未报告可确认费用，暂无匹配单价", color = if (amount == null) SecondaryText else AccentOrange, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-    record.physicalCallRole?.let { role -> Text((if(role=="RETRIEVAL") "联网检索" else "模型回答")+" · "+(record.physicalCallStatus ?: "状态未记录"),color=SecondaryText,style=MaterialTheme.typography.bodySmall) }
+    record.physicalCallRole?.let { role -> Text((if(role=="RETRIEVAL") {
+        val count=record.accountingCalls.distinctBy { it.callId }.size
+        if (count>1) "联网检索 · 本轮同模型合计 $count 次调用" else "联网检索 · 单次调用"
+    } else "模型回答")+" · "+(record.physicalCallStatus ?: "状态未记录"),color=SecondaryText,style=MaterialTheme.typography.bodySmall) }
     record.physicalActualModelId?.let { Text("实际返回：$it",color=SecondaryText,style=MaterialTheme.typography.bodySmall) }
     Text("输入 ${record.usage.inputTokens ?: "未知"} · ${record.usage.outputBreakdownLabel()} · 缓存 ${record.usage.cachedInputTokens ?: "未知"}", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
     record.physicalContextWindowTokens?.let { Text("上下文窗口 $it Token · 已选来源 ${record.physicalContextSourceCount ?: "未知"}",color=SecondaryText,style=MaterialTheme.typography.bodySmall) }

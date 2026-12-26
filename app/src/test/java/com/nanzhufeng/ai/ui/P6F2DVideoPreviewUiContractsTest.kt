@@ -20,7 +20,7 @@ class P6F2DVideoPreviewUiContractsTest {
         for (token in listOf("private fun VideoAttachmentOverlay", "Icons.Rounded.PlayArrow", "视频预览，可播放", "formatVideoDuration(duration)")) assertTrue(token, source.contains(token))
         assertTrue(chip.contains("if (isVideo) VideoAttachmentOverlay(preview?.videoDurationMillis)"))
         assertTrue(composer.contains("if (isVideo) VideoAttachmentOverlay(preview?.videoDurationMillis)"))
-        assertTrue(chip.contains("val previewCorner = if (isVideo) 20.dp else if (isImage) 10.dp else 10.dp"))
+        assertTrue(chip.contains("val previewCorner = if (isVideo) 20.dp else 10.dp"))
         assertTrue(chip.contains("isVideo -> Modifier.widthIn(min = 144.dp, max = 220.dp).height(128.dp)"))
         assertTrue(chip.contains("isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)"))
         org.junit.Assert.assertFalse(chip.contains("isImage -> Modifier.border(1.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(previewCorner))"))

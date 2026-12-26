@@ -1,0 +1,5 @@
+{
+  "markdown": "- **First marker:** `RIME-836Q`\n\nPublic task: Verify the Python 3.14.0 release date on python.org.\n\n> **LAST MARKER**: `JADE-519V`",
+  "structured": "{\"First marker\":\"RIME-836Q\",\"Public task\":\"Verify the Python 3.14.0 release date on python.org.\",\"Last marker\":\"JADE-519V\"}",
+  "publicIdentifier": "First marker: RFC 9110 defines HTTP semantics."
+}

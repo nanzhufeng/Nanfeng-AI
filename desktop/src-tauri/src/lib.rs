@@ -29,6 +29,7 @@ mod independent_web_search_v1;
 mod attachment_web_search_execution_v1;
 mod attachment_input_policy_v1;
 mod attachment_search_checkpoint_v1;
+mod retrieval_budget_v1;
 mod desktop_pdf_page_render;
 pub mod desktop_reminder_notification_v1;
 pub mod desktop_reminders_v1;
@@ -364,6 +365,8 @@ struct PreflightReceipt {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceProjection {
+    // Local display only. Never part of exchange, exports, sync or model history.
+    local_retrieval_receipts: HashMap<String,Value>,
     summary: WorkspaceSummary,
     exchange: Value,
 }
@@ -1175,6 +1178,10 @@ struct DesktopOrdinaryChatSubmitArgs {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopOrdinaryChatEgressAuthorization {
+    #[serde(default)]
+    retrieval_grant_micros:i64,
+    #[serde(default)]
+    previous_assistant_id:Option<String>,
     approved_at_ms: i64,
     disclosure_version: String,
     /// Content-free UI receipt used only to bind runtime events to this Send.
@@ -1285,6 +1292,7 @@ struct DesktopReminderRuntimeEvent {
 
 #[derive(Debug, Clone)]
 struct DesktopOrdinaryChatPrepared {
+    retrieval_grant_micros:i64,
     projection: DesktopOrdinaryChatAttemptProjection,
     endpoint: String,
     provider_id: String,
@@ -12367,14 +12375,18 @@ impl DesktopWorkspaceStore {
                 }
             }
         }
-        Self::projection_from_exchange_at(
+        let mut projection = Self::projection_from_exchange_at(
             root,
             workspace_id.to_owned(),
             row.0,
             row.1,
             row.2,
             exchange,
-        )
+        )?;
+        projection.local_retrieval_receipts = attachment_search_checkpoint_v1::display_receipts(
+            connection, workspace_id, &projection.exchange,
+        ).unwrap_or_default();
+        Ok(projection)
     }
 
     fn projection_from_exchange(
@@ -12414,6 +12426,7 @@ impl DesktopWorkspaceStore {
         }
         let high_sensitive = exchange.to_string().contains("HIGH_SENSITIVE");
         Ok(WorkspaceProjection {
+            local_retrieval_receipts: HashMap::new(),
             summary: WorkspaceSummary {
                 id,
                 title,
@@ -14630,6 +14643,10 @@ impl DesktopWorkspaceStore {
             !args.attachment_ids.is_empty(),
         )
         .to_owned();
+        if !args.attachment_ids.is_empty() && web_search_route!="NONE" && mock_endpoint.is_none() &&
+            !args.egress_authorization.as_ref().is_some_and(|r|(0..=retrieval_budget_v1::MAX_GRANT).contains(&r.retrieval_grant_micros)) {
+            return Err(json_error("本次附件检索授权无效"));
+        }
         let service_grant=args.egress_authorization.as_ref().and_then(|r|r.search_service.as_ref());
         if service_grant.is_some() {return Err(json_error("旧搜索服务授权不适用于当前路由；请重新披露接收方"));}
         if let Some(grant)=service_grant {
@@ -14724,6 +14741,7 @@ impl DesktopWorkspaceStore {
             .map_err(|_| json_error("普通聊天未提交；已回滚"))?;
         let projection = Self::ordinary_chat_projection(&self.connection()?, &attempt_id)?;
         Ok(DesktopOrdinaryChatPrepared {
+            retrieval_grant_micros:0,
             projection,
             endpoint,
             provider_id,
@@ -14749,7 +14767,7 @@ impl DesktopWorkspaceStore {
         String,
     > {
         let chatgpt = desktop_model_service_v1::preset("OPENROUTER", "GPT_6_LUNA")?;
-        let claude = desktop_model_service_v1::preset("OPENROUTER", "CLAUDE_SONNET_5_5")?;
+        let claude = desktop_model_service_v1::preset("OPENROUTER", "CLAUDE_SONNET_5_6")?;
         let endpoint = if let Some(endpoint) = mock_endpoint {
             endpoint.to_owned()
         } else {
@@ -14911,6 +14929,7 @@ impl DesktopWorkspaceStore {
                 ).map_err(|_| json_error("无法保存 Compare 本次上下文来源"))?;
             }
             prepared_branches.push(DesktopOrdinaryChatPrepared {
+                retrieval_grant_micros:0,
                 projection: DesktopOrdinaryChatAttemptProjection {
                     attempt_id: attempt_id.clone(),
                     workspace_id: args.workspace_id.clone(),
@@ -15081,6 +15100,13 @@ impl DesktopWorkspaceStore {
         if provider_id == "OPENROUTER" && desktop_model_service_v1::current_preset_id(&model_id) == "CLAUDE_HAIKU_5_5" {
             return Err(json_error("原模型 Claude Haiku 5.5 已下架，请选择其他模型后重新发送。"));
         }
+        if provider_id == "OPENROUTER"
+            && matches!(model_id.as_str(),
+                "anthropic/claude-opus-5.5" | "anthropic/claude-sonnet-5.5"
+                | "claude-opus-5.5" | "claude-sonnet-5.5")
+        {
+            return Err(json_error("原 OpenRouter Claude 5.5 模型已升级，请选择对应的 5.6 模型后重新发送。"));
+        }
         // Keep the original Attempt ID snapshot; this explicit retry sends the verified same-group alias.
         let model_id = desktop_model_service_v1::canonical_relay_model_id(&provider_id,&model_id).to_owned();
         let idempotency_key: String = transaction
@@ -15191,6 +15217,10 @@ impl DesktopWorkspaceStore {
             has_attachments,
         )
         .to_owned();
+        if has_attachments && (previous.state=="UNKNOWN" ||
+            web_search_route!=previous.web_search_route && attachment_search_checkpoint_v1::load_budget(&transaction,attempt_id,"budget/v1")?.is_some()) {
+            return Err(json_error("上次请求结果未知或检索接收方已变化，未继续发送"));
+        }
         // Validate actual prepared parts below: readable PDF text may avoid the optional recipient.
         if web_search_route=="RELAYCORE_COMPANION" && mock_endpoint.is_none() {
             let ids=original_user["blocks"].as_array().into_iter().flatten().filter_map(|b|b["asset"]["id"].as_str()).map(str::to_owned).collect::<Vec<_>>();
@@ -15263,6 +15293,7 @@ impl DesktopWorkspaceStore {
             .map_err(|_| json_error("重试未提交；已回滚"))?;
         let projection = Self::ordinary_chat_projection(&self.connection()?, attempt_id)?;
         Ok(DesktopOrdinaryChatPrepared {
+            retrieval_grant_micros:0,
             projection,
             endpoint,
             provider_id,
@@ -15736,11 +15767,11 @@ impl DesktopWorkspaceStore {
         let value:Option<String>=self.connection()?.query_row("SELECT evidence_json FROM desktop_attachment_search_checkpoints WHERE attempt_id=?1 AND scope_fingerprint=?2 AND item_id=?3",params![attempt,scope,key],|r|r.get(0)).optional().map_err(|_|json_error("搜索服务证据读取失败"))?;
         let Some(entry):Option<independent_web_search_v1::ServiceEvidence>=value.and_then(|v|serde_json::from_str(&v).ok()) else{return Ok(None)};
         if !entry.valid_for(&entry.query){return Ok(None);}
-        if regex::Regex::new("当前|最新|实时|今日|今天|股价|汇率|收益率|天气|气温|价格").unwrap().is_match(&entry.query){return Ok(None);}
+        if attachment_search_checkpoint_v1::time_sensitive(&entry.query){return Ok(None);}
         let child=format!("{attempt}-service-{}",sha256(entry.call_id.as_bytes()));
         let ledger=usage_ledger_v1::Ledger::open(&self.root.join("usage-ledger"))?;
         let entry_id=format!("usage-{child}-final");
-        let accounted=ledger.entries_for_execution(attempt)?.iter().any(|r|r.entry_id==entry_id && r.kind==usage_ledger_v1::Kind::FinalMeasured && r.requested_model_id.is_empty() && r.actual_model_id.is_none() && (0..=600_000).contains(&(system_now_millis()-r.occurred_at_ms)));
+        let accounted=ledger.entries_for_execution(attempt)?.iter().any(|r|r.entry_id==entry_id && r.kind==usage_ledger_v1::Kind::FinalMeasured && r.requested_model_id.is_empty() && r.actual_model_id.is_none() && (0..=system_now_millis()).contains(&r.occurred_at_ms));
         let metadata=ledger.call_metadata(&entry_id)?;
         Ok((accounted && metadata.is_some_and(|m|m.service_id.as_deref()==Some(independent_web_search_v1::SERVICE_ID) && m.service_engine_id.as_deref()==Some(independent_web_search_v1::ENGINE_ID))).then_some(entry))
     }
@@ -15748,6 +15779,14 @@ impl DesktopWorkspaceStore {
         if !entry.valid_for(&entry.query){return Err(json_error("搜索服务证据无效"));}
         let value=serde_json::to_string(&entry).map_err(|_|json_error("搜索服务证据序列化失败"))?;
         self.connection()?.execute("INSERT INTO desktop_attachment_search_checkpoints(attempt_id,scope_fingerprint,item_id,evidence_json) VALUES(?1,?2,?3,?4) ON CONFLICT(attempt_id,scope_fingerprint,item_id) DO UPDATE SET evidence_json=excluded.evidence_json",params![attempt,scope,key,value]).map_err(|_|json_error("搜索服务证据保存失败"))?;Ok(())
+    }
+
+    fn previous_search_items(&self,attempt:&str) -> Result<std::collections::HashSet<String>,String> {
+        let connection=self.connection()?;
+        let mut query=connection.prepare("SELECT item_id FROM desktop_attachment_search_checkpoints WHERE attempt_id=?1 AND (item_id LIKE 'display/%' OR item_id GLOB 'A[0-9]*')")
+            .map_err(|_|json_error("检索范围读取失败"))?;
+        let rows=query.query_map([attempt],|r|r.get::<_,String>(0)).map_err(|_|json_error("检索范围读取失败"))?;
+        rows.map(|r|r.map(|id|id.rsplit('/').next().unwrap_or("").to_owned()).map_err(|_|json_error("检索范围读取失败"))).collect()
     }
 
     fn load_attachment_search_checkpoint(&self,attempt:&str,fingerprint:&str,item:&str)->Result<Option<attachment_search_checkpoint_v1::Entry>,String>{
@@ -15764,10 +15803,36 @@ impl DesktopWorkspaceStore {
     }
 
     fn record_attachment_search_coverage(&self,attempt_id:&str,planned:usize,covered:usize)->Result<(),String>{
+        self.commit_search_batch(attempt_id,planned,covered,None,&[],None)
+    }
+
+    fn commit_search_batch(&self,attempt_id:&str,planned:usize,covered:usize,
+        binding:Option<(&str,&str)>,entries:&[(String,attachment_search_checkpoint_v1::Entry,bool)],budget:Option<&retrieval_budget_v1::Budget>)->Result<(),String>{
         let mut connection=self.connection()?;let tx=connection.transaction().map_err(|_|json_error("核验范围保存失败"))?;
         tx.execute("DELETE FROM desktop_ordinary_chat_context_sources WHERE attempt_id=?1 AND source_id='attachment-search-coverage-v2'",[attempt_id]).map_err(|_|json_error("核验范围保存失败"))?;
         let ordinal:i64=tx.query_row("SELECT COALESCE(MAX(ordinal),-1)+1 FROM desktop_ordinary_chat_context_sources WHERE attempt_id=?1",[attempt_id],|r|r.get(0)).map_err(|_|json_error("核验范围保存失败"))?;
         tx.execute("INSERT INTO desktop_ordinary_chat_context_sources(attempt_id,ordinal,source_kind,source_id,title) VALUES(?1,?2,'联网核验范围','attachment-search-coverage-v2',?3)",params![attempt_id,ordinal,format!("{covered}/{planned}项检索结果")]).map_err(|_|json_error("核验范围保存失败"))?;
+        if let Some((assistant,fingerprint))=binding {
+            let current:String=tx.query_row("SELECT assistant_message_id FROM desktop_ordinary_chat_attempts WHERE attempt_id=?1",
+                [attempt_id],|row|row.get(0)).map_err(|_|json_error("检索消息不存在"))?;
+            if current!=assistant {return Err(json_error("检索消息已变化"))}
+            let put=|id:String,value:&str|->Result<(),String>{
+                tx.execute("INSERT OR REPLACE INTO desktop_attachment_search_checkpoints(attempt_id,scope_fingerprint,item_id,evidence_json) VALUES(?1,?2,?3,?4)",
+                    params![attempt_id,fingerprint,id,value]).map_err(|_|json_error("检索批次保存失败"))?;
+                Ok(())
+            };
+            for (id,entry,reused) in entries {
+                let value=serde_json::to_string(entry).map_err(|_|json_error("检索批次编码失败"))?;
+                if !reused {put(id.clone(),&value)?;}
+                if !id.starts_with("observation/") {put(format!("display/{assistant}/{id}"),&value)?;}
+            }
+            if let Some(budget)=budget {
+                let value=serde_json::to_string(budget).map_err(|_|json_error("检索预算保存失败"))?;
+                put("budget/v1".into(),&value)?;
+                put(format!("balance/{assistant}"),&value)?;
+            }
+            put(format!("receipt/{assistant}"),&format!("{covered}/{planned}项检索结果"))?;
+        }
         tx.commit().map_err(|_|json_error("核验范围保存失败"))
     }
 
@@ -20134,13 +20199,54 @@ async fn execute_desktop_ordinary_chat_prepared(
                         .record_attachment_search_coverage(&companion_projection.attempt_id,planned,covered).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"}),before_answer,on_delta).await.map(|r|(r.reply,Some(r.complete)))
             } else if scoped_search_requested {
                 let fingerprint=attachment_web_search_execution_v1::cache_fingerprint(&request);
-                let cache=attachment_search_checkpoint_v1::Callbacks {
-                    load:|item:&str|worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
-                        .load_attachment_search_checkpoint(&companion_projection.attempt_id,&fingerprint,item).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"}),
-                    save:|item:&str,value:attachment_search_checkpoint_v1::Entry|worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
-                        .save_attachment_search_checkpoint(&companion_projection.attempt_id,&fingerprint,item,value).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"}),
-                    coverage:|planned,covered|worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
-                        .record_attachment_search_coverage(&companion_projection.attempt_id,planned,covered).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"}),
+                let ordinary=question_web_research_v1::question(&request).is_some();
+                let previous=if !ordinary && companion_projection.retry_count>0 {
+                    worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
+                        .previous_search_items(&companion_projection.attempt_id).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
+                } else {Default::default()};
+                let mut budget=retrieval_budget_v1::Budget::default();
+                let mut continuing=false;
+                if !ordinary {
+                    let invalid=||desktop_ordinary_chat_v1::Failure::Explicit{code:"LOCAL_SEARCH_REUSE_UNAVAILABLE",http_status:None};
+                    let guard=worker_app.area_state();
+                    let store=guard.store.lock().map_err(|_|invalid())?;
+                    let connection=store.connection().map_err(|_|invalid())?;
+                    if let Some((scope,saved))=attachment_search_checkpoint_v1::load_budget(&connection,&companion_projection.attempt_id,"budget/v1").map_err(|_|invalid())? {
+                        if scope!=fingerprint || saved.covered!=previous.len() {return Err(invalid());}
+                        continuing=true;
+                        budget=saved;
+                    } else if !previous.is_empty() {
+                        let ledger=usage_ledger_v1::Ledger::open(&store.root.join("usage-ledger")).map_err(|_|invalid())?;
+                        let prefix=format!("{}-retrieval-",companion_projection.attempt_id);
+                        for entry in ledger.entries_for_execution(&companion_projection.attempt_id).map_err(|_|invalid())? {
+                            if entry.invocation_id.starts_with(&prefix) && entry.kind==usage_ledger_v1::Kind::FinalMeasured {
+                                budget.record(entry.currency_code.as_deref(),entry.charge_micros.filter(|_|entry.cost_source.as_deref()==Some("PROVIDER_RESPONSE")));
+                            }
+                        }
+                        budget.covered=previous.len();
+                        budget.planned=previous.len();
+                    }
+                    budget.add(prepared.retrieval_grant_micros).map_err(|_|invalid())?;
+                }
+                let mut initial=true;
+                let cache=attachment_search_checkpoint_v1::BatchCache {
+                    budget,continuing,
+                    pending:Vec::new(),
+                    load:|item:&str|if companion_projection.retry_count==0 || !item.starts_with("observation/") && !previous.is_empty() && !previous.contains(item) {Ok(None)} else {worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
+                        .load_attachment_search_checkpoint(&companion_projection.attempt_id,&fingerprint,item).map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})},
+                    commit:|planned,covered,entries:&[(String,attachment_search_checkpoint_v1::Entry,bool)],balance:&retrieval_budget_v1::Budget| {
+                        if ordinary {return Ok(())}
+                        if initial && !previous.is_empty() && !previous.iter().all(|id|entries.iter().any(|e|e.2 && &e.0==id)) {
+                            return Err(desktop_ordinary_chat_v1::Failure::Explicit{code:"LOCAL_SEARCH_REUSE_UNAVAILABLE",http_status:None});
+                        }
+                        initial=false;
+                        worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?
+                            .commit_search_batch(&companion_projection.attempt_id,planned,covered,
+                                Some((&companion_projection.assistant_message_id,&fingerprint)),entries,Some(balance))
+                            .map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_PERSISTENCE"})?;
+                        emit_ordinary_chat_metadata_event(&worker_app,&companion_projection,&client_submission_id);
+                        Ok(())
+                    },
                 };
                 attachment_web_search_execution_v1::execute(request,secret,search_secret,signal,cache,|search_request,retrieval| {
                     worker_app.area_state().store.lock().map_err(|_|desktop_ordinary_chat_v1::Failure::Unknown{code:"LOCAL_ACCOUNTING_PERSISTENCE"})?
@@ -20303,11 +20409,16 @@ async fn submit_desktop_ordinary_chat(
             return Err(json_error("当前 Compare 仍在生成；请先停止或等待完成"));
         }
     }
-    let prepared = state
+    let grant=authorization.retrieval_grant_micros;
+    if !(0..=retrieval_budget_v1::MAX_GRANT).contains(&grant) || grant>0 && !(0..=300_000).contains(&system_now_millis().saturating_sub(authorization.approved_at_ms)) {
+        return Err(json_error("检索预算或授权无效"));
+    }
+    let mut prepared = state
         .store
         .lock()
         .map_err(|_| json_error("Desktop store 被锁定"))?
         .prepare_ordinary_chat(args, state.ordinary_chat_mock_endpoint.as_deref())?;
+    prepared.retrieval_grant_micros=grant;
     execute_desktop_ordinary_chat_prepared(app, prepared).await
 }
 
@@ -20474,27 +20585,40 @@ async fn retry_desktop_ordinary_chat(
     let image_reading=args.egress_authorization.as_ref().is_some_and(|r|r.attachment_reading.is_some());
     if image_reading && !args.egress_authorization.as_ref().is_some_and(|r|r.approved_at_ms>0) {return Err(json_error("本次附件识读授权已失效；未重试"));}
 
-    {
+    let mut prepared = {
         let store = state.store.lock().map_err(|_| json_error("Desktop store 被锁定"))?;
         let connection = store.connection()?;
         let previous = DesktopWorkspaceStore::ordinary_chat_projection(&connection, &args.attempt_id)?;
+        let grant=args.egress_authorization.as_ref().map_or(0,|r|r.retrieval_grant_micros);
+        let budget=attachment_search_checkpoint_v1::load_budget(&connection,&args.attempt_id,"budget/v1")?;
+        if previous.state=="UNKNOWN" && budget.is_some() || previous.safe_error_code.as_deref()==Some("USER_MARKED_FAILED") {
+            return Err(json_error("上次请求结果未知，不能重复发送"));
+        }
+        if budget.is_some() || grant!=0 {
+            if !args.egress_authorization.as_ref().is_some_and(|r|r.previous_assistant_id.as_ref()==Some(&previous.assistant_message_id)
+                && r.approved_at_ms>0 && (0..=300_000).contains(&system_now_millis().saturating_sub(r.approved_at_ms))) {
+                return Err(json_error("续查授权过期或消息已变化"));
+            }
+            let mut balance=budget.map(|(_,v)|v).unwrap_or_default();
+            balance.add(grant)?;
+            if balance.covered<balance.planned && !balance.can_search() {
+                return Err(json_error("上次金额不明或剩余预算不足，未继续发送"));
+            }
+        }
         let route = ordinary_chat_web_search_route(previous.provider_id.as_deref().unwrap_or(""), previous.requested_model_id.as_deref().unwrap_or(""),
             store.ordinary_chat_web_search_enabled(&connection, &previous.workspace_id, &previous.conversation_id)?, false);
         if route == "RELAYCORE_COMPANION" && !args.egress_authorization.as_ref().is_some_and(|receipt| receipt.approved_at_ms > 0 && receipt.disclosure_version == relaycore_web_search_v1::DISCLOSURE_VERSION) {
             return Err(json_error("恢复前需披露 GPT-6 Luna · OpenRouter 检索接收方"));
         }
-    }
-    let prepared = state
-        .store
-        .lock()
-        .map_err(|_| json_error("Desktop store 被锁定"))?
-        .prepare_ordinary_chat_retry_with_service(
+        store.prepare_ordinary_chat_retry_with_service(
             &args.attempt_id,
             state.ordinary_chat_mock_endpoint.as_deref(),
             args.egress_authorization.as_ref().and_then(|r|r.search_service.clone()),
             args.egress_authorization.as_ref().and_then(|r|r.retrieval_recipient.clone()),
             args.egress_authorization.as_ref().and_then(|r|r.attachment_reading.clone()),
-        )?;
+        )?
+    };
+    prepared.retrieval_grant_micros=args.egress_authorization.as_ref().map_or(0,|r|r.retrieval_grant_micros);
     if prepared.web_search_route == "RELAYCORE_COMPANION" || image_reading {
         let receipt = args.egress_authorization.as_ref().ok_or_else(|| json_error("检索授权缺失"))?;
         state.store.lock().map_err(|_| json_error("Desktop store 被锁定"))?.connection()?.execute(
@@ -25238,9 +25362,9 @@ mod tests {
     #[test]
     fn credential_only_save_preserves_the_current_model_and_enabled_state_after_reopen() {
         let (_directory, store, _) = imported_store();
-        let selected = store.save_desktop_model_service_setting_record("OPENROUTER", false, "CLAUDE_SONNET_5_5", 0).unwrap();
-        let saved = store.save_desktop_model_service_setting_record_guarded("OPENROUTER", None, "CLAUDE_OPUS_5_5", selected.revision, true, || Ok(())).unwrap();
-        assert_eq!(saved.preset_id, "CLAUDE_SONNET_5_5");
+        let selected = store.save_desktop_model_service_setting_record("OPENROUTER", false, "CLAUDE_SONNET_5_6", 0).unwrap();
+        let saved = store.save_desktop_model_service_setting_record_guarded("OPENROUTER", None, "CLAUDE_OPUS_5_6", selected.revision, true, || Ok(())).unwrap();
+        assert_eq!(saved.preset_id, "CLAUDE_SONNET_5_6");
         assert!(!saved.enabled);
         let reopened = DesktopWorkspaceStore::open(store.root.clone()).unwrap();
         let record = reopened.read_desktop_model_service_setting_records().unwrap().into_iter().find(|r| r.provider_id == "OPENROUTER").unwrap();
@@ -25990,7 +26114,7 @@ mod tests {
     fn ordinary_auto_prefers_relay_over_configured_domestic_and_openrouter() {
         let (_directory,store,imported)=imported_store();
         let conversation=store.mutate_domain(DomainMutationArgs {intent_id:"auto-priority-fixture".into(),workspace_id:imported.summary.id.clone(),entity:"conversation".into(),action:"create".into(),object_id:None,expected_revision:None,fields:json!({"title":"Auto","projectId":null,"firstMessage":"local only"})}).unwrap();
-        for (provider,preset) in [("OPENROUTER","CLAUDE_SONNET_5_5"),("DEEPSEEK","DEEPSEEK_V4_FLASH"),("RELAYCORE_GPT","RELAYCORE_GPT_6_2_SOL")] {
+        for (provider,preset) in [("OPENROUTER","CLAUDE_SONNET_5_6"),("DEEPSEEK","DEEPSEEK_V4_FLASH"),("RELAYCORE_GPT","RELAYCORE_GPT_6_2_SOL")] {
             store.save_desktop_model_service_setting_record(provider,true,preset,0).unwrap();
             desktop_model_service_v1::ProviderCredentialStore::save_user_provided_secret(&store.credentials,provider,b"fixture-credential-only").unwrap();
         }
@@ -26006,7 +26130,7 @@ mod tests {
         let denied=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs {
             workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,
             text:"public local fixture".into(),attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:Some(false),
-            egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization {approved_at_ms:1,disclosure_version:"normal-chat-egress-v1:auto=RELAYCORE_GPT_6_ASTRA".into(),client_submission_id:None,search_service:None, retrieval_recipient:None,attachment_reading:None}),
+            egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization {retrieval_grant_micros:0,previous_assistant_id:None,approved_at_ms:1,disclosure_version:"normal-chat-egress-v1:auto=RELAYCORE_GPT_6_ASTRA".into(),client_submission_id:None,search_service:None, retrieval_recipient:None,attachment_reading:None}),
         },None).err().expect("changed Auto parent must fail before external request");
         assert!(denied.contains("Auto 配置已变化"));
 
@@ -26063,7 +26187,7 @@ mod tests {
         }
         drop(store);
         let reopened=DesktopWorkspaceStore::open(directory.path().join("app-data")).unwrap();
-        assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[0]).unwrap().conversation_override.model_id.as_deref(),Some("CLAUDE_OPUS_5_5"));
+        assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[0]).unwrap().conversation_override.model_id.as_deref(),Some("CLAUDE_OPUS_5_6"));
         assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[1]).unwrap().conversation_override.model_id.as_deref(),Some("RELAYCORE_GPT_6_2_ASTRA"));
         reopened.p6g_set_conversation_override(P6gConversationOverrideArgs {workspace_id:imported.summary.id.clone(),conversation_id:ids[0].clone(),expected_revision:1,model_id:Some("GPT_6_1_SOL".into())}).unwrap();
         assert_eq!(reopened.p6g_selection(&imported.summary.id,&ids[0]).unwrap().conversation_override.model_id.as_deref(),Some("GPT_6_2_SOL"));
@@ -29084,7 +29208,7 @@ mod tests {
                     model_id: None,
                     tone_override: None,
                     web_search_override: None,
-                    egress_authorization: Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:1,disclosure_version:"normal-chat-egress-v1".into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint("read image",&[attachment.id.clone()]),answer_provider_id:"OPENROUTER".into(),answer_model_id:"openai/gpt-5.6-terra".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})}),
+                    egress_authorization: Some(DesktopOrdinaryChatEgressAuthorization{retrieval_grant_micros:0,previous_assistant_id:None,approved_at_ms:1,disclosure_version:"normal-chat-egress-v1".into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint("read image",&[attachment.id.clone()]),answer_provider_id:"OPENROUTER".into(),answer_model_id:"openai/gpt-5.6-terra".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})}),
                 },
                 Some("http://127.0.0.1:1/chat/completions"),
             )
@@ -29138,7 +29262,7 @@ mod tests {
     }
 
     #[test]
-    fn a_frozen_haiku_attempt_keeps_its_identity_and_cannot_retry() {
+    fn a_frozen_withdrawn_or_superseded_claude_attempt_keeps_its_identity_and_cannot_retry() {
         let (_directory,store,imported)=imported_store();
         let conversation=&imported.exchange["conversations"][0];
         let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs {
@@ -29149,15 +29273,21 @@ mod tests {
         let id=&prepared.projection.attempt_id;
         store.update_ordinary_chat_message(id,"saved checkpoint","UNKNOWN",None,None,Some("NETWORK")).unwrap();
         let connection=store.connection().unwrap();
-        connection.execute(
-            "UPDATE desktop_ordinary_chat_attempts SET provider_id='OPENROUTER',requested_model_id='anthropic/claude-haiku-5.5' WHERE attempt_id=?1",
-            [id],
-        ).unwrap();
-        let result=store.prepare_ordinary_chat_retry(id,None);
-        assert!(result.err().is_some_and(|error| error.contains("Claude Haiku 5.5 已下架")));
-        let prior=DesktopWorkspaceStore::ordinary_chat_projection(&connection,id).unwrap();
-        assert_eq!(prior.state,"UNKNOWN");
-        assert_eq!(prior.requested_model_id.as_deref(),Some("anthropic/claude-haiku-5.5"));
+        for (model, expected_error) in [
+            ("anthropic/claude-haiku-5.5", "Claude Haiku 5.5 已下架"),
+            ("anthropic/claude-opus-5.5", "Claude 5.5 模型已升级"),
+            ("anthropic/claude-sonnet-5.5", "Claude 5.5 模型已升级"),
+        ] {
+            connection.execute(
+                "UPDATE desktop_ordinary_chat_attempts SET provider_id='OPENROUTER',requested_model_id=?1 WHERE attempt_id=?2",
+                rusqlite::params![model,id],
+            ).unwrap();
+            let result=store.prepare_ordinary_chat_retry(id,None);
+            assert!(result.err().is_some_and(|error| error.contains(expected_error)));
+            let prior=DesktopWorkspaceStore::ordinary_chat_projection(&connection,id).unwrap();
+            assert_eq!(prior.state,"UNKNOWN");
+            assert_eq!(prior.requested_model_id.as_deref(),Some(model));
+        }
     }
 
     #[test]
@@ -29203,12 +29333,277 @@ mod tests {
         let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:Some(cid.clone()),project_id:None,expected_revision:revision,text:text.into(),attachment_ids:ids,model_id:None,tone_override:None,web_search_override:None,egress_authorization:None},Some("http://127.0.0.1:1/chat/completions")).unwrap();
         let attempt=prepared.projection.attempt_id.clone();store.update_ordinary_chat_message(&attempt,"","UNKNOWN",None,None,Some("NETWORK")).unwrap();let root=store.root.clone();drop(store);let reopened=DesktopWorkspaceStore::open(root).unwrap();
         assert_eq!(DesktopWorkspaceStore::ordinary_chat_projection(&reopened.connection().unwrap(),&attempt).unwrap().state,"UNKNOWN");
+        let endpoint = Some("http://127.0.0.1:1/chat/completions");
+        let unknown = reopened.prepare_ordinary_chat_retry_with_service(&attempt, endpoint, None, None, None);
+        assert!(unknown.err().unwrap().contains("上次请求结果未知"));
+        assert_eq!(DesktopWorkspaceStore::ordinary_chat_projection(&reopened.connection().unwrap(), &attempt).unwrap().state, "UNKNOWN");
+        // Exercise the grants and same-file recovery with a definitively failed fixture.
+        reopened.update_ordinary_chat_message(&attempt, "", "FAILED", None, None, Some("PROVIDER_HTTP_ERROR")).unwrap();
         let mut old=grant.clone();old.disclosure_version="normal-chat-egress-v2".into();assert!(reopened.prepare_ordinary_chat_retry_with_service(&attempt,Some("http://127.0.0.1:1/chat/completions"),Some(old),None,None).is_err());
         let mut changed=grant.clone();changed.material_fingerprint="b".repeat(64);assert!(reopened.prepare_ordinary_chat_retry_with_service(&attempt,Some("http://127.0.0.1:1/chat/completions"),Some(changed),None,None).is_err());
         assert!(reopened.prepare_ordinary_chat_retry_with_service(&attempt,Some("http://127.0.0.1:1/chat/completions"),Some(grant),None,None).is_err());
         let retry=reopened.prepare_ordinary_chat_retry_with_service(&attempt,Some("http://127.0.0.1:1/chat/completions"),None,None,None).unwrap();
         assert_eq!(retry.provider_id,prepared.provider_id);assert_eq!(retry.model_id,prepared.model_id);assert!(retry.search_service.is_none());
         assert_eq!(attachment_web_search_v1::current_material(&retry.messages),attachment_web_search_v1::current_material(&prepared.messages));assert!(retry.messages.to_string().contains("Python 3.14.0"));assert!(retry.messages.to_string().contains("Rust 1.90.0"));
+    }
+
+    #[tokio::test]
+    async fn live_retrieval_batches_resume_across_days_without_rebilling() {
+        let (_dir,store,imported)=imported_store();let conv=&imported.exchange["conversations"][0];
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:conv["id"].as_str().map(ToOwned::to_owned),project_id:None,expected_revision:conv["revision"].as_u64(),text:"public fact".into(),attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:None,egress_authorization:None},Some("http://127.0.0.1:1/chat/completions")).unwrap();
+        let id=&prepared.projection.attempt_id.clone();
+        let mut request=desktop_ordinary_chat_v1::TransportRequest {
+            endpoint:"http://127.0.0.1:1".into(),provider_id:"OPENROUTER".into(),model_id:"openai/gpt-6-luna".into(),
+            messages:json!([]),idempotency_key:"synthetic-scope-1".into(),max_output_tokens:4096,web_search_route:"OPENROUTER_SERVER_TOOL".into(),
+            structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None,
+        };
+        let material=(1..=9).map(|i|format!("- 公开事项{i}：公开机构在2026年发布第{i}项数据。")).collect::<Vec<_>>().join("\n");
+        request.messages=json!([{"role":"user","content":[{"type":"text","text":"核验报告"},{"type":"text","text":material}]}]);
+        request.messages[0]["content"]=json!([{"type":"text","text":"核验附件"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQ=="}}]);
+        let mut inventories=0;
+        let scope=attachment_web_search_execution_v1::cache_fingerprint(&request);
+        let mut seen=Vec::<String>::new();
+        let mut answers=0;
+        let mut projection=prepared.projection;
+        for round in 0..3 {
+            let store=DesktopWorkspaceStore::open(store.root.clone()).unwrap();
+            let connection=store.connection().unwrap();
+            let mut budget=attachment_search_checkpoint_v1::load_budget(&connection,id,"budget/v1").unwrap()
+                .map(|(key,b)|{assert_eq!(key,scope);b}).unwrap_or_default();
+            assert_eq!(budget.spent,round*100_000);
+            if round>0 {
+                assert!(!budget.can_search());
+                connection.execute("UPDATE desktop_attachment_search_checkpoints SET evidence_json=json_set(evidence_json,'$.created_at',1000) WHERE attempt_id=?1 AND item_id GLOB 'A[0-9]*'",[id]).unwrap();
+                projection=store.prepare_ordinary_chat_retry(id,Some("http://127.0.0.1:1/chat/completions")).unwrap().projection;
+            }
+            budget.add([1_000_000,500_000,600_000][round as usize]).unwrap();
+            let assistant=&projection.assistant_message_id;
+            let cache=attachment_search_checkpoint_v1::BatchCache{
+                budget,continuing:round>0,pending:Vec::new(),
+                load:|item:&str|Ok(store.load_attachment_search_checkpoint(id,&scope,item).unwrap()),
+                commit:|planned,covered,rows:&[(String,attachment_search_checkpoint_v1::Entry,bool)],balance:&retrieval_budget_v1::Budget|{
+                    store.commit_search_batch(id,planned,covered,Some((assistant,&scope)),rows,Some(balance)).unwrap();
+                    Ok(())
+                },
+            };
+            request.idempotency_key=format!("synthetic-scope-{round}");
+            let result=attachment_web_search_execution_v1::execute_cached_core(
+                request.clone(),zeroize::Zeroizing::new(vec![1]),None,
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),cache,
+                |req,reply| {store.record_scoped_search_usage(&projection,req,reply).unwrap();Ok(())},
+                |req,_,_| {
+                if req.web_search_route=="NONE" {
+                    inventories+=1;
+                    return std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                        native_sources:vec![],text:material.clone(),reasoning:None,usage:Default::default(),
+                        reported_cost_micros:Some(100),actual_model_id:Some(req.model_id),web_search_verified:false,elapsed_ms:1}));
+                }
+                let material=attachment_web_search_v1::current_material(&req.messages).1;
+                let ids=regex::Regex::new(r"\[(A[1-9][0-9]*)\]").unwrap().captures_iter(&material)
+                    .map(|m|m[1].to_owned()).collect::<Vec<_>>();
+                seen.extend(ids.iter().cloned());
+                std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                    native_sources:ids.iter().map(|i|("公开来源".into(),format!("https://example.org/{i}"))).collect(),
+                    text:ids.iter().map(|i|format!("[{i}] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/{i}")).collect::<Vec<_>>().join("\n\n"),
+                    reasoning:None,usage:Default::default(),reported_cost_micros:Some(100_000),
+                    actual_model_id:Some(req.model_id),web_search_verified:true,elapsed_ms:1}))
+                },
+                |req,_,_| {
+                    answers+=1;
+                    assert!(req.grounded_answer);
+                    if round<2 {assert!(req.messages.to_string().contains("预算已用完"));}
+                    assert_eq!(req.model_id,"openai/gpt-6-luna");
+                    for i in 1..=((round+1)*4).min(9) {assert!(req.messages.to_string().contains(&format!("https://example.org/A{i}")));}
+                    std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                        native_sources:vec![],text:"综合回答".into(),reasoning:None,usage:Default::default(),
+                        reported_cost_micros:Some(100),actual_model_id:Some(req.model_id),web_search_verified:false,elapsed_ms:1}))
+                }
+            ).await;
+            if round<2 {
+                let partial=result.unwrap();
+                assert!(!partial.complete && partial.reply.text.contains("综合回答"));
+                store.update_ordinary_chat_message(id,&partial.reply.text,"FAILED",None,Some(&partial.reply),Some("WEB_SEARCH_SCOPE_INCOMPLETE")).unwrap();
+            } else {assert!(result.unwrap().complete);}
+            let view=store.workspace_projection(&imported.summary.id).unwrap();
+            let receipt=&view.local_retrieval_receipts[assistant];
+            assert_eq!(receipt["covered"],seen.len());
+            assert_eq!(receipt["evidence"].as_array().unwrap().len(),seen.len());
+            assert!(receipt["budget"].as_str().unwrap().contains("已用"));
+        }
+        assert_eq!(inventories,1);
+        assert_eq!(answers,3);
+        assert_eq!(seen,(1..=9).map(|i|format!("A{i}")).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn live_retrieval_batches_survive_reopen_without_polluting_the_answer() {
+        for terminal in ["COMPLETE","UNKNOWN","CANCELLED"] {
+        let (_dir,store,imported)=imported_store();let conv=&imported.exchange["conversations"][0];
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:conv["id"].as_str().map(ToOwned::to_owned),project_id:None,expected_revision:conv["revision"].as_u64(),text:"public fact".into(),attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:None,egress_authorization:None},Some("http://127.0.0.1:1/chat/completions")).unwrap();
+        let id=&prepared.projection.attempt_id;
+        let mut request=desktop_ordinary_chat_v1::TransportRequest {
+            endpoint:"http://127.0.0.1:1".into(),provider_id:"OPENROUTER".into(),model_id:"openai/gpt-6-luna".into(),
+            messages:json!([]),idempotency_key:"synthetic-scope-1".into(),max_output_tokens:4096,web_search_route:"OPENROUTER_SERVER_TOOL".into(),
+            structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None,
+        };
+        let material=(1..=9).map(|i|format!("- 公开事项{i}：公开机构在2026年发布第{i}项数据。")).collect::<Vec<_>>().join("\n");
+        request.messages=json!([{"role":"user","content":[{"type":"text","text":"核验报告"},{"type":"text","text":material}]}]);
+        let scope=attachment_web_search_execution_v1::cache_fingerprint(&request);
+        let assistant=&prepared.projection.assistant_message_id;
+        let cache=attachment_search_checkpoint_v1::BatchCache{
+            continuing:false,budget:retrieval_budget_v1::Budget{granted:1_000_000,..Default::default()},
+            pending:Vec::new(),
+            load:|_: &str| Ok(None),
+            commit:|planned,covered,rows:&[(String,attachment_search_checkpoint_v1::Entry,bool)],balance:&retrieval_budget_v1::Budget|{
+                store.commit_search_batch(id,planned,covered,Some((assistant,&scope)),rows,Some(balance)).unwrap();
+                Ok(())
+            },
+        };
+        let mut calls=0;
+        let mut answers=0;
+        let result=attachment_web_search_execution_v1::execute_cached_core(
+            request,zeroize::Zeroizing::new(vec![1]),None,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),cache,
+            |req,reply| {store.record_scoped_search_usage(&prepared.projection,req,reply).unwrap();Ok(())},
+            |req,_,_| {
+                if calls>0 {
+                    let view=store.workspace_projection(&imported.summary.id).unwrap();
+                    let receipt=&view.local_retrieval_receipts[assistant];
+                    assert_eq!(receipt["covered"],calls*4);
+                    assert_eq!(receipt["evidence"].as_array().unwrap().len(),calls*4);
+                    assert_eq!(receipt["batches"][0]["chargeMicros"],100);
+                }
+                calls+=1;
+                if calls==2 && terminal!="COMPLETE" {
+                    return std::future::ready(Err(if terminal=="UNKNOWN" {
+                        desktop_ordinary_chat_v1::Failure::Unknown{code:"NETWORK"}
+                    } else {desktop_ordinary_chat_v1::Failure::Cancelled}));
+                }
+                let material=attachment_web_search_v1::current_material(&req.messages).1;
+                let ids=regex::Regex::new(r"\[(A[1-9][0-9]*)\]").unwrap().captures_iter(&material)
+                    .map(|m|m[1].to_owned()).collect::<Vec<_>>();
+                std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                    native_sources:ids.iter().map(|i|("公开来源".into(),format!("https://example.org/{i}"))).collect(),
+                    text:ids.iter().map(|i|format!("[{i}] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/{i}")).collect::<Vec<_>>().join("\n\n"),
+                    reasoning:None,usage:Default::default(),reported_cost_micros:Some(100),
+                    actual_model_id:Some(req.model_id),web_search_verified:true,elapsed_ms:1}))
+            },
+            |req,_,_| {
+                answers+=1;
+                assert!(req.grounded_answer);
+                assert!(req.messages.to_string().contains("https://example.org/A9"));
+                store.record_answer_pending(&prepared.projection).unwrap();
+                std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                    native_sources:vec![],text:"综合回答".into(),reasoning:None,usage:Default::default(),
+                    reported_cost_micros:Some(100),actual_model_id:Some(req.model_id),web_search_verified:false,elapsed_ms:1}))
+            }
+        ).await;
+        let complete=terminal=="COMPLETE";
+        assert_eq!(answers,usize::from(complete));
+        assert_eq!(calls,if complete {3} else {2});
+        assert_eq!(result.is_ok(),complete);
+        store.update_ordinary_chat_message(id,if complete {"综合回答"} else {""},terminal,None,
+            result.as_ref().ok().map(|out|&out.reply),if complete {None} else {Some("NETWORK")}).unwrap();
+        let root=store.root.clone();drop(store);
+        let reopened=DesktopWorkspaceStore::open(root).unwrap();
+        let ipc=serde_json::to_value(reopened.workspace_projection(&imported.summary.id).unwrap()).unwrap();
+        let receipt=&ipc["localRetrievalReceipts"][assistant];
+        assert_eq!(receipt["covered"],if complete {9} else {4});
+        assert_eq!(receipt["planned"],9);
+        assert_eq!(receipt["batches"][0]["ids"],json!(["A1","A2","A3","A4"]));
+        assert_eq!(receipt["evidence"].as_array().unwrap().len(),if complete {9} else {4});
+        assert!(!ipc["exchange"].to_string().contains("公开机构在2026年发布该项数据"));
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_retrieval_receipt_executor_to_reopened_workspace() {
+        let (_dir,store,imported)=imported_store();let conv=&imported.exchange["conversations"][0];
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:conv["id"].as_str().map(ToOwned::to_owned),project_id:None,expected_revision:conv["revision"].as_u64(),text:"public fact".into(),attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:None,egress_authorization:None},Some("http://127.0.0.1:1/chat/completions")).unwrap();
+        let id=&prepared.projection.attempt_id;
+        let mut request=desktop_ordinary_chat_v1::TransportRequest {
+            endpoint:"http://127.0.0.1:1".into(),provider_id:"OPENROUTER".into(),model_id:"openai/gpt-6-luna".into(),
+            messages:json!([]),idempotency_key:"synthetic-scope-1".into(),max_output_tokens:4096,web_search_route:"OPENROUTER_SERVER_TOOL".into(),
+            structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None,
+        };
+        request.messages=json!([{"role":"user","content":[{"type":"text","text":"核验报告"},{"type":"text","text":"- Python 3.14.0于2025年发布。"}]}]);
+        let scope=attachment_web_search_execution_v1::cache_fingerprint(&request);
+        let cache=attachment_search_checkpoint_v1::Callbacks{
+            load:|_: &str| Ok(None),
+            save:|item:&str,value:attachment_search_checkpoint_v1::Entry| {
+                store.save_attachment_search_checkpoint(id,&scope,item,value).unwrap();
+                Ok(())
+            },
+            coverage:|planned,covered| {
+                store.record_attachment_search_coverage(id,planned,covered).unwrap();
+                Ok(())
+            },
+        };
+        let mut calls=0;
+        let result=attachment_web_search_execution_v1::execute_cached_core(
+            request,zeroize::Zeroizing::new(vec![1]),None,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),cache,
+            |req,reply| {store.record_scoped_search_usage(&prepared.projection,req,reply).unwrap();Ok(())},
+            |req,_,_| {
+                calls+=1;
+                std::future::ready(Ok(desktop_ordinary_chat_v1::Completed{
+                    native_sources:vec![("Python".into(),"https://www.python.org/releases/".into())],
+                    text:"[A1] 已核实\nPython 3.14.0官方发布日期为2025年10月7日。\n来源：https://www.python.org/releases/".into(),
+                    reasoning:None,usage:Default::default(),reported_cost_micros:Some(9001),
+                    actual_model_id:Some(req.model_id),web_search_verified:true,elapsed_ms:1}))
+            },
+            |req,_,_| {
+                assert!(req.grounded_answer);
+                store.record_answer_pending(&prepared.projection).unwrap();
+                std::future::ready(Err(desktop_ordinary_chat_v1::Failure::Unknown{code:"NETWORK"}))
+            }
+        ).await;
+        assert!(matches!(result,Err(desktop_ordinary_chat_v1::Failure::Unknown{..})));
+        assert_eq!(calls,1);
+        store.update_ordinary_chat_message(id,"","UNKNOWN",None,None,Some("NETWORK")).unwrap();
+        let root=store.root.clone();drop(store);
+        let reopened=DesktopWorkspaceStore::open(root).unwrap();
+        let ipc=serde_json::to_value(reopened.workspace_projection(&imported.summary.id).unwrap()).unwrap();
+        let receipt=&ipc["localRetrievalReceipts"][&prepared.projection.assistant_message_id];
+        assert_eq!(receipt["covered"],1);
+        assert_eq!(receipt["planned"],1);
+        assert!(receipt["evidence"][0].as_str().unwrap().contains("官方发布日期"));
+        assert!(receipt["evidence"][0].as_str().unwrap().contains("https://www.python.org/releases/"));
+        assert!(!ipc["exchange"].to_string().contains("官方发布日期"));
+        assert_eq!(calls,1);
+    }
+
+    #[test]
+    fn failed_retrieval_receipt_survives_reopen() {
+        let (_dir,store,imported)=imported_store();let conv=&imported.exchange["conversations"][0];
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:conv["id"].as_str().map(ToOwned::to_owned),project_id:None,expected_revision:conv["revision"].as_u64(),text:"public fact".into(),attachment_ids:vec![],model_id:None,tone_override:None,web_search_override:None,egress_authorization:None},Some("http://127.0.0.1:1/chat/completions")).unwrap();
+        let id=&prepared.projection.attempt_id;
+        let mut request=desktop_ordinary_chat_v1::TransportRequest {
+            endpoint:"http://127.0.0.1:1".into(),provider_id:"OPENROUTER".into(),model_id:"openai/gpt-6-luna".into(),
+            messages:json!([]),idempotency_key:"synthetic-scope-1".into(),max_output_tokens:4096,web_search_route:"OPENROUTER_SERVER_TOOL".into(),
+            structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None,
+        };
+        let reply=desktop_ordinary_chat_v1::Completed {native_sources:vec![("Python".into(),"https://python.org/".into())],text:"raw must stay private".into(),reasoning:None,usage:Default::default(),reported_cost_micros:Some(9001),actual_model_id:Some(request.model_id.clone()),web_search_verified:true,elapsed_ms:1};
+        store.record_scoped_search_usage(&prepared.projection,&request,None).unwrap();
+        store.record_scoped_search_usage(&prepared.projection,&request,Some(&reply)).unwrap();
+        store.save_attachment_search_checkpoint(id,&"a".repeat(64),"A1",attachment_search_checkpoint_v1::Entry{
+            text:"A1 Python\n已核实：公开发布日期。\n来源：https://python.org/".into(),footer:"- [Python](https://python.org/)".into(),
+            model:request.model_id.clone(),created_at:1,invocation:request.idempotency_key.clone()}).unwrap();
+        request.idempotency_key="synthetic-scope-2".into();
+        store.record_scoped_search_usage(&prepared.projection,&request,None).unwrap();
+        store.record_attachment_search_coverage(id,8,1).unwrap();
+        store.update_ordinary_chat_message(id,"","UNKNOWN",None,None,Some("NETWORK")).unwrap();
+        let root=store.root.clone();drop(store);
+        let reopened=DesktopWorkspaceStore::open(root).unwrap();
+        let projection=reopened.workspace_projection(&imported.summary.id).unwrap();
+        let message=projection.exchange["conversations"][0]["messages"].as_array().unwrap().iter().find(|m|m["id"]==prepared.projection.assistant_message_id).unwrap();
+        assert_eq!(message["accountingCalls"].as_array().unwrap().len(),2);
+        let receipt=&projection.local_retrieval_receipts[&prepared.projection.assistant_message_id];
+        assert!(receipt.to_string().contains("公开发布日期"));
+        assert!(receipt.to_string().contains("https://python.org/"));
+        assert_eq!(receipt["planned"],8);
+        assert!(!message.to_string().contains("raw must stay private"));
+        assert!(ordinary_chat_message_text(message).is_empty());
     }
 
     #[test]
@@ -29362,10 +29757,10 @@ mod tests {
             .update_ordinary_chat_message(
                 &prepared.projection.attempt_id,
                 "partial",
-                "UNKNOWN",
+                "FAILED",
                 None,
                 None,
-                Some("NETWORK"),
+                Some("PROVIDER_HTTP_ERROR"),
             )
             .unwrap();
         let retry = store
@@ -30294,7 +30689,7 @@ mod tests {
                 .iter()
                 .map(|branch| branch.requested_model_id.as_deref().unwrap())
                 .collect::<Vec<_>>(),
-            ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5"]
+            ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.6"]
         );
         assert_ne!(
             prepared.branches[0].projection.attempt_id,
@@ -30909,7 +31304,7 @@ mod search_routing_target_tests {
         let disclosure=if web && (relaycore_web_search_v1::requires_companion(p.id,true) || p.provider_id=="RELAYCORE_GPT" && !files.is_empty()) {relaycore_web_search_v1::DISCLOSURE_VERSION}else{"normal-chat-egress-v1"};
         let grant=relaycore_web_search_v1::RetrievalGrant{disclosure_version:relaycore_web_search_v1::DISCLOSURE_VERSION.into(),provider_id:"OPENROUTER".into(),preset_id:relaycore_web_search_v1::RETRIEVAL_PRESET.into(),model_id:relaycore_web_search_v1::RETRIEVAL_MODEL.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint(text,&ids)};
         let reading=attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint(text,&ids),answer_provider_id:p.provider_id.into(),answer_model_id:p.model_id.into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap(),attachment_input_policy_v1::recipient("audio/wav").unwrap()]};
-        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some(p.id.into()),tone_override:None,web_search_override:Some(web),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:system_now_millis(),disclosure_version:disclosure.into(),client_submission_id:None,search_service:None,retrieval_recipient:Some(grant),attachment_reading:Some(reading)})},None).unwrap();
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some(p.id.into()),tone_override:None,web_search_override:Some(web),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{retrieval_grant_micros:0,previous_assistant_id:None,approved_at_ms:system_now_millis(),disclosure_version:disclosure.into(),client_submission_id:None,search_service:None,retrieval_recipient:Some(grant),attachment_reading:Some(reading)})},None).unwrap();
         assert_eq!(prepared.provider_id,p.provider_id);assert_eq!(prepared.model_id,p.model_id);
         let request=desktop_ordinary_chat_v1::TransportRequest{endpoint:prepared.endpoint.clone(),provider_id:prepared.provider_id.clone(),model_id:prepared.model_id.clone(),messages:prepared.messages.clone(),idempotency_key:prepared.idempotency_key.clone(),max_output_tokens:std::env::var("NFAI_OWNER_OUTPUT_LIMIT").ok().map(|v|v.parse::<u32>().expect("test output limit")).map(|v|{assert!((32..=8192).contains(&v));v}).unwrap_or_else(||desktop_ordinary_chat_v1::ordinary_output_token_limit(p.provider_id,p.model_id)),web_search_route:prepared.web_search_route.clone(),structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None};
         let plan=attachment_web_search_v1::from_messages(&request.messages);let fingerprint=attachment_web_search_execution_v1::cache_fingerprint(&request);let attempt=&prepared.projection.attempt_id;
@@ -30963,7 +31358,7 @@ mod search_routing_target_tests {
             let asset=store.import_conversation_attachment(DesktopAttachmentImportArgs{workspace_id:imported.summary.id.clone(),selected_path:fixture.to_string_lossy().into_owned()}).unwrap();
             let ids=vec![asset.id];let text="读图";
             let grant=relaycore_web_search_v1::RetrievalGrant{disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),provider_id:"OPENROUTER".into(),preset_id:attachment_web_search_execution_v1::IMAGE_READER_PRESET.into(),model_id:attachment_web_search_execution_v1::IMAGE_READER_MODEL.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint(if valid {text}else{"changed"},&ids)};
-            let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("GLM_5_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:grant.material_fingerprint,answer_provider_id:"ZHIPU".into(),answer_model_id:"glm-5.3".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})})},None);
+            let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("GLM_5_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{retrieval_grant_micros:0,previous_assistant_id:None,approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:None,attachment_reading:Some(attachment_input_policy_v1::Grant{disclosure_version:attachment_input_policy_v1::VERSION.into(),material_fingerprint:grant.material_fingerprint,answer_provider_id:"ZHIPU".into(),answer_model_id:"glm-5.3".into(),recipients:vec![attachment_input_policy_v1::recipient("image/png").unwrap()]})})},None);
             assert_eq!(prepared.is_ok(),valid);
         }
     }
@@ -31000,7 +31395,7 @@ mod search_routing_target_tests {
         let asset=store.import_conversation_attachment(DesktopAttachmentImportArgs{workspace_id:imported.summary.id.clone(),selected_path:fixture.to_string_lossy().into_owned()}).unwrap();
         let ids=vec![asset.id];let text="读取图片，简短给出实付金额和优惠金额，不补充其他内容。";
         let grant=relaycore_web_search_v1::RetrievalGrant{disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),provider_id:"OPENROUTER".into(),preset_id:attachment_web_search_execution_v1::IMAGE_READER_PRESET.into(),model_id:attachment_web_search_execution_v1::IMAGE_READER_MODEL.into(),material_fingerprint:relaycore_web_search_v1::material_fingerprint(text,&ids)};
-        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("MERCURY_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:Some(grant),attachment_reading:None})},None).unwrap();
+        let prepared=store.prepare_ordinary_chat(DesktopOrdinaryChatSubmitArgs{workspace_id:imported.summary.id.clone(),conversation_id:None,project_id:None,expected_revision:None,text:text.into(),attachment_ids:ids,model_id:Some("MERCURY_3".into()),tone_override:None,web_search_override:Some(false),egress_authorization:Some(DesktopOrdinaryChatEgressAuthorization{retrieval_grant_micros:0,previous_assistant_id:None,approved_at_ms:system_now_millis(),disclosure_version:attachment_web_search_execution_v1::IMAGE_READING_VERSION.into(),client_submission_id:None,search_service:None,retrieval_recipient:Some(grant),attachment_reading:None})},None).unwrap();
         let request=desktop_ordinary_chat_v1::TransportRequest{endpoint:prepared.endpoint.clone(),provider_id:prepared.provider_id.clone(),model_id:prepared.model_id.clone(),messages:prepared.messages.clone(),idempotency_key:prepared.idempotency_key.clone(),max_output_tokens:2048,web_search_route:prepared.web_search_route.clone(),structured_json:false,disable_thinking:false,grounded_answer:false,explicit_search_query:None};
         assert!(attachment_web_search_execution_v1::visual_reading_required(&request));
         let key=store.credentials.with_secret("OPENROUTER",|k|Ok(Zeroizing::new(k.to_vec()))).unwrap();

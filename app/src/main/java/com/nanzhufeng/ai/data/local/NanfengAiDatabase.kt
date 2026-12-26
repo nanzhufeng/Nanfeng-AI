@@ -2756,6 +2756,17 @@ interface WorkspaceExchangeV2RestoreDao {
     foreignKeys=[ForeignKey(entity=NormalChatSendAttemptEntity::class,parentColumns=["attemptId"],childColumns=["attemptId"],onDelete=ForeignKey.CASCADE)],indices=[Index("attemptId")])
 data class NormalChatSearchCheckpointEntity(val attemptId:String,val scopeFingerprint:String,val itemId:String,val evidenceText:String,val sourcesJson:String,val actualModelId:String,val sourceLabel:String,val createdAtEpochMs:Long,val originCallId:String)
 @Dao interface NormalChatSearchCheckpointDao {
+    @Query("SELECT * FROM normal_chat_search_checkpoints WHERE attemptId=:id ORDER BY LENGTH(itemId),itemId")
+    fun forReceipt(id:String):List<NormalChatSearchCheckpointEntity>
+
+    // Old failures before context binding are recoverable only with a unique parent/child pair.
+    @Query("""SELECT a.* FROM normal_chat_send_attempts a JOIN message_nodes m
+          ON m.parentMessageId=a.messageId AND m.conversationId=a.conversationId
+          WHERE m.id=:assistant AND m.role='ASSISTANT' AND m.deliveryState IN ('FAILED','CANCELLED')
+          AND NOT EXISTS (SELECT 1 FROM message_nodes sibling WHERE sibling.parentMessageId=m.parentMessageId
+             AND sibling.conversationId=m.conversationId AND sibling.role='ASSISTANT' AND sibling.id!=m.id)""")
+    fun unambiguousAttempts(assistant:String):List<NormalChatSendAttemptEntity>
+
     @Insert(onConflict=OnConflictStrategy.REPLACE) fun put(value:NormalChatSearchCheckpointEntity)
     @Query("SELECT * FROM normal_chat_search_checkpoints WHERE attemptId=:id AND scopeFingerprint=:fingerprint AND itemId=:item") fun get(id:String,fingerprint:String,item:String):NormalChatSearchCheckpointEntity?
 }
@@ -2806,6 +2817,8 @@ data class DirectChatCallAuditEntity(
 
 @Dao
 interface DirectChatCallAuditDao {
+    @Query("SELECT * FROM direct_chat_call_audits WHERE conversationId=:conversation")
+    fun forConversation(conversation:String):List<DirectChatCallAuditEntity>
     @Insert(onConflict=OnConflictStrategy.ABORT) fun insert(record:DirectChatCallAuditEntity)
     @Query("SELECT * FROM direct_chat_call_audits WHERE recordId=:recordId") fun find(recordId:String):DirectChatCallAuditEntity?
     @Query("UPDATE direct_chat_call_audits SET recordJson=:recordJson WHERE recordId=:recordId") fun enrich(recordId:String,recordJson:String):Int

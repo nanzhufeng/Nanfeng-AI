@@ -167,9 +167,14 @@ internal const val WORKSPACE_EXCHANGE_V2_SUGGESTED_DISPLAY_NAME = "nanfeng-ai-wo
 
 /** Shared skin tokens. Geometry and interaction stay fixed; only surfaces change by mode. */
 internal var PageBackground by mutableStateOf(Color(0xFFF7F7F7))
+/** Chat, work and temporary chat also supply the canvas behind the frosted drawer. */
+// A very slight green tint at 99.5% of the white composer's relative luminance.
+private val LightConversationWorkspaceCanvas = Color(0xFFFDFFFD)
+internal var ConversationWorkspaceCanvas by mutableStateOf(LightConversationWorkspaceCanvas)
 internal var SettingsPageBackground by mutableStateOf(Color(0xFFEDEDED))
 /** The uninterrupted drawer base; in light mode it must not become a hard-edged gray cover. */
 internal var ConversationDrawerBaseSurface by mutableStateOf(Color.White)
+internal var ConversationDrawerFrostTint by mutableStateOf(LightConversationWorkspaceCanvas)
 /**
  * Neutral gray used only by the drawer's edge fade in light mode. The drawer itself is not a
  * gray scrim: list content, selection and explicit controls retain their own visual roles.
@@ -201,6 +206,7 @@ internal var NeutralBorder by mutableStateOf(Color(0xFFD8DEDA))
 /** Transcript date rules must remain visible against the neutral conversation canvas. */
 internal var SubtleDivider by mutableStateOf(NeutralBorder)
 internal var BodyText by mutableStateOf(Color(0xFF1E2925))
+internal var DrawerConversationTitleText by mutableStateOf(Color(0xFF151816))
 internal var NeutralAssistantSurface by mutableStateOf(Color(0xFFF7F8F7))
 internal var NeutralSystemSurface by mutableStateOf(Color(0xFFF2F4F3))
 /** Search keeps a deeper local canvas so white file/result cards remain immediately distinct. */
@@ -248,8 +254,10 @@ internal val SettingsGroupedCardDividerHeight = 4.dp
 private fun applyAppearancePalette(dark: Boolean) {
     if (dark) {
         PageBackground = Color(0xFF2C2C2C)
+        ConversationWorkspaceCanvas = PageBackground
         SettingsPageBackground = Color(0xFF262626)
         ConversationDrawerBaseSurface = Color(0xFF323232)
+        ConversationDrawerFrostTint = ConversationDrawerBaseSurface
         ConversationDrawerCanvas = Color(0xFF323232)
         ConversationDrawerRowSurface = ConversationDrawerBaseSurface
         ForegroundSurface = Color(0xFF484848)
@@ -261,6 +269,7 @@ private fun applyAppearancePalette(dark: Boolean) {
         NeutralBorder = Color(0xFF5E5E5E)
         SubtleDivider = Color(0xFF5A5A5A)
         BodyText = Color(0xFFF5F5F2)
+        DrawerConversationTitleText = BodyText
         SecondaryText = Color(0xFFC9CBC8)
         InputPlaceholderText = Color(0xFF9EA19E)
         NeutralAssistantSurface = Color(0xFF373737)
@@ -273,8 +282,10 @@ private fun applyAppearancePalette(dark: Boolean) {
         ErrorText = Color(0xFFFFB4AB)
     } else {
         PageBackground = Color(0xFFF7F7F7)
+        ConversationWorkspaceCanvas = LightConversationWorkspaceCanvas
         SettingsPageBackground = Color(0xFFEDEDED)
         ConversationDrawerBaseSurface = Color.White
+        ConversationDrawerFrostTint = LightConversationWorkspaceCanvas
         ConversationDrawerCanvas = Color(0xFFF2F2F2)
         ConversationDrawerRowSurface = ConversationDrawerBaseSurface
         ForegroundSurface = Color.White
@@ -286,6 +297,7 @@ private fun applyAppearancePalette(dark: Boolean) {
         NeutralBorder = Color(0xFFD8DEDA)
         SubtleDivider = NeutralBorder
         BodyText = Color(0xFF1E2925)
+        DrawerConversationTitleText = Color(0xFF151816)
         SecondaryText = Color(0xFF64706B)
         InputPlaceholderText = Color(0xFFA7AEAA)
         NeutralAssistantSurface = Color(0xFFF7F8F7)
@@ -2970,9 +2982,14 @@ private fun DevelopmentDiagnosticsSettingsCard(
 
 @Composable
 private fun FeatureReviewSettingsCard() {
+    val processReview = "建议保留回答上方的思考和检索入口。点开弹窗可分别查看完整思考、检索进度和来源，关闭后接着读原文，长记录也不会挤开回答。"
+    val pullToCreateReview = "建议保留：普通对话滚到底后继续上拉，拉满松手即可新建对话。沿用现有新对话入口，无新增常驻按钮。理由：读完后可顺手开始下一段对话，浅拉会收回。"
     if (!com.nanzhufeng.ai.domain.ProductScope.workspacesVisible) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("功能审阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(processReview, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("建议保留附件分批检索。附件菜单按需设预算，默认直接发送。暂停时先回答，点开检索详情查看来源和费用，按需续查。非实时结果长期保留，避免重复付费。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text(pullToCreateReview, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("建议保留：从侧栏搜索进入正文，逐处查看命中，返回时保留结果位置；最近搜索支持逐条删除。底部两个胶囊沿用现有入口。理由：长会话更容易定位。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("建议保留：聊天正文直接显示指标卡、流程、比例条和图表。沿用原会话入口，图表可点查看数据。理由：保留流程顺序、原始数字和正负值颜色。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Text("建议保留：导入的 ChatGPT 回复可在正文末尾查看来源。理由：从本机原包核对该回复的网址，只有打开网页时才交给浏览器。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
@@ -3005,6 +3022,9 @@ private fun FeatureReviewSettingsCard() {
             Text("新增功能审阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text("新增能力在进入常用界面前，先在这里列出用途、现有入口与待您判断项。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text(processReview, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("建议保留附件分批检索。附件菜单按需设预算，默认直接发送。暂停时先回答，点开检索详情查看来源和费用，按需续查。非实时结果长期保留，避免重复付费。", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text(pullToCreateReview, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("多模型聊天定位", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -3383,7 +3403,7 @@ private fun ConversationFoundationCard(
         searchDismissesToParent = searchDismissesToParent,
         onCreate = viewModel::createDevelopmentConversation,
         onSelect = viewModel::selectConversation, onClearWatchLater = viewModel::clearConversationWatchLater, onSurfaceChanged = viewModel::selectSurface, onDraftChanged = viewModel::updateDraft, onSubmitDraft = viewModel::submitCurrentDraft,
-        onRetryNormalSend = viewModel::retryLatestNormalSend, onMarkNormalSendFailed = viewModel::markLatestNormalSendFailed,
+        onRetryWithBudget = viewModel::retryLatestNormalSend, onMarkNormalSendFailed = viewModel::markLatestNormalSendFailed,
         onStartFixture = { viewModel.startDeterministicLocalStream() }, onStartFailureFixture = { viewModel.startDeterministicLocalStream(fail = true) },
         onStop = viewModel::stopLocalStream, onAction = viewModel::performAction, onSwitchBranch = viewModel::switchToBranch, onBranchFromMessage = viewModel::branchFromMessage, onDismissBranchCreation = viewModel::dismissBranchCreation,
         onEditUserMessage = viewModel::editCurrentPathUserMessage,

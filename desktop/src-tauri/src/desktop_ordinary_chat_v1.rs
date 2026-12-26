@@ -612,7 +612,7 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
                     request.model_id.as_str(),
                     "anthropic/claude-fable-5.1-20260831"
                         | "anthropic/claude-opus-5"
-                        | "anthropic/claude-sonnet-5.5"
+                        | "anthropic/claude-sonnet-5.6"
                         | "openai/gpt-6.1-sol"
                         | "openai/gpt-6-astra"
                         | "openai/gpt-5.6-sol"
@@ -625,7 +625,7 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
                     object.insert("reasoning".into(), json!({"effort": effort}));
                 }
             }
-            if matches!(request.model_id.as_str(), "anthropic/claude-opus-5.5" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-haiku-5.5" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-luna") { object.remove("temperature"); }
+            if matches!(request.model_id.as_str(), "anthropic/claude-opus-5.6" | "anthropic/claude-sonnet-5.6" | "anthropic/claude-opus-5.6" | "anthropic/claude-sonnet-5.6" | "anthropic/claude-haiku-5.5" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-luna") { object.remove("temperature"); }
             match request.web_search_route.as_str() {
                 "OPENROUTER_LUNA_SEARCH" => {
                     object.insert("tools".into(),json!([{"type":"openrouter:web_search","parameters":{"engine":"exa","mode":"fast","max_uses":2,"max_results":3,"max_total_results":6,"max_characters":1500}}]));
@@ -637,6 +637,9 @@ pub(crate) fn transport_body(request: &TransportRequest) -> Value {
                         // The optional server tool can skip historical questions. Start native
                         // grounding at request entry without changing model, key or recipient.
                         if !request.grounded_answer {object.insert("plugins".into(),json!([{"id":"web","engine":if request.model_id=="anthropic/claude-haiku-5.5" {"exa"} else {"native"},"max_results":5}]));}
+                    } else if crate::attachment_web_search_execution_v1::is_bounded_claude_attachment_retrieval(request) {
+                        object.insert("reasoning".into(), json!({"effort":"low"}));
+                        object.insert("tools".into(), json!([{"type":"openrouter:web_search","parameters":{"max_uses":4,"max_results":3,"max_total_results":6}}]));
                     } else {
                         object.insert("tools".into(), json!([{"type":"openrouter:web_search","parameters":{"max_results":5,"max_total_results":10}}]));
                     }
@@ -1964,7 +1967,7 @@ mod tests {
             "rc-flash"=>("RELAYCORE_GEMINI","gemini-3.8-flash","https://api.relaycore.cn/v1","NONE",0.02),
             "rc-pro"=>("RELAYCORE_GEMINI","gemini-3.1-pro","https://api.relaycore.cn/v1","NONE",0.02),
             "openrouter-mercury"=>("OPENROUTER","inception/mercury-3","https://openrouter.ai/api/v1","NONE",0.02),
-            "openrouter-opus"=>("OPENROUTER","anthropic/claude-opus-5.5","https://openrouter.ai/api/v1","OPENROUTER_SERVER_TOOL",0.4),
+            "openrouter-opus"=>("OPENROUTER","anthropic/claude-opus-5.6","https://openrouter.ai/api/v1","OPENROUTER_SERVER_TOOL",0.4),
             "deepseek-flash"=>("DEEPSEEK","deepseek-flash","https://api.deepseek.com/v1","DEEPSEEK_MESSAGES",0.4),
             "qwen-max"=>("QWEN","qwen3.8-max","https://dashscope.aliyuncs.com/compatible-mode/v1","QWEN_CHAT_COMPLETIONS",0.7),
             "qwen-current"=>("QWEN","qwen3.8-max","https://dashscope.aliyuncs.com/compatible-mode/v1","QWEN_RESPONSES",0.18),
@@ -2206,7 +2209,7 @@ mod tests {
             }}
         }
         }
-        let mut other=request("https://openrouter.ai/api/v1/chat/completions".into());other.provider_id="OPENROUTER".into();other.model_id="anthropic/claude-sonnet-5.5".into();other.web_search_route="OPENROUTER_SERVER_TOOL".into();
+        let mut other=request("https://openrouter.ai/api/v1/chat/completions".into());other.provider_id="OPENROUTER".into();other.model_id="anthropic/claude-sonnet-5.6".into();other.web_search_route="OPENROUTER_SERVER_TOOL".into();
         let body=transport_body(&other);assert!(body.get("plugins").is_none());assert_eq!(body["tools"][0]["type"],"openrouter:web_search");
     }
 
@@ -2784,7 +2787,7 @@ mod tests {
     fn october_models_send_exact_ids_and_requested_efforts_for_plain_and_web() {
         let mut fixture = request("https://provider.invalid/chat/completions".into());
         fixture.provider_id = "OPENROUTER".into();
-        for (model, effort) in [("anthropic/claude-opus-5.5", "medium"), ("anthropic/claude-sonnet-5.5", "high"), ("openai/gpt-6.1-sol", "high"), ("openai/gpt-6.2-sol", "high")] {
+        for (model, effort) in [("anthropic/claude-opus-5.6", "medium"), ("anthropic/claude-sonnet-5.6", "high"), ("openai/gpt-6.1-sol", "high"), ("openai/gpt-6.2-sol", "high")] {
             fixture.model_id = model.into();
             for route in ["NONE", "OPENROUTER_SERVER_TOOL"] {
                 fixture.web_search_route = route.into();

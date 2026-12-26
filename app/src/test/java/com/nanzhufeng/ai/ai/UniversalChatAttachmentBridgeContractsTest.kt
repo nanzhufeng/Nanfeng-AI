@@ -124,7 +124,11 @@ class UniversalChatAttachmentBridgeContractsTest {
             val ready=UniversalChatAttachmentBridge().resolve(ConversationId("twenty"),model(ProviderId.QWEN,"qwen3.7-plus",true,video=false),"核验",listOf(ChatAttachment(ChatAttachmentKind.FILE,mime,"private",bytes)),true) as ChatAttachmentBridgeResult.Ready
             val plan=AttachmentWebSearchPlan.build(ready.contextText);assertEquals(mime,20,plan.items.size);assertFalse(plan.limited);assertTrue(plan.queryText().contains("Python事项20"));projections.add(ready.contextText)
         }
-        val mixed=AttachmentWebSearchPlan.build(projections.joinToString("\n### 附件\n"));assertEquals(20*projections.size,mixed.items.size);assertFalse(mixed.limited)
+        val duplicate=AttachmentWebSearchPlan.build(projections.joinToString("\n### 附件\n"))
+        assertEquals(20,duplicate.items.size)
+        val mixed=AttachmentWebSearchPlan.build(projections.mapIndexed { i,text -> text.replace("Python事项","Python第${i}组事项") }.joinToString("\n### 附件\n"))
+        assertEquals(20*projections.size,mixed.items.size)
+        assertFalse(mixed.limited)
     }
 
     @Test fun `mixed production projections preserve every file past the former sample limit`() {

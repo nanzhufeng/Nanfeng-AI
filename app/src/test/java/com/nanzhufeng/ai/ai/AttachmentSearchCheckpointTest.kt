@@ -48,9 +48,11 @@ class AttachmentSearchCheckpointTest {
             val store=RoomNormalChatSendAttemptStore(db);val model=ResolvedModel(ProviderId.RELAYCORE_GPT,"gpt-6.1-sol","Sol",ModelCapabilities(true,false,true),131072,ModelHealth.AVAILABLE,null,null)
             val cache=AttemptAttachmentSearchCache(store,attemptId,fp,model,Clock.fixed(at.plusSeconds(5),ZoneOffset.UTC),mapOf(call.callId to call))
             assertNotNull(cache.load(item));assertNull(AttemptAttachmentSearchCache(store,attemptId,"b".repeat(64),model,Clock.fixed(at,ZoneOffset.UTC),mapOf(call.callId to call)).load(item))
-            assertNull(AttemptAttachmentSearchCache(store,attemptId,fp,model,Clock.fixed(at.plusSeconds(601),ZoneOffset.UTC),mapOf(call.callId to call)).load(item))
+            assertNotNull(AttemptAttachmentSearchCache(store,attemptId,fp,model,Clock.fixed(at.plusSeconds(86401),ZoneOffset.UTC),mapOf(call.callId to call)).load(item))
             assertNull(AttemptAttachmentSearchCache(store,attemptId,fp,model,Clock.fixed(at,ZoneOffset.UTC),emptyMap()).load(item))
             assertNull(cache.load(item.copy(query="最新价格是多少")))
+            assertNull(AttemptAttachmentSearchCache(store,attemptId,fp,model,Clock.fixed(at,ZoneOffset.UTC),
+                mapOf(call.callId to call),question="Please check the latest figure").load(item))
             var sends=0
             val out=AttachmentWebSearchCoordinator.run(AttachmentWebSearchPlan.Plan(listOf(item)),{false},{_,_->sends++;error("cached query must not resend")},cache=cache) as RelayCoreWebSearchCompanion.Result.Ready
             assertEquals(0,sends);assertTrue(out.completeScope);assertTrue(out.reply.text.contains("并未再次发送"))
@@ -79,7 +81,7 @@ class AttachmentSearchCheckpointTest {
             val grant=IndependentSearchServiceGrant(NormalChatEgressAuthorization.DISCLOSURE_VERSION,IndependentSearchServiceGrant.SERVICE_ID,IndependentSearchServiceGrant.ENGINE_ID,fp)
             var sends=0
             val client=IndependentWebSearchClient(object:ProviderChatTransport {override fun execute(r:ProviderChatRequest,c:CharArray):ProviderChatOutcome {sends++;error("cached source must not resend")}})
-            val result=IndependentAttachmentWebSearch.run(AttachmentWebSearchPlan.Plan(listOf(item)),grant,fp,client,{error("no key needed")},null,clock,{}, {_,_,_->error("no accounting rewrite")},{_,_->},cache) as RelayCoreWebSearchCompanion.Result.Ready
+            val result=IndependentAttachmentWebSearch.run(AttachmentWebSearchPlan.Plan(listOf(item)),grant,fp,client,{error("no key needed")},null,{0L},{}, {_,_,_->error("no accounting rewrite")},{_,_->},cache) as RelayCoreWebSearchCompanion.Result.Ready
             assertEquals(0,sends);assertTrue(result.completeScope);assertNull(result.reply.returnedModelId)
             assertEquals("normal-chat-egress-v2",store.findLatestForConversation(ConversationId("00000000-0000-0000-0000-000000000002"))?.egressDisclosureVersion)
         } finally {db.close();context.deleteDatabase(name)}

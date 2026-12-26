@@ -1,0 +1,83 @@
+{
+  "version": "auto-rc-domestic-20261222-v1",
+  "plans": {
+    "DEFAULT_TEXT": [
+      "RELAYCORE_GPT_6_2_SOL",
+      "RELAYCORE_GEMINI_4_HYDROGEN",
+      "DEEPSEEK_V4_FLASH",
+      "RELAYCORE_SONNET_5_5",
+      "QWEN_3_7_PLUS",
+      "GLM_5_3_FLASH",
+      "QWEN_3_8_FLASH",
+      "RELAYCORE_GEMINI_4_CARBON",
+      "DEEPSEEK_V4_PRO",
+      "GLM_5_3",
+      "QWEN_4_MAX",
+      "RELAYCORE_OPUS_5_5",
+      "RELAYCORE_GPT_6_2_ASTRA",
+      "CLAUDE_SONNET_5_6",
+      "GPT_6_LUNA",
+      "GPT_6_2_SOL",
+      "CLAUDE_OPUS_5_6",
+      "GEMINI_HELIUM"
+    ],
+    "COMPLEX_REASONING": [
+      "RELAYCORE_GPT_6_2_ASTRA",
+      "RELAYCORE_OPUS_5_5",
+      "RELAYCORE_GPT_6_2_SOL",
+      "DEEPSEEK_V4_PRO",
+      "QWEN_4_MAX",
+      "GLM_5_3",
+      "RELAYCORE_GEMINI_4_CARBON",
+      "RELAYCORE_SONNET_5_5",
+      "RELAYCORE_GEMINI_4_HYDROGEN",
+      "DEEPSEEK_V4_FLASH",
+      "QWEN_3_7_PLUS",
+      "GLM_5_3_FLASH",
+      "QWEN_3_8_FLASH",
+      "CLAUDE_OPUS_5_6",
+      "GPT_6_2_SOL",
+      "CLAUDE_SONNET_5_6",
+      "GPT_6_LUNA",
+      "GEMINI_HELIUM"
+    ],
+    "ATTACHMENT": [
+      "QWEN_3_7_PLUS",
+      "DEEPSEEK_V4_FLASH",
+      "QWEN_3_8_FLASH",
+      "QWEN_4_MAX",
+      "GLM_5_3_FLASH",
+      "DEEPSEEK_V4_PRO",
+      "GLM_5_3",
+      "GEMINI_HELIUM",
+      "GPT_6_LUNA",
+      "CLAUDE_SONNET_5_6",
+      "GPT_6_2_SOL",
+      "CLAUDE_OPUS_5_6"
+    ]
+  },
+  "relay": [
+    "RELAYCORE_GPT_6_2_SOL",
+    "RELAYCORE_GEMINI_4_HYDROGEN",
+    "RELAYCORE_SONNET_5_5",
+    "RELAYCORE_GEMINI_4_CARBON",
+    "RELAYCORE_OPUS_5_5",
+    "RELAYCORE_GPT_6_2_ASTRA"
+  ],
+  "domestic": [
+    "DEEPSEEK_V4_FLASH",
+    "QWEN_3_7_PLUS",
+    "GLM_5_3_FLASH",
+    "QWEN_3_8_FLASH",
+    "DEEPSEEK_V4_PRO",
+    "GLM_5_3",
+    "QWEN_4_MAX"
+  ],
+  "openRouter": [
+    "CLAUDE_SONNET_5_6",
+    "GPT_6_LUNA",
+    "GPT_6_2_SOL",
+    "CLAUDE_OPUS_5_6",
+    "GEMINI_HELIUM"
+  ]
+}

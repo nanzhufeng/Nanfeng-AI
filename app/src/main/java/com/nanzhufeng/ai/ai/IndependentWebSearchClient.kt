@@ -7,7 +7,7 @@ internal class IndependentWebSearchClient(private val transport: ProviderChatTra
     data class Source(val url:String,val title:String,val content:String,val publishDate:String?)
     sealed interface Result {
         data class Completed(val sources:List<Source>,val elapsedMillis:Long,val callId:String):Result
-        data class Failed(val code:String,val unknown:Boolean=false):Result
+        data class Failed(val code:String,val unknown:Boolean=false,val transportFailure:ProviderChatOutcome.NetworkFailure?=null):Result
     }
     fun search(query:String,callId:String,grant:IndependentSearchServiceGrant,fingerprint:String,
         readCredential:()->CharArray,cancellation:ProviderChatCancellation?,onAccepted:()->Unit={}):Result {
@@ -41,7 +41,7 @@ internal class IndependentWebSearchClient(private val transport: ProviderChatTra
             }
             ProviderChatOutcome.Cancelled -> Result.Failed("USER_CANCELLED")
             ProviderChatOutcome.TimedOut -> Result.Failed("TIMEOUT",true)
-            is ProviderChatOutcome.NetworkFailure -> Result.Failed(response.failureCode,true)
+            is ProviderChatOutcome.NetworkFailure -> Result.Failed(response.failureCode,true,response)
             else -> Result.Failed("RESPONSE_FORMAT")
         }
     }

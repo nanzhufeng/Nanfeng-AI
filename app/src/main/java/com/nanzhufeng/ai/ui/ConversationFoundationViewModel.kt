@@ -603,6 +603,9 @@ class ConversationFoundationViewModel(
             val answerContextSelections = withContext(Dispatchers.IO) {
                 contextSelectionAudits.forAssistantMessages(path.map(MessageNode::id))
             }
+            val failedRetrievals = withContext(Dispatchers.IO) {
+                responseModelAttributions.failedRetrievals(path,answerContextSelections)
+            }
             val runtimeByMessage = runtime
                 ?.let { persisted -> mapOf(persisted.messageId to persisted) }
                 .orEmpty()
@@ -614,6 +617,7 @@ class ConversationFoundationViewModel(
                 responseAttributions,
                 cloudModelUsages,
                 importedFromChatGptZip = loaded.importedFromChatGptZip,
+                failedRetrievals = failedRetrievals,
             )
             val attachmentReferences = snapshot?.draft?.attachments.orEmpty() + path.flatMap { node ->
                 node.content.filterIsInstance<ContentBlock.Attachment>().map { it.attachment }
@@ -648,7 +652,7 @@ class ConversationFoundationViewModel(
                 val leaf = snapshot.nodes.firstOrNull { it.id == snapshot.conversation.currentLeafMessageId }
                 latest?.takeIf { recovery ->
                     leaf?.role == com.nanzhufeng.ai.domain.MessageRole.ASSISTANT &&
-                        leaf.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED &&
+                        leaf.deliveryState in setOf(com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED,com.nanzhufeng.ai.domain.MessageDeliveryState.CANCELLED) &&
                         leaf.parentMessageId == recovery.userMessageId
                 }
             }
@@ -763,61 +767,80 @@ class ConversationFoundationViewModel(
      * reload path to refresh completion-only facts.
      */
     private var streamProjectionJob: kotlinx.coroutines.Job? = null
+    private var pendingStreamRefresh: com.nanzhufeng.ai.domain.ConversationId? = null
     private var lastPreviewStreamRefreshNs = 0L
     private fun refreshSelectedTranscriptFromStream(conversationId: com.nanzhufeng.ai.domain.ConversationId) {
-        if (streamProjectionJob?.isActive == true) return
+        if (streamProjectionJob?.isActive == true) {
+            pendingStreamRefresh = conversationId
+            return
+        }
         val previewOpen = state.imagePreview != null || state.pdfPreview != null || state.pdfPreviewLoading || state.textPreview != null || state.archivePreview != null || state.videoPreview != null || state.audioPreview != null
         val now = System.nanoTime()
         if (previewOpen && now - lastPreviewStreamRefreshNs < 500_000_000L) return
         lastPreviewStreamRefreshNs = now
         val projectionRequest = ++projectionGeneration
         streamProjectionJob = viewModelScope.launch {
-            val projection = withContext(Dispatchers.IO) {
-                val snapshot = repository.findById(conversationId) ?: return@withContext null
-                val persistedRuntime = (repository as? ConversationRuntimeRepository)?.stateFor(conversationId)
-                val runtime = persistedRuntime?.takeIf { active ->
-                    snapshot.conversation.currentLeafMessageId == active.messageId
-                }
-                val lineages = (repository as? ConversationActionRepository)
-                    ?.lineagesForConversation(conversationId)
-                    .orEmpty()
-                val path = ConversationBranchHistory.project(snapshot).path
-                val invocationById = path.mapNotNull { node ->
-                    node.invocation?.invocationId?.let { invocationId ->
-                        invocations.findById(invocationId)?.let { invocationId to it }
-                    }
+            try {
+                val priorReceipts=state.messages.mapNotNull { row ->
+                    row.metadata.retrievalReceipt?.let {row.metadata.messageId to it}
                 }.toMap()
-                val responseAttributions = responseModelAttributions.forMessages(path.map(MessageNode::id))
-                val cloudModelUsages = cloudResponseModelUsages.forMessages(path.map(MessageNode::id))
-                val runtimeByMessage = runtime?.let { persisted -> mapOf(persisted.messageId to persisted) }.orEmpty()
-                StreamTranscriptProjection(
-                    runtime = runtime,
-                    messages = ConversationTranscriptPresentation(renderer).render(
-                        path,
-                        lineages,
-                        invocationById,
-                        runtimeByMessage,
-                        responseAttributions,
-                        cloudModelUsages,
-                        importedFromChatGptZip = (repository as? ImportedConversationProvenanceReader)
-                            ?.isP6KZipImported(conversationId) == true,
-                    ),
-                    draft = snapshot.draft,
+                val projection = withContext(Dispatchers.IO) {
+                    val snapshot = repository.findById(conversationId) ?: return@withContext null
+                    val persistedRuntime = (repository as? ConversationRuntimeRepository)?.stateFor(conversationId)
+                    val runtime = persistedRuntime?.takeIf { active ->
+                        snapshot.conversation.currentLeafMessageId == active.messageId
+                    }
+                    val lineages = (repository as? ConversationActionRepository)
+                        ?.lineagesForConversation(conversationId)
+                        .orEmpty()
+                    val path = ConversationBranchHistory.project(snapshot).path
+                    val invocationById = path.mapNotNull { node ->
+                        node.invocation?.invocationId?.let { invocationId ->
+                            invocations.findById(invocationId)?.let { invocationId to it }
+                        }
+                    }.toMap()
+                    val responseAttributions = responseModelAttributions.forMessages(path.map(MessageNode::id))
+                    val cloudModelUsages = cloudResponseModelUsages.forMessages(path.map(MessageNode::id))
+                    val runtimeByMessage = runtime?.let { persisted -> mapOf(persisted.messageId to persisted) }.orEmpty()
+                    val partial=path.takeLast(1).filter {it.role==com.nanzhufeng.ai.domain.MessageRole.ASSISTANT}
+                    val records=contextSelectionAudits.forAssistantMessages(partial.map(MessageNode::id))
+                    val live=if(records.isEmpty()) emptyMap() else responseModelAttributions.failedRetrievals(partial,records)
+                    StreamTranscriptProjection(
+                        runtime = runtime,
+                        messages = ConversationTranscriptPresentation(renderer).render(
+                            path,
+                            lineages,
+                            invocationById,
+                            runtimeByMessage,
+                            responseAttributions,
+                            cloudModelUsages,
+                            failedRetrievals = priorReceipts + live,
+                            importedFromChatGptZip = (repository as? ImportedConversationProvenanceReader)
+                                ?.isP6KZipImported(conversationId) == true,
+                        ),
+                        draft = snapshot.draft,
+                    )
+                } ?: return@launch
+                // A terminal update, route change or newer delta supersedes this projection.
+                if (
+                    projectionRequest != projectionGeneration ||
+                    state.selectedConversationId != conversationId ||
+                    conversationId !in state.runningConversationIds
+                ) return@launch
+                state = state.copy(
+                    isLoading = false,
+                    isSending = true,
+                    runtime = projection.runtime,
+                    messages = projection.messages,
+                    draft = projection.draft,
                 )
-            } ?: return@launch
-            // A terminal update, route change or newer delta supersedes this projection.
-            if (
-                projectionRequest != projectionGeneration ||
-                state.selectedConversationId != conversationId ||
-                conversationId !in state.runningConversationIds
-            ) return@launch
-            state = state.copy(
-                isLoading = false,
-                isSending = true,
-                runtime = projection.runtime,
-                messages = projection.messages,
-                draft = projection.draft,
-            )
+            } finally {
+                val next = pendingStreamRefresh
+                pendingStreamRefresh = null
+                streamProjectionJob = null
+                if (next != null && next == state.selectedConversationId && next in state.runningConversationIds)
+                    refreshSelectedTranscriptFromStream(next)
+            }
         }
     }
 
@@ -2168,10 +2191,11 @@ class ConversationFoundationViewModel(
         return saved
     }
 
-    fun retryLatestNormalSend() {
+    fun retryLatestNormalSend(additionalMicros:Long=0) {
         val id = state.selectedConversationId ?: return
         if (state.isSending || state.normalSendRecovery?.canRetry != true) return
-        val recoveryBeforeRetry = state.normalSendRecovery
+        val recoveryBeforeRetry = state.normalSendRecovery ?: return
+        val approvalKey=com.nanzhufeng.ai.ai.retrievalApprovalKey(recoveryBeforeRetry.userMessageId.value,recoveryBeforeRetry.retrievalBudget)
         state = state.copy(
             isSending = true,
             runningConversationIds = if (normalChatBackgroundExecution.ownsExecution()) {
@@ -2194,7 +2218,7 @@ class ConversationFoundationViewModel(
                 return@launch
             }
             if (normalChatBackgroundExecution.ownsExecution()) {
-                if (!normalChatBackgroundExecution.begin(id, NormalChatBackgroundOperation.RETRY)) {
+                if (!normalChatBackgroundExecution.beginRetry(id,additionalMicros,approvalKey)) {
                     state = if (state.selectedConversationId == id) state.copy(
                         isSending = false,
                         runningConversationIds = state.runningConversationIds - id,
@@ -2210,7 +2234,7 @@ class ConversationFoundationViewModel(
             }
             val result = withContext(Dispatchers.IO) {
                 normalChatOpenRouterExecutor.retryLatestAttempt(
-                    id,
+                    id, additionalMicros=additionalMicros, expectedBudget=approvalKey,
                     onLocalSubmission = {
                         // `retryLatestAttempt` has committed its PARTIAL assistant node.
                         // Reload now, not after the network request completes.
@@ -2575,9 +2599,22 @@ internal fun normalChatResultLabel(code: NormalChatOpenRouterExecutor.Code, sent
     NormalChatOpenRouterExecutor.Code.RESPONSE_FORMAT -> "服务返回内容无法安全读取，未自动重试。"
     NormalChatOpenRouterExecutor.Code.TOOL_CALL_UNSUPPORTED -> "服务要求执行工具调用；普通聊天未执行该工具，也没有伪造回答。"
     NormalChatOpenRouterExecutor.Code.WEB_SEARCH_COMPANION_FAILED -> "GPT 分组的实时检索未完成；请检查该分组的 Key、余额或网络后重试。回答模型未被替换。"
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_CONNECT_FAILED,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SEND_FAILED,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_HEADERS_FAILED,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_READ_FAILED,
+    NormalChatOpenRouterExecutor.Code.LOCAL_SEARCH_REUSE_UNAVAILABLE,
+    NormalChatOpenRouterExecutor.Code.LOCAL_SEARCH_ITEM_TOO_LONG,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_NETWORK_FAILED,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_CONNECT_TIMEOUT,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SEND_TIMEOUT,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_HEADERS_TIMEOUT,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_STAGE_TIMEOUT,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_READ_TIMEOUT,
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_TIMEOUT -> requireNotNull(code.retrievalFailureLabel)
     NormalChatOpenRouterExecutor.Code.WEB_SEARCH_COMPANION_NOT_CONFIGURED -> "实时检索需要先启用 GPT 分组并保存 Key；你的回答模型保持当前选择。"
     NormalChatOpenRouterExecutor.Code.WEB_SEARCH_UNAVAILABLE -> "当前模型没有可验证的官方实时网页搜索路由，本次未改用模型记忆回答。请更换支持联网的模型后重试。"
-    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE -> "本轮附件检索尚未覆盖全部事项，已保留分析和实际来源；未完成的部分没有标为已核实。"
+    NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE -> "附件检索未完成。非实时结果长期保留，续查只处理剩余事项。费用不明时暂停，不会自动追加预算。"
     NormalChatOpenRouterExecutor.Code.WEB_SEARCH_NO_SOURCES -> "已请求实时网页搜索，但服务商没有返回可验证的公开来源；本次未保存为完整回答。请显式重试或更换支持联网的模型。"
     NormalChatOpenRouterExecutor.Code.EGRESS_AUTHORIZATION_REQUIRED -> "本次发送授权与当前内容不一致，未向服务商发送任何内容；请在当前草稿上再次点击发送。"
     NormalChatOpenRouterExecutor.Code.LOCAL_RESPONSE_PERSISTENCE -> if (sent) "服务已返回，但本机未能确认本条回复已完整保存；不会自动重发。你仍可正常发送新问题或同题新请求。" else "本机未能创建可保存的回复。"

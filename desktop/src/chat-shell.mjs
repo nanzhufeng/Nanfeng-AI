@@ -248,7 +248,9 @@ export function compactModelName(value) {
   const normalized = String(value || '').replace(/^(?:OpenRouter|Google|通义千问|Qwen 官方直连|DeepSeek 官方直连|智谱 BigModel 官方直连|智谱官方直连)\s*(?:[·:：]\s*)/u, '').split(' · ')[0].trim();
   return ({
     'Claude Opus 5.5': 'Opus 5.5', 'anthropic/claude-opus-5.5': 'Opus 5.5',
+    'Claude Opus 5.6': 'Opus 5.6', 'anthropic/claude-opus-5.6': 'Opus 5.6',
     'Claude Sonnet 5.5': 'Sonnet 5.5', 'anthropic/claude-sonnet-5.5': 'Sonnet 5.5',
+    'Claude Sonnet 5.6': 'Sonnet 5.6', 'anthropic/claude-sonnet-5.6': 'Sonnet 5.6',
     'Claude Haiku 5.5': 'Haiku 5.5', 'anthropic/claude-haiku-5.5': 'Haiku 5.5',
     'GPT-6.2 Sol': '6.2 Sol', 'openai/gpt-6.2-sol': '6.2 Sol',
     'GPT-6.1 Sol': '6.1 Sol', 'openai/gpt-6.1-sol': '6.1 Sol',
@@ -274,11 +276,11 @@ export function compactModelName(value) {
 }
 
 const DAILY_COMPOSER_MODEL_IDS = Object.freeze([
-  'CLAUDE_SONNET_5_5', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
+  'CLAUDE_SONNET_5_6', 'DEEPSEEK_V4_FLASH', 'GPT_6_1_TERRA', 'GPT_6_LUNA',
   'GLM_5_3_FLASH', 'QWEN_3_7_PLUS', 'GEMINI_HELIUM',
 ]);
 const DEEP_COMPOSER_MODEL_IDS = Object.freeze([
-  'CLAUDE_OPUS_5_5', 'GPT_6_2_SOL', 'DEEPSEEK_V4_PRO',
+  'CLAUDE_OPUS_5_6', 'GPT_6_2_SOL', 'DEEPSEEK_V4_PRO',
   'MUSE_WONDER', 'GEMINI_4_NEON', 'GLM_5_3', 'QWEN_4_MAX',
 ]);
 
@@ -307,6 +309,73 @@ export function millisecondsUntilDeepSeekPricingTransition(value = Date.now()) {
     current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + offset, hour,
   ))).filter(instant => ![0, 6].includes(new Date(instant).getUTCDay()));
   return Math.max(250, transitions.find(instant => instant > current.getTime()) - current.getTime());
+}
+
+function retrievalScope(receipt) {
+  return receipt.planned ? `检索 ${receipt.covered}/${receipt.planned} 项` : '检索记录';
+}
+
+function hasReasoningText(block) {
+  return block.kind === 'REASONING' && String(block.text || '').trim();
+}
+
+function assistantProcessRow(message, receipt) {
+  const reasoning = message.blocks.some(hasReasoningText);
+  if (!reasoning && !receipt) return '';
+  const button = (action, glyph, label, description) =>
+    `<button type="button" class="chat-process-button" data-action="${action}" data-message-id="${escapeHtml(message.id)}" aria-haspopup="dialog" aria-label="查看${escapeHtml(description)}" title="查看${escapeHtml(description)}">${icon(glyph, '')}<span>${escapeHtml(label)}</span></button>`;
+  return `<div class="chat-process-row">
+    ${reasoning ? button('open-assistant-reasoning', icons.sparkles, '思考过程', '思考过程') : ''}
+    ${receipt ? button('open-assistant-retrieval', icons.search, retrievalScope(receipt).replace(/ 项$/u, ''), retrievalScope(receipt)) : ''}
+  </div>`;
+}
+
+function retrievalDetails(message, receipt) {
+  const isRunning = message.delivery === 'PARTIAL' && message.runtimeState === 'RUNNING';
+  const headline = [retrievalScope(receipt), receipt.pauseReason].filter(Boolean).join(' · ');
+  const batches = receipt?.batches?.map((batch, index) => {
+    const call = message.accountingCalls?.find(item => item.callId === batch.callId) || batch;
+    const fee = cnyCostLabel(call, { maximumFractionDigits: 6 }) || '金额未知';
+    const heading = batch.reused ? '复用 · 原费用' : `第 ${index + 1} 批`;
+    const ids = batch.ids.join('、') || (isRunning && call.status === 'STREAM_PENDING' ? '检索中' : '无完整证据');
+    return `<div><strong>${escapeHtml(heading)} · ${escapeHtml(ids)} · ${call.costSource === 'LOCAL_ESTIMATE' ? '估算 ' : ''}${escapeHtml(fee)}</strong>
+      ${batch.evidence.map(retrievalEvidenceHtml).join('')}</div>`;
+  }).join('');
+  return `<section class="chat-retrieval-receipt"><strong>${escapeHtml(headline)}</strong>
+    ${receipt.budget ? `<p>${escapeHtml(receipt.budget)}</p>` : ''}
+    ${!isRunning && receipt.remaining ? `<p>${escapeHtml(receipt.remaining)}</p>` : ''}
+    ${batches || receipt.evidence?.map(retrievalEvidenceHtml).join('') || '没有可回读的完整检索证据'}</section>`;
+}
+
+// Resolve from the current message on each render. Detail text never enters the transcript DOM.
+export function renderAssistantDetail(message, receipt, detail) {
+  if (!message || canonicalMessageRole(message) !== 'assistant') return '';
+  const reasoning = detail === 'reasoning';
+  const title = reasoning ? '思考过程' : '检索详情';
+  const body = reasoning ? message.blocks.filter(hasReasoningText)
+    .map(block => `<div class="chat-markdown-body">${renderSafeMarkdown(block.text)}</div>`).join('')
+    : detail === 'retrieval' && receipt ? retrievalDetails(message, receipt) : '';
+  if (!body) return '';
+  return `<div class="scrim"><section class="dialog chat-process-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <header><h2 id="dialog-title">${title}</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="关闭${title}" title="关闭${title}">${icon(icons.close, '')}</button></header>
+    <div class="chat-process-body" tabindex="0">${body}</div>
+  </section></div>`;
+}
+
+function retrievalEvidenceHtml(item) {
+  const sources = [];
+  const text = String(item).split('\n').filter(line => {
+    if (!line.startsWith('来源：')) return true;
+    try {
+      const url = new URL(line.slice(3));
+      if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password)
+        sources.push({ href: url.href, label: url.hostname });
+    } catch { /* An invalid historical URL cannot become a source action. */ }
+    return false;
+  }).join('\n').replace(/https?:\/\/\S+/gu, '').replace(/^\s*#{1,6}\s*|\*\*|\x60|\|/gmu, ' ')
+    .replace(/^(已检索|已核实|与材料矛盾|证据不足，仍未核实)：\s*(?:\1|未核实)[：:\s]*/gmu, '$1：')
+    .replace(/^[ \t]*\d{1,2}:\d{2}(?::\d{2})?[ \t]+/gmu, '').replace(/[ \t]+/gu,' ').trim();
+  return `<p>${escapeHtml(text)}</p>${renderReplySourcesFooter(sources)}`;
 }
 
 export function composerModelRuntimeDetail(candidate, webSearchEnabled, now = Date.now()) {
@@ -358,6 +427,12 @@ function renderComposerAddSheetFrame({ page = 'root', body }) {
  * its local acceptance fixture is never a user-selectable Composer model.
  */
 const upgradedModelIds = Object.freeze({
+  CLAUDE_OPUS_5_5: "CLAUDE_OPUS_5_6",
+  CLAUDE_SONNET_5_5: "CLAUDE_SONNET_5_6",
+  "anthropic/claude-opus-5.5": "CLAUDE_OPUS_5_6",
+  "anthropic/claude-sonnet-5.5": "CLAUDE_SONNET_5_6",
+  "anthropic/claude-opus-5.6": "CLAUDE_OPUS_5_6",
+  "anthropic/claude-sonnet-5.6": "CLAUDE_SONNET_5_6",
   "inception/mercury-3": "MERCURY_3",
   "anthropic/claude-haiku-5.5": "CLAUDE_HAIKU_5_5", "claude-haiku-5.5": "CLAUDE_HAIKU_5_5",
   "RELAYCORE_GPT_6_ASTRA": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6-astra": "RELAYCORE_GPT_6_2_ASTRA", "gpt-6.2-astra": "RELAYCORE_GPT_6_2_ASTRA",
@@ -379,7 +454,7 @@ const upgradedModelIds = Object.freeze({
   "google/gemini-3.8-flash": "GEMINI_HELIUM",
   "google/gemini-4-hydrogen": "GEMINI_HELIUM",
   "google/gemini-helium": "GEMINI_HELIUM",
-  "claude-opus-5": "CLAUDE_OPUS_5_5", "claude-sonnet-5": "CLAUDE_SONNET_5_5", "claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "gpt-5.6-sol": "GPT_6_2_SOL", "gpt-5.6-terra": "GPT_6_LUNA", "gpt-5.6-luna": "GPT_6_LUNA", "anthropic/claude-opus-5": "CLAUDE_OPUS_5_5", "anthropic/claude-sonnet-5": "CLAUDE_SONNET_5_5", "anthropic/claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "openai/gpt-5.6-sol": "GPT_6_2_SOL", "openai/gpt-5.6-terra": "GPT_6_LUNA", "openai/gpt-5.6-luna": "GPT_6_LUNA", "CLAUDE_OPUS_5": "CLAUDE_OPUS_5_5", "CLAUDE_SONNET_5": "CLAUDE_SONNET_5_5", "CLAUDE_HAIKU_4_5": "CLAUDE_HAIKU_5_5", "GPT_5_6_SOL": "GPT_6_2_SOL", "GPT_5_6_TERRA": "GPT_6_LUNA", "GPT_5_6_LUNA": "GPT_6_LUNA"});
+  "claude-opus-5": "CLAUDE_OPUS_5_6", "claude-sonnet-5": "CLAUDE_SONNET_5_6", "claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "gpt-5.6-sol": "GPT_6_2_SOL", "gpt-5.6-terra": "GPT_6_LUNA", "gpt-5.6-luna": "GPT_6_LUNA", "anthropic/claude-opus-5": "CLAUDE_OPUS_5_6", "anthropic/claude-sonnet-5": "CLAUDE_SONNET_5_6", "anthropic/claude-haiku-4.5": "CLAUDE_HAIKU_5_5", "openai/gpt-5.6-sol": "GPT_6_2_SOL", "openai/gpt-5.6-terra": "GPT_6_LUNA", "openai/gpt-5.6-luna": "GPT_6_LUNA", "CLAUDE_OPUS_5": "CLAUDE_OPUS_5_6", "CLAUDE_SONNET_5": "CLAUDE_SONNET_5_6", "CLAUDE_HAIKU_4_5": "CLAUDE_HAIKU_5_5", "GPT_5_6_SOL": "GPT_6_2_SOL", "GPT_5_6_TERRA": "GPT_6_LUNA", "GPT_5_6_LUNA": "GPT_6_LUNA"});
 const currentComposerModelId = value => upgradedModelIds[value] || (['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-flash'].includes(value) ? 'DEEPSEEK_V4_FLASH' : value);
 const currentComposerModelName = (value, modelId) => {
   const relay = relayCoreModel(modelId);
@@ -389,6 +464,8 @@ const currentComposerModelName = (value, modelId) => {
   if (modelId === 'GEMINI_4_NEON') return 'Gemini 4 Neon';
   if (modelId === 'GPT_6_2_SOL') return 'GPT-6.2 Sol';
   if (modelId === 'GEMINI_HELIUM') return 'Gemini Helium';
+  if (modelId === 'CLAUDE_OPUS_5_6') return 'Claude Opus 5.6';
+  if (modelId === 'CLAUDE_SONNET_5_6') return 'Claude Sonnet 5.6';
   if (modelId === 'CLAUDE_HAIKU_5_5') return 'Claude Haiku 5.5（已下架）';
   return value === 'DeepSeek V4 Flash' ? 'DeepSeek V4.1 Flash' : value;
 };
@@ -455,7 +532,7 @@ export function assistantWorkDuration(message) {
 }
 
 export function messagePlainText(message) {
-  return (message?.blocks || []).map(block => block.kind === 'ASSET_REF'
+  return (message?.blocks || []).filter(block => block.kind !== 'REASONING').map(block => block.kind === 'ASSET_REF'
     ? `${block.asset?.displayName || '本地附件'} · ${block.asset?.mimeType || '未知类型'}`
     : String(block.text || '')).filter(Boolean).join('\n');
 }
@@ -488,6 +565,10 @@ function attachmentDurationLabel(milliseconds) {
   return milliseconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '--:--';
 }
 
+function documentAttachmentLabel(name) {
+  return `<span class="chat-document-icon" aria-hidden="true">${icon(icons.documentLabel, '')}</span><span class="chat-document-name">${name}</span>`;
+}
+
 function localAttachmentDisplay(asset, imageThumbnails = {}, videoThumbnails = {}, attachmentPreviews = {}) {
   const id = String(asset?.id || '');
   const assetMimeType = String(asset?.mimeType || '');
@@ -497,12 +578,6 @@ function localAttachmentDisplay(asset, imageThumbnails = {}, videoThumbnails = {
   const format = escapeHtml(attachmentFormatLabel(asset));
   const preview = attachmentPreviews[id];
   const info = `<span class="chat-attachment-info-overlay"><b>${name}</b>${mime ? `<small>${mime}</small>` : ''}</span>`;
-  if (id && capability.kind === 'pdf') {
-    const content = preview?.dataUrl
-      ? `<img src="${escapeHtml(preview.dataUrl)}" alt="${name} 首页预览" loading="lazy">`
-      : `<span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.fileText, 'PDF')}<b class="chat-file-format-label">PDF</b></span>`;
-    return `<button class="chat-document-attachment" data-action="open-pdf-preview" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" aria-label="阅读 PDF：${name}" title="阅读 PDF"><span class="chat-attachment-visual chat-pdf-content-preview">${content}</span>${info}</button>`;
-  }
   if (id && capability.kind === 'video') {
     const thumbnail = videoThumbnails[id];
     const content = thumbnail?.dataUrl
@@ -514,18 +589,13 @@ function localAttachmentDisplay(asset, imageThumbnails = {}, videoThumbnails = {
     const duration = attachmentDurationLabel(preview?.durationMillis);
     return `<button class="chat-audio-attachment" data-action="open-audio-preview" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" aria-label="播放音频：${name}" title="播放音频"><span class="chat-attachment-visual chat-audio-player"><span class="chat-audio-heading"><span class="chat-audio-play" aria-hidden="true">${icon(icons.play, '播放')}</span><b>${format}</b><time>${duration}</time></span><span class="chat-audio-track" aria-hidden="true"><i></i></span></span>${info}</button>`;
   }
-  if (id && capability.kind === 'archive') {
-    return `<button class="chat-document-attachment" data-action="open-archive-preview" data-attachment-id="${escapeHtml(id)}" aria-label="浏览压缩包：${name}" title="浏览压缩包"><span class="chat-attachment-visual chat-file-format-preview"><span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.archive, 'ZIP')}<b class="chat-file-format-label">ZIP</b></span></span>${info}</button>`;
+  if (!id || capability.kind !== 'image') {
+    const label = documentAttachmentLabel(name);
+    if (!id) return `<span class="chat-document-attachment" title="${name}">${label}</span>`;
+    const action = capability.action;
+    const actionLabel = { pdf: '阅读 PDF', text: '预览文本', archive: '浏览压缩包' }[capability.kind] || capability.label;
+    return `<button class="chat-document-attachment" data-action="${action}" data-attachment-id="${escapeHtml(id)}" data-attachment-name="${name}" data-attachment-mime="${mime}" aria-label="${actionLabel}：${name}" title="${name}">${label}<span class="chat-document-chevron" aria-hidden="true">${icon(icons.chevronRight, '')}</span></button>`;
   }
-  if (id && capability.kind === 'text') {
-    const content = preview?.text
-      ? `<b class="chat-file-format-label">${format}</b><pre>${escapeHtml(preview.text)}</pre>`
-      : `<span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.fileText, '文本')}<b class="chat-file-format-label">${format}</b></span>`;
-    return `<button class="chat-document-attachment" data-action="open-text-preview" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" aria-label="预览文本：${name}" title="预览文本"><span class="chat-attachment-visual chat-text-content-preview">${content}</span>${info}</button>`;
-  }
-  if (!id || capability.kind !== 'image') return id
-    ? `<button class="chat-document-attachment" data-action="open-preview-boundary" data-attachment-id="${escapeHtml(id)}" data-chat-attachment-preview="${escapeHtml(id)}" data-attachment-name="${name}" data-attachment-mime="${mime}" aria-label="${capability.label}：${name}" title="${capability.label}"><span class="chat-attachment-visual chat-file-format-preview"><span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.file, '文件')}<b class="chat-file-format-label">${format}</b></span></span>${info}</button>`
-    : `<span class="chat-document-attachment" tabindex="0" aria-label="附件预览不可用：${name}"><span class="chat-attachment-visual chat-file-format-preview"><span class="chat-file-preview-fallback" aria-hidden="true">${icon(icons.file, '文件')}<b class="chat-file-format-label">${format}</b></span></span>${info}</span>`;
   const imagePreview = imageThumbnails[id];
   const media = imagePreview?.dataUrl
     ? `<img src="${escapeHtml(imagePreview.dataUrl)}" alt="${name} 本地图片缩略图" loading="lazy">`
@@ -565,6 +635,8 @@ function composerAttachmentDisplay(item, imageThumbnails = {}, videoThumbnails =
   const mime = escapeHtml(item?.mimeType || '');
   const remove = `<button data-action="remove-composer-attachment" data-id="${escapeHtml(id)}" aria-label="移除附件：${name}">${icon(icons.close, '移除附件')}</button>`;
   if (!String(item?.mimeType || '').startsWith('image/')) {
+    const { kind } = attachmentPreviewCapability(item);
+    if (kind !== 'audio' && kind !== 'video') return `<span class="chat-document-attachment chat-draft-document-attachment" title="${name}">${documentAttachmentLabel(name)}${remove}</span>`;
     if (!canReadThumbnail) return `<span class="chat-attachment-chip">${name}${mime ? ` · ${mime}` : ''}${remove}</span>`;
     return `<span class="chat-composer-file-preview">${localAttachmentDisplay(item, imageThumbnails, videoThumbnails, attachmentPreviews)}${remove}</span>`;
   }
@@ -624,7 +696,9 @@ function ordinaryChatFailureCopy(code) {
     CREDENTIAL_DENIED: '本次无法读取服务商 API Key；请在模型设置中重新保存后重试。',
     CREDENTIAL_MISSING: '尚未保存该服务商密钥，请在模型设置中保存。',
     CREDENTIAL_UNAVAILABLE: '应用私有凭据不可用；请在模型设置中重新保存 API Key 后重试。',
-    WEB_SEARCH_SCOPE_INCOMPLETE: '本轮附件检索尚未覆盖全部事项，已保留分析和实际来源；未完成的部分没有标为已核实。',
+    LOCAL_SEARCH_REUSE_UNAVAILABLE: '已有结果涉及实时信息、缺少原回执或与材料不匹配，已停止续查，避免重复收费。请只选取未查的内容另行提问。',
+    LOCAL_SEARCH_ITEM_TOO_LONG: '单个事项过长，已停止检索。请按完整段落拆分后再查。',
+    WEB_SEARCH_SCOPE_INCOMPLETE: '附件检索未完成。续查只处理剩余事项，非实时结果长期保留。费用不明时暂停，不会自动追加预算。',
     WEB_SEARCH_NO_SOURCES: '联网搜索未完成，本次回答未标为成功。请重试联网搜索。',
     WEB_SEARCH_NO_VERIFIED_SOURCES: '联网搜索未完成，本次回答未标为成功。请重试联网搜索。',
   })[String(code || '')] || '本次没有形成完整回答。请检查模型与网络设置后显式重试。';
@@ -678,7 +752,7 @@ function messageList(conversation, options = {}) {
     return '<section class="chat-empty-canvas" aria-label="空对话画布"></section>';
   }
   const cacheKey = messageListCacheKey(conversation, { imageThumbnails, videoThumbnails, attachmentPreviews, assistantImageSelections, interactive, ariaLabel, findQuery, activeFindMessageId, contextSelectionRecords, productSettings, settingsCapabilities, reminders });
-  if (sameMessageListCacheKey(latestMessageListCache?.key, cacheKey)) return latestMessageListCache.html;
+  if (options.receipts === latestMessageListCache?.receipts && sameMessageListCacheKey(latestMessageListCache?.key, cacheKey)) return latestMessageListCache.html;
   const messages = orderedConversationMessages(conversation);
   const html = `
     <section class="chat-thread" aria-label="${escapeHtml(ariaLabel)}">
@@ -689,7 +763,6 @@ function messageList(conversation, options = {}) {
         const replyEmphasis = isAssistant ? createReplyEmphasisBudget() : null;
         const metadata = transcriptMetadata(message);
         const payload = messagePlainText(message);
-        const reasoningBlocks = message.blocks.filter(block => block.kind === 'REASONING');
         const textBlocks = message.blocks.filter(block => !['ASSET_REF', 'REASONING'].includes(block.kind) && String(block.text || '').trim());
         const attachmentBlocks = message.blocks.filter(block => block.kind === 'ASSET_REF');
         const assistantImageBlocks = isAssistant ? attachmentBlocks.filter(block => String(block.asset?.mimeType || '').startsWith('image/')) : [];
@@ -708,18 +781,24 @@ function messageList(conversation, options = {}) {
         const hasPreservedText = textBlocks.some(block => String(block.text || '').trim());
         const missingSearchEvidence = ['WEB_SEARCH_NO_SOURCES', 'WEB_SEARCH_NO_VERIFIED_SOURCES', 'WEB_SEARCH_SCOPE_INCOMPLETE'].includes(String(runtimeSafeErrorCode));
         const failureTitle = missingSearchEvidence ? '联网搜索未完成' : '回答未完成';
-        const recoveryActionLabel = (hasPreservedText || continuingFromSavedText) && !missingSearchEvidence ? '从断点继续' : '重新生成';
+        const recoveryActionLabel = runtimeSafeErrorCode === 'WEB_SEARCH_SCOPE_INCOMPLETE' ? '继续检索（可能收费）'
+          : (hasPreservedText || continuingFromSavedText) && !missingSearchEvidence ? '从断点继续' : '重新生成';
         const compareExecutionId = typeof message.compareExecutionId === 'string' ? message.compareExecutionId : '';
         const compareLogicalModel = message.compareLogicalModel === 'CHATGPT' ? 'ChatGPT' : message.compareLogicalModel === 'CLAUDE' ? 'Claude' : '';
         const sourceUser = index > 0 ? messages[index - 1] : null;
         const reminderSuggestion = interactive && index === messages.length - 1 && isAssistant && delivery === 'COMPLETE' && canonicalMessageRole(sourceUser) === 'user' && productSettings.reminderSuggestions && settingsCapabilities.reminderSuggestions && hasExplicitReminderIntent(messagePlainText(sourceUser)) && !(reminders.drafts || []).some(item => item.sourceAssistantMessageId === message.id)
           ? `<button class="chat-reminder-suggestion" data-action="generate-reminder-draft" data-user-message-id="${escapeHtml(sourceUser.id)}" data-assistant-message-id="${escapeHtml(message.id)}">添加提醒 / 监控</button>`
           : '';
+        const receipt = isAssistant ? options.receipts?.[message.id] : null;
+        const scopePaused = receipt && runtimeSafeErrorCode === 'WEB_SEARCH_SCOPE_INCOMPLETE' && effectiveDelivery === 'FAILED';
         const runtimeStatus = !isAssistant || effectiveDelivery === 'COMPLETE' ? ''
+          : scopePaused ? (interactive && index === messages.length - 1 && message.attemptId && !receipt.uncertain
+            ? `<div class="chat-runtime-state"><button data-action="retry-ordinary-chat" data-attempt-id="${escapeHtml(message.attemptId)}">${recoveryActionLabel}</button></div>` : '')
           : continuationState === 'CONTINUED' ? `<div class="chat-runtime-state cancelled" role="status"><strong>此处内容已保留，后续回答见下方</strong></div>`
           : isRunning ? `<div class="chat-runtime-state running" role="status" aria-live="polite"><i class="chat-runtime-spinner" aria-hidden="true"></i><span><strong>${continuingFromSavedText ? '正在从断点继续生成' : '正在生成回复'}</strong><small>${continuingFromSavedText ? '已保留前段内容，仅生成缺失部分。' : '正在接收模型输出；已生成内容会持续保存。'}</small></span><button data-action="${compareExecutionId ? 'stop-desktop-compare' : 'stop-ordinary-chat'}" ${compareExecutionId ? `data-execution-id="${escapeHtml(compareExecutionId)}"` : ''}>停止生成</button></div>`
           : effectiveDelivery === 'UNKNOWN' ? compareExecutionId
             ? `<div class="chat-runtime-state unknown" role="status"><span><strong>连接结果未知，未自动重发${runtimeSafeErrorCode ? ` · ${escapeHtml(runtimeSafeErrorCode)}` : ''}</strong><small>${escapeHtml(ordinaryChatUnknownCopy(runtimeSafeErrorCode))} 历史 Compare 不再提供重试；内容与归因保持只读。</small></span></div>`
+            : options.receipts?.[message.id] ? `<div class="chat-runtime-state unknown" role="status"><strong>上次请求结果未知，已停止续查，避免重复收费。</strong></div>`
             : message.attemptId ? `<div class="chat-runtime-state unknown" role="status"><span><strong>连接结果未知，未自动重发${runtimeSafeErrorCode ? ` · ${escapeHtml(runtimeSafeErrorCode)}` : ''}</strong><small>${escapeHtml(ordinaryChatUnknownCopy(runtimeSafeErrorCode))} 已保留现有内容；请明确恢复。</small></span><button data-action="retry-ordinary-chat" data-attempt-id="${escapeHtml(message.attemptId)}">${recoveryActionLabel}</button></div>`
             : `<div class="chat-runtime-state unknown" role="status"><span><strong>生成已中断，未收到明确完成结果 · ${escapeHtml(runtimeSafeErrorCode || 'LOCAL_RUNTIME_STATE_MISSING')}</strong><small>${escapeHtml(ordinaryChatUnknownCopy(runtimeSafeErrorCode))}</small></span></div>`
           : effectiveDelivery === 'CANCELLED' ? `<div class="chat-runtime-state cancelled" role="status"><strong>已停止，已生成内容已保留</strong>${message.attemptId && !compareExecutionId ? `<button data-action="retry-ordinary-chat" data-attempt-id="${escapeHtml(message.attemptId)}">${recoveryActionLabel}</button>` : ''}</div>`
@@ -756,7 +835,7 @@ function messageList(conversation, options = {}) {
             ${compareLogicalModel ? `<p class="chat-compare-branch"><strong>${compareLogicalModel}</strong><span>OpenRouter · 独立分支</span></p>` : ''}
             ${metadata.workDuration ? `<p class="chat-message-work-duration">${escapeHtml(metadata.workDuration)}</p>` : ''}
             ${attachmentBlocks.length ? `${assistantImageBlocks.length ? assistantImageGallery(message.id, assistantImageBlocks, imageThumbnails, selectedAssistantImageId) : ''}${remainingAttachmentBlocks.length ? `<div class="chat-message-attachments" aria-label="本地附件预览">${remainingAttachmentBlocks.map(block => localAttachmentDisplay(block.asset, imageThumbnails, videoThumbnails, attachmentPreviews)).join('')}</div>` : ''}` : ''}
-            ${reasoningBlocks.length ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-markdown-body">${reasoningBlocks.map(block => renderSafeMarkdown(block.text || '', { query: findQuery })).join('')}</div></details>` : ''}
+            ${isAssistant ? assistantProcessRow(message, receipt) : ''}
             ${replyBody ? `<div class="chat-message-bubble"><div class="chat-message-body ${isAssistant ? 'chat-markdown-body' : ''}">${replyBody}</div></div>` : ''}
             ${replyFooter}
             ${runtimeStatus}
@@ -768,7 +847,7 @@ function messageList(conversation, options = {}) {
       }).join('')}
     </section>
   `;
-  latestMessageListCache = { key: cacheKey, html };
+  latestMessageListCache = { key: cacheKey, html, receipts: options.receipts };
   return html;
 }
 
@@ -806,6 +885,7 @@ export function renderChatFirstShell({
   workspaceReturn = globalThis.__nanfengDesktopWorkState?.workspaceReturn || null,
   composerDraft,
   composerAttachments = [],
+  retrievalGrant = 0,
   chatSearch,
   searchResults = [],
   searchPanel = false,
@@ -947,7 +1027,9 @@ export function renderChatFirstShell({
     : Boolean(productSettings.webSearchEnabled);
   const composerTonePicker = `<header class="composer-transient-sheet-header"><button class="composer-add-sheet-back" data-action="composer-add-back" aria-label="返回附件菜单">${icon(icons.chevronLeft, '返回')}</button><strong>基础风格和语气</strong><span></span></header><div class="composer-style-options">${CONVERSATION_TONES.map(item => `<button class="composer-add-row composer-style-option-row" data-action="select-conversation-tone" data-tone="${item.id}" aria-selected="${item.id === effectiveTone.id}"><span>${escapeHtml(item.label)}</span>${item.id === effectiveTone.id ? `<i class="composer-style-check" aria-label="当前风格">${icon(icons.check, '当前风格')}</i>` : ''}</button>`).join('')}</div>`;
   const composerPreferenceRows = temporaryConversation ? '' : `<button class="composer-add-row composer-add-style-row" data-action="open-composer-tone-picker">${composerAddIconSurface(icons.autoAwesome, '基础风格和语气', true)}<span>基础风格和语气</span><i class="composer-add-value"><span>${escapeHtml(effectiveTone.label)}</span>${icon(icons.chevronRight, '选择风格')}</i></button><button type="button" class="composer-add-row composer-add-web-row" data-action="toggle-conversation-web-search" role="switch" aria-checked="${effectiveWebSearch}">${composerAddIconSurface(icons.publicIcon, '实时网页搜索', effectiveWebSearch)}<span>实时网页搜索</span><i class="composer-web-switch"><i></i></i></button>`;
-  const composerAddRoot = `<button class="composer-add-row composer-add-attachment-row" data-action="open-composer-camera">${composerAddIconSurface(icons.photoCamera, '打开相机')}<span>相机</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-image">${composerAddIconSurface(icons.addPhotoAlternate, '添加图片')}<span>图片</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-file">${composerAddIconSurface(icons.attachFile, '添加文件')}<span>文件</span></button>${composerPreferenceRows}`;
+  const budgetOption = !temporaryConversation && effectiveWebSearch && composerAttachments.length
+    ? `<button class="composer-add-row" data-action="set-retrieval-budget">${composerAddIconSurface(icons.publicIcon, '检索预算', true)}<span>检索预算 ${retrievalGrant ? '¥' + (retrievalGrant / 1_000_000).toFixed(2) : '（可选）'}</span></button>` : '';
+  const composerAddRoot = `<button class="composer-add-row composer-add-attachment-row" data-action="open-composer-camera">${composerAddIconSurface(icons.photoCamera, '打开相机')}<span>相机</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-image">${composerAddIconSurface(icons.addPhotoAlternate, '添加图片')}<span>图片</span></button><button class="composer-add-row composer-add-attachment-row" data-action="pick-composer-file">${composerAddIconSurface(icons.attachFile, '添加文件')}<span>文件</span></button>${budgetOption}${composerPreferenceRows}`;
   const showWorkPanel = Boolean(workPanel);
   const utilityPane = ['reminders', 'transcription'].includes(pane);
   const activeWorkMode = !utilityPane && (workMode || showWorkPanel);
@@ -1128,7 +1210,7 @@ export function renderChatFirstShell({
   const findBar = conversationFindOpen && conversation && !searchDrilldown ? `<section class="conversation-find" aria-label="在当前对话中查找"><label>${icon(icons.search, '查找')}<input id="conversation-find-input" type="text" role="searchbox" inputmode="search" placeholder="在当前对话中查找" value="${escapeHtml(conversationFindQuery)}"></label><span role="status">${conversationFindMatches.length ? `${conversationFindIndex + 1} / ${conversationFindMatches.length}` : '0 / 0'}</span><button data-action="conversation-find-previous" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="上一个匹配">${icon(icons.chevronLeft, '上一个匹配')}</button><button data-action="conversation-find-next" ${conversationFindMatches.length ? '' : 'disabled'} aria-label="下一个匹配">${icon(icons.chevronRight, '下一个匹配')}</button><button data-action="close-conversation-find" aria-label="关闭查找">${icon(icons.close, '关闭查找')}</button></section>` : '';
   const transcriptSurface = preserveTranscript
     ? '<div data-preserved-transcript-slot aria-hidden="true"></div>'
-    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation || searchDrilldown ? '' : conversationFindQuery, activeFindMessageId: searchDrilldown ? null : activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings: { ...productSettings, webSearchEnabled: effectiveWebSearch }, settingsCapabilities, reminders })}</div>`;
+    : `<div class="chat-scroll" data-scroll-owner="message-list" data-conversation-id="${escapeHtml(transcript?.id || '')}" ${temporaryConversation ? 'data-temporary-transcript="true"' : ''} tabindex="0">${messageList(transcript, { receipts: temporaryConversation ? null : data?.localRetrievalReceipts, imageThumbnails, videoThumbnails, attachmentPreviews: searchAttachmentPreviews, assistantImageSelections, interactive: !temporaryConversation && !lifecycleReadOnly, ariaLabel: temporaryConversation ? '临时聊天消息' : '当前会话消息', findQuery: temporaryConversation || searchDrilldown ? '' : conversationFindQuery, activeFindMessageId: searchDrilldown ? null : activeFindMatch?.messageId || null, contextSelectionRecords: temporaryConversation ? [] : contextSelectionRecords, productSettings: { ...productSettings, webSearchEnabled: effectiveWebSearch }, settingsCapabilities, reminders })}</div>`;
   const cloudOpeningStage = cloudConversationOpening
     ? `<section class="chat-cloud-opening" aria-live="polite" aria-label="正在打开云端对话"><i aria-hidden="true"></i><span>正在打开云端对话</span></section>`
     : '';

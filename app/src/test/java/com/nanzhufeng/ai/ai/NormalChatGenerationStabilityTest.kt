@@ -109,7 +109,7 @@ class NormalChatGenerationStabilityTest {
         } finally {runCatching {f.close()};f.context.deleteDatabase(name)}
     }
     @Test fun `local accepted or text callback IO errors are not reported as network outages`() {
-        for (phase in listOf("accepted", "text")) Fixture(presetId=ModelPresetId.CLAUDE_OPUS_5_5,currentProfile=true).use { f ->
+        for (phase in listOf("accepted", "text")) Fixture(presetId=ModelPresetId.CLAUDE_OPUS_5_6,currentProfile=true).use { f ->
             var opened=0
             val connection=InterruptedStreamConnection("""data: {"model":"${f.model.modelId}","choices":[{"delta":{"content":"已收到的部分内容"},"finish_reason":"stop"}]}
 
@@ -135,7 +135,7 @@ data: [DONE]
 
     @Test fun `socket EOF retains received settlement through Room reopen without repeating request`() {
         val name="interrupted-settlement-${java.util.UUID.randomUUID()}"
-        val f=Fixture(databaseName=name,presetId=ModelPresetId.CLAUDE_OPUS_5_5,currentProfile=true)
+        val f=Fixture(databaseName=name,presetId=ModelPresetId.CLAUDE_OPUS_5_6,currentProfile=true)
         try {
             var opened=0
             val connection=InterruptedStreamConnection("""data: {"model":"${f.model.modelId}","choices":[{"delta":{"content":"部分回答","reasoning":"部分思考"},"finish_reason":null}],"usage":{"prompt_tokens":100,"completion_tokens":20,"cost":0.009001}}
@@ -227,6 +227,7 @@ data: [DONE]
         val attribution = RoomAssistantResponseModelAttributionStore(db)
         val durableAudit = AndroidDirectChatCallAuditStore(context, db)
         val preset = presetId
+        private val manualChoice = ComposerModelRoutingCatalog.choices.firstOrNull { it != ComposerModelRoutingCatalog.auto && it.routes == listOf(preset) }
         private val spec = RelayCoreModels.spec(preset)
         private val profiles=com.nanzhufeng.ai.data.AndroidModelProfileDirectory(context)
         val model = if(currentProfile) requireNotNull(profiles.profile(preset)).copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192) else ResolvedModel(spec?.provider ?: ProviderId.OPENROUTER,spec?.apiId ?: if(preset==ModelPresetId.GPT_6_1_TERRA) "openai/gpt-6.1-terra" else "google/gemini-helium",spec?.compactName ?: "Helium",
@@ -305,13 +306,20 @@ data: [DONE]
                     durableAudit.append(record)
                 }
             },diagnostics=RoomProviderDiagnosticStore(db),sendAttempts=attempts,responseModelAttributions=attribution,
-            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver { if(currentProfile) profiles.profile(it)?.let {m->ResolvedModelResult.Resolved(m.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))} ?: ResolvedModelResult.Unavailable("fixture") else if(it==preset) ResolvedModelResult.Resolved(model) else if(it==ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true))) else ResolvedModelResult.Unavailable("fixture") },
+            attachmentBridge=UniversalChatAttachmentBridge(),adapters=ChatProviderAdapters(),modelResolver=ModelResolver {
+                if (it == preset) ResolvedModelResult.Resolved(model)
+                else if (currentProfile && manualChoice != null) profiles.profile(it)?.let { profile ->
+                    ResolvedModelResult.Resolved(profile.copy(health=ModelHealth.AVAILABLE,maxOutputTokens=8192))
+                } ?: ResolvedModelResult.Unavailable("fixture")
+                else if (!currentProfile && it == ModelPresetId.GPT_6_LUNA) ResolvedModelResult.Resolved(model.copy(providerId=ProviderId.OPENROUTER,modelId="openai/gpt-6-luna",capabilities=model.capabilities.copy(supportsVision=true)))
+                else ResolvedModelResult.Unavailable("fixture")
+            },
             modelHealthReporter=object : ModelHealthReporter {
                 override fun recordSuccess(presetId: ModelPresetId) = Unit
                 override fun recordFailure(presetId: ModelPresetId,error: ProviderDiagnosticErrorClass) = Unit
             },contextSelectionAudits=AndroidContextSelectionAuditStore(context,db),clock=clock,
             verifyOpenRouterRegistry=verification,loadRoutingPolicy=LoadChatRoutingPolicyUseCase(object : ChatRoutingPolicyRepository {
-                override fun load() = ChatRoutingPolicy(autoRoutingEnabled=false)
+                override fun load() = ChatRoutingPolicy(autoRoutingEnabled = manualChoice == null)
                 override fun save(policy: ChatRoutingPolicy) = policy
             }),attachmentRepository=RoomPrivateAttachmentRepository(db),attachmentStore=AndroidPrivateAttachmentStore(context),
             submitDraftAndStartProviderRuntime=SubmitConversationDraftAndStartProviderRuntimeUseCase(conversations,conversations,conversations,machine,tree,clock),
@@ -323,7 +331,7 @@ data: [DONE]
             },loadAssistantExperienceSettings={AssistantExperienceSettings(webSearchEnabled=webSearch,customInstructions=customInstructions)},
             onConversationCompleted={if(completedCallbackFails) throw IllegalStateException("synthetic completion callback")},
         )
-        fun send(withAttachment: Boolean = false, approveReader:Boolean=true,text:String?=null): Pair<ConversationId,NormalChatOpenRouterExecutor.Result> {
+        fun send(withAttachment: Boolean = false, approveReader:Boolean=true,text:String?=null,grant:Long=1_000_000): Pair<ConversationId,NormalChatOpenRouterExecutor.Result> {
             val initial=tree.create(if(titlePending) ConversationAutoTitle.NEW_CONVERSATION_TITLE else "稳定性测试", autoTitlePending=titlePending); val snapshot=conversations.save(initial);val id=snapshot.conversation.id;lastConversationId=id
             val refs=if(imageOnlyInput) {
                 val bytes=java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aemkAAAAASUVORK5CYII=")
@@ -336,8 +344,8 @@ data: [DONE]
                 }
             } else emptyList()
             val draft=conversations.saveDraft(id,ConversationDraft(text=text ?: if(imageOnlyInput) "" else if(withAttachment) "分析报告" else "合成测试问题",attachments=refs,updatedAt=clock.instant()))
-            val choice=ComposerModelRoutingCatalog.choices.first {it!=ComposerModelRoutingCatalog.auto && it.routes==listOf(preset)}
-            val approval=NormalChatEgressAuthorization.forUserSend(draft,clock.millis(),choice.id,executor.routingSnapshot().copy(webSearchEnabled=webSearch))
+            val choice = manualChoice ?: ComposerModelRoutingCatalog.auto
+            val approval=NormalChatEgressAuthorization.forUserSend(draft,clock.millis(),choice.id,executor.routingSnapshot().copy(webSearchEnabled=webSearch)).copy(retrievalGrantMicros=grant)
             return id to executor.execute(id,if(approveReader) approval else approval.copy(auxiliaryRecipientModelIds=emptyMap()))
         }
         fun awaitCompletion(id: ConversationId) {
@@ -346,6 +354,131 @@ data: [DONE]
             assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
         }
         override fun close() { completionExecutor?.shutdown(); completionExecutor?.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS); db.close() }
+    }
+
+    @Test fun `Sonnet 56 online text and attachment share original but only attachment makes one scoped call`() {
+        val fixture=org.json.JSONObject(java.io.File("../protocol/fixtures/attachment-timeline-v1.json").readText())
+        val material=fixture.getString("same")
+        for (asFile in listOf(false,true)) Fixture(presetId=ModelPresetId.CLAUDE_SONNET_5_6,webSearch=true,currentProfile=true).use { f ->
+            f.attachmentText=material
+            val source="https://example.org/moon"
+            f.providerFactory={ request ->
+                val wire=java.io.ByteArrayOutputStream().also {request.effectiveBody().writeTo(it)}.toString(Charsets.UTF_8.name())
+                val body=org.json.JSONObject(wire)
+                assertEquals(f.model.modelId,body.getString("model"))
+                val batch=asFile && f.requestCount==1
+                assertEquals(f.requestCount==1,body.has("tools"))
+                if (batch) {
+                    assertTrue(wire.contains("[A1] "+fixture.getString("query")))
+                    assertFalse(wire.contains("[A2]") || wire.contains("时间码") || wire.contains("00:00") || wire.contains(".md"))
+                } else {
+                    assertTrue(wire.contains("公开问答.md") && wire.contains("00:00:08") && wire.contains("**月球为什么**"))
+                    if (asFile) assertTrue(wire.contains(source))
+                }
+                ProviderChatOutcome.StreamedResponse(200,if(batch) "[A1] 已检索\n月相由日地月相对位置决定。\n来源：$source" else "月相取决于日地月相对位置。",
+                    null,100,20,ProviderReportedCost(100,"USD","fixture"),false,finishReason="stop",returnedModelId=f.model.modelId,
+                    webSources=if(f.requestCount==1) listOf(ProviderWebSource(source)) else emptyList(), webSearchPerformed=f.requestCount==1)
+            }
+            val (_,result)=f.send(asFile,text=if(asFile) "分析报告" else material,grant=0)
+            f.providerAssertion?.let {throw it}
+            assertEquals(NormalChatOpenRouterExecutor.Result.Sent,result)
+            assertEquals(if(asFile) 2 else 1,f.requestCount)
+        }
+    }
+
+    @Test fun `seven claims keep partial native evidence and resume the single gap without rebuying`() {
+        val material=org.json.JSONObject(java.io.File("../protocol/fixtures/attachment-timeline-v1.json").readText()).getString("seven")
+        for (failure in listOf("gap","missing","reset","unbound")) Fixture(presetId=ModelPresetId.CLAUDE_SONNET_5_6,webSearch=true,currentProfile=true).use {f ->
+            f.attachmentText=material
+            val queries=mutableListOf<List<String>>()
+            val items=AttachmentWebSearchPlan.build(material).items
+            assertEquals(7,items.size)
+            var answers=0
+            f.providerFactory={request ->
+                val wire=java.io.ByteArrayOutputStream().also {request.effectiveBody().writeTo(it)}.toString(Charsets.UTF_8.name())
+                val search=org.json.JSONObject(wire).has("tools")
+                val ids=if(search) Regex("""\[(A[1-9][0-9]*)\]""").findAll(wire.substringAfter("本批查询")).map {it.groupValues[1]}.distinct().toList() else emptyList()
+                if(search) queries+=ids else {
+                    answers++
+                    assertTrue(wire.contains("00:00:07") && wire.contains("https://example.org/A1"))
+                    if(answers==1 && failure!="reset") assertTrue(wire.contains("未完成查询"))
+                }
+                val second=queries.size==2
+                val rows=ids.mapIndexed {i,id ->
+                    val label=if(second && failure in setOf("reset","unbound")) "A${i+1}" else id
+                    val claim=if(failure=="unbound" && second) "无关话题" else items.single{it.id==id}.query
+                    "[$label] **已检索**\n$claim\n来源：https://example.org/$id"
+                }
+                val links=ids.filterNot {second && (failure=="missing" || failure=="gap" && it=="A6")}
+                ProviderChatOutcome.StreamedResponse(200,if(search) rows.joinToString("\n\n") else "原模型给出的材料分析",null,100,20,
+                    ProviderReportedCost(100000,"USD","fixture"),false,finishReason="stop",returnedModelId=f.model.modelId,
+                    webSources=links.map {ProviderWebSource("https://example.org/$it")},webSearchPerformed=search)
+            }
+            val (id,result)=f.send(true,grant=5_000_000)
+            f.providerAssertion?.let {throw it}
+            assertEquals(listOf(listOf("A1","A2","A3","A4"),listOf("A5","A6","A7")),queries)
+            assertEquals(1,answers)
+            if (failure=="reset") {assertEquals(NormalChatOpenRouterExecutor.Result.Sent,result);return@use}
+            val recovery=requireNotNull(f.executor.recoveryForConversation(id))
+            val budget=requireNotNull(recovery.retrievalBudget)
+            assertEquals(200000L,budget.spent)
+            assertTrue(budget.canSearch())
+            assertEquals(if(failure=="gap") 6 else 4,budget.covered)
+            assertTrue(budget.pauseReason.isNotBlank())
+            assertTrue(f.conversations.findById(id)!!.nodes.any {node->node.content.filterIsInstance<ContentBlock.Text>().any {it.text.contains("原模型给出的材料分析")}})
+            assertEquals(NormalChatOpenRouterExecutor.Result.Sent,f.executor.retryLatestAttempt(id))
+            f.providerAssertion?.let {throw it}
+            assertEquals(if(failure=="gap") listOf("A6") else listOf("A5","A6","A7"),queries.last())
+            assertEquals(2,answers)
+        }
+    }
+
+    @Test fun `all catalog attachment routes preserve formatted markers only in the original answer input`() {
+        val material = org.json.JSONObject(java.io.File("../protocol/fixtures/attachment-readback-marker-cases-v1.json").readText()).getString("markdown")
+        val source = "https://www.python.org/downloads/release/python-3140/"
+        for (deployment in NanfengModelServiceCatalog.chatPresets) {
+            val preset = deployment.id
+            Fixture(presetId = preset, webSearch = true, currentProfile = true).use { fixture ->
+                fixture.attachmentText = material
+                fixture.providerFactory = { request ->
+                    val wire = java.io.ByteArrayOutputStream().also { request.effectiveBody().writeTo(it) }.toString(Charsets.UTF_8.name())
+                    val search = fixture.requestCount == 1
+                    val model = org.json.JSONObject(wire).getString("model")
+                    val expected = if (search && RelayCoreModels.needsCompanion(preset, true, true)) "openai/gpt-6-luna" else fixture.model.modelId
+                    assertEquals(preset.name, expected, model)
+                    assertTrue(preset.name, wire.contains("Python 3.14.0"))
+                    assertEquals(preset.name, !search, wire.contains("RIME-836Q"))
+                    assertEquals(preset.name, !search, wire.contains("JADE-519V"))
+                    if (preset in setOf(ModelPresetId.CLAUDE_OPUS_5_6, ModelPresetId.CLAUDE_SONNET_5_6)) {
+                        val body = org.json.JSONObject(wire)
+                        val effort = body.getJSONObject("reasoning").getString("effort")
+                        if (search) {
+                            val tool = body.getJSONArray("tools").getJSONObject(0).getJSONObject("parameters")
+                            assertEquals(preset.name, 4, tool.optInt("max_uses"))
+                            assertEquals(preset.name, 4096, body.getInt("max_tokens"))
+                            assertEquals(preset.name, "low", effort)
+                        } else {
+                            assertFalse(preset.name, body.has("tools"))
+                            assertEquals(preset.name, if (preset == ModelPresetId.CLAUDE_OPUS_5_6) "medium" else "high", effort)
+                        }
+                    }
+                    ProviderChatOutcome.StreamedResponse(200,
+                        if (search) "[A1] 已核实\nPython 3.14.0 于 2025 年 10 月 7 日发布。\n来源：$source" else "RIME-836Q、JADE-519V。Python 3.14.0 于 2025 年 10 月 7 日发布。",
+                        null, 100, 20, null, false, finishReason = "stop", returnedModelId = model,
+                        webSources = if (search) listOf(ProviderWebSource(source)) else emptyList(), webSearchPerformed = search,
+                    )
+                }
+                val (id, result) = fixture.send(withAttachment = true)
+                fixture.providerAssertion?.let { throw it }
+                assertEquals(preset.name, NormalChatOpenRouterExecutor.Result.Sent, result)
+                assertEquals(preset.name, 2, fixture.requestCount)
+                val attempt = requireNotNull(fixture.attempts.findLatestForConversation(id))
+                assertEquals(preset.name, fixture.model.modelId, attempt.modelId)
+                assertEquals(preset.name, NormalChatSendAttemptStatus.COMPLETED, attempt.status)
+                val audits = AndroidContextSelectionAuditStore(fixture.context, fixture.db).recent(10)
+                assertTrue(preset.name, audits.any { audit -> audit.selectedSources.any { it.kind == "联网核验范围" && it.title == "1/1项检索结果" } })
+            }
+        }
     }
 
     @Test fun `every selected model retains received fee for interrupted image reading retrieval or answer`() {
@@ -451,7 +584,7 @@ data: [DONE]
 
     @Test fun `retry with a historical image reader receipt cannot send the image to Luna`() {
         Fixture(presetId = ModelPresetId.GPT_6_1_TERRA, webSearch = true, imageOnlyInput = true).use { f ->
-            f.providerFactory = { ProviderChatOutcome.TimedOut }
+            f.providerFactory = { ProviderChatOutcome.HttpResponse(403,"synthetic") }
             val (id, result) = f.send()
             assertTrue(result is NormalChatOpenRouterExecutor.Result.Failed)
             val attempt = checkNotNull(f.attempts.findLatestForConversation(id))
@@ -628,15 +761,15 @@ data: [DONE]
         Fixture(databaseName=name,webSearch=true,independentSearch=true).use {f->
             f.attachmentText="- Python 3.14.0正式发布，核验官方日期。";f.extraAttachmentTexts=listOf("- Rust 1.90.0正式发布，核验官方日期。")
             f.retrievalFactory={ProviderChatOutcome.StreamedResponse(200,(1..2).joinToString("\n\n") {"[A$it] 已核实\n公开发布事项的日期已确认。\n来源：https://example.org/release/$it"},null,100,20,null,false,webSources=(1..2).map {ProviderWebSource("https://example.org/release/$it","官方来源")},webSearchPerformed=true,returnedModelId="openai/gpt-6-luna")}
-            f.answerOutcome=ProviderChatOutcome.NetworkFailure(ProviderNetworkFailureKind.IO)
+            f.answerOutcome=ProviderChatOutcome.HttpResponse(403,"synthetic")
             val (id,result)=f.send(withAttachment=true);conversationId=id
-            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.NETWORK),result)
-            assertEquals(2,f.requestCount);assertEquals(NormalChatSendAttemptStatus.UNKNOWN,f.attempts.findLatestForConversation(id)?.status)
+            assertTrue(result is NormalChatOpenRouterExecutor.Result.Failed)
+            assertEquals(2,f.requestCount);assertEquals(NormalChatSendAttemptStatus.FAILED,f.attempts.findLatestForConversation(id)?.status)
             f.conversations.saveDraft(id,ConversationDraft(text="草稿修改不能进入旧重试",updatedAt=f.clock.instant()))
         }
         Fixture(databaseName=name,webSearch=true,independentSearch=true).use {f->
             val id=requireNotNull(conversationId);assertEquals(0,f.requestCount)
-            assertEquals(NormalChatSendAttemptStatus.UNKNOWN,f.attempts.findLatestForConversation(id)?.status)
+            assertEquals(NormalChatSendAttemptStatus.FAILED,f.attempts.findLatestForConversation(id)?.status)
             f.retrievalFactory={error("completed service evidence must not be resent")}
             f.answerOutcome=ProviderChatOutcome.StreamedResponse(200,"基于原始两份公开材料继续回答。",null,100,20,null,false,finishReason="end_turn",returnedModelId=f.model.modelId)
             assertEquals(NormalChatOpenRouterExecutor.Result.Sent,f.executor.retryLatestAttempt(id))
@@ -667,8 +800,8 @@ data: [DONE]
             f.attachmentText=(1..60).joinToString("\n") { "- 公开发布事项$it：Python版本在2025年10月7日发布，请核验官方公告。" }
             val (_,result)=f.send(withAttachment=true)
             assertTrue("input fits the real 32768 fallback; predicted future evidence must not reject it: $result",result != NormalChatOpenRouterExecutor.Result.Blocked(NormalChatOpenRouterExecutor.Code.CONTEXT_LIMIT))
-            assertEquals("retrieval and original material analysis must actually reach the transport",2,f.requestCount)
-            assertTrue(f.requests.last().jsonBody.contains("公开发布事项60"))
+            assertEquals("only retrieval may reach the transport before coverage",1,f.requestCount)
+            assertTrue(f.requests.first().jsonBody.contains("公开发布事项1"))
         }
     }
 
@@ -720,7 +853,7 @@ data: [DONE]
             f.attachmentText=(1..8).joinToString("\n") {"- Python 3.14.${it}在2025年发布，请核验官方公告。"}
             f.retrievalOutcome=ProviderChatOutcome.StreamedResponse(200,"",null,100,20,null,false,finishReason="CONTENT_FILTER")
             f.send(withAttachment=true)
-            assertEquals("one rejected retrieval plus independent material answer; no supplemental searches",2,f.requestCount)
+            assertEquals("one rejected retrieval, no further requests",1,f.requestCount)
         }
     }
 
@@ -738,16 +871,17 @@ data: [DONE]
 
     @Test fun `actual final assembly uses the selected large capacity rather than a universal evidence cap`() {
         Fixture(webSearch=true,modelContextWindow=200000).use { f ->
-            f.attachmentText=(1..90).joinToString("\n") { "- 公开发布事项$it：Python在2025年发布，请核验官方公告。" }
+            f.attachmentText=(1..90).joinToString("\n") { "- 公开发布事项$it：Python在2025年发布，请核验官方公告。${"公开材料".repeat(65)}" }
             f.retrievalFactory={ request ->
                 val ids=Regex("\\[(A\\d+)\\]").findAll(request.jsonBody.substringAfter("附件待核验要点")).map {it.groupValues[1]}.distinct().toList()
                 val urls=ids.map {"https://www.python.org/releases/$it"}
                 val evidence=ids.zip(urls).joinToString("\n\n") {(id,url)-> "[$id] 已核实\nPython "+"公开事实".repeat(100)+"\n来源：$url" }
-                ProviderChatOutcome.StreamedResponse(200,evidence,null,100,20,null,false,
+                ProviderChatOutcome.StreamedResponse(200,evidence,null,100,20,ProviderReportedCost(100,"USD","fixture"),false,
                     webSources=urls.map {ProviderWebSource(it,"Python")},webSearchPerformed=true,returnedModelId="openai/gpt-6-luna")
             }
             val(_,result)=f.send(withAttachment=true)
             assertEquals(NormalChatOpenRouterExecutor.Result.Sent,result)
+            assertEquals(24,f.requestCount)
             assertTrue(f.requests.last().jsonBody.contains("公开发布事项90"))
             assertTrue(f.requests.last().jsonBody.length>32768)
         }
@@ -765,7 +899,7 @@ data: [DONE]
     @Test fun `companion timeout records a safe retrieval diagnostic without calling the answer model`() {
         Fixture(webSearch=true).use { f ->
             val (_,result)=f.send()
-            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_COMPANION_FAILED),result)
+            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_TIMEOUT),result)
             assertEquals(1,f.requestCount)
             val rows=RoomProviderDiagnosticStore(f.db).recent()
             assertEquals(1,rows.size)
@@ -776,6 +910,24 @@ data: [DONE]
             assertEquals(ProviderDiagnosticErrorClass.TIMEOUT,record.errorClass)
             assertEquals("RETRIEVAL_HTTP_504",record.redactedBody)
             assertFalse(record.toString().contains("synthetic private upstream body"))
+        }
+    }
+
+    @Test fun `retrieval response failure keeps its stage in the conversation and diagnostic`() {
+        Fixture(webSearch=true).use { f ->
+            f.retrievalFactory = {
+                ProviderChatOutcome.NetworkFailure(ProviderNetworkFailureKind.IO, exceptionClass = "EOFException",
+                    stage = ProviderTransportStage.RESPONSE_BODY, httpStatus = 200)
+            }
+            val (id, result) = f.send()
+            val code = NormalChatOpenRouterExecutor.Code.WEB_SEARCH_READ_FAILED
+            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(code), result)
+            assertEquals(1, f.requestCount)
+            assertEquals(code.name, f.attempts.findLatestForConversation(id)?.safeErrorCode)
+            assertEquals("联网检索在读取服务响应时中断。", com.nanzhufeng.ai.ui.normalChatResultLabel(code, sent = true))
+            val record = RoomProviderDiagnosticStore(f.db).recent().single()
+            assertEquals(200, record.httpStatus)
+            assertEquals("RETRIEVAL_TRANSPORT_IO_EOFException_AT_RESPONSE_BODY", record.redactedBody)
         }
     }
 
@@ -802,12 +954,12 @@ data: [DONE]
 
     @Test fun `Opus sends verified platform alias and old failure retry keeps its historical identity`() {
         Fixture(presetId=ModelPresetId.RELAYCORE_OPUS_5_5).use {f ->
-            f.providerFailure=IllegalStateException("synthetic failure")
+            f.answerOutcome=ProviderChatOutcome.HttpResponse(403,"synthetic")
             val (id,_)=f.send(withAttachment=true)
             assertEquals("claude-opus-5.5",org.json.JSONObject(f.requests.first().jsonBody).getString("model"))
             val attempt=f.attempts.findLatestForConversation(id)!!
             f.db.openHelper.writableDatabase.execSQL("UPDATE normal_chat_send_attempts SET modelId='claude-opus-5-5' WHERE attemptId=?",arrayOf(attempt.attemptId.value))
-            f.providerFailure=null;f.replyText="附件分析成功"
+            f.answerOutcome=null;f.replyText="附件分析成功"
             assertEquals(NormalChatOpenRouterExecutor.Result.Sent,f.executor.retryLatestAttempt(id))
             assertEquals("claude-opus-5.5",org.json.JSONObject(f.requests.last().jsonBody).getString("model"))
             assertTrue(f.requests.last().jsonBody.contains("系统处理100个请求"))
@@ -846,6 +998,35 @@ data: [DONE]
         }
     }
 
+    @Test fun failedSearchReceiptSurvivesReopenWithoutTreatingPartialTextAsEvidence() {
+        val name="receipt-${java.util.UUID.randomUUID()}.db"
+        val f=Fixture(databaseName=name,webSearch=true)
+        val id=f.use {
+            it.attachmentText="Python 3.14在2025年10月7日发布。"
+            it.retrievalOutcome=ProviderChatOutcome.NetworkFailure(ProviderNetworkFailureKind.TIMEOUT,
+                "WebRetrievalDeadlineExceeded",stage=ProviderTransportStage.RESPONSE_BODY,httpStatus=200,
+                partialResponse=ProviderChatOutcome.StreamedResponse(200,"DO_NOT_RENDER",null,20,3,
+                    ProviderReportedCost(9001,"USD","synthetic-v1"),false,finishReason="MISSING_COMPLETION",returnedModelId="openai/gpt-6-luna"))
+            it.send(withAttachment=true).first
+        }
+        Fixture(databaseName=name,webSearch=true).use { reopened ->
+            try {
+                val path=reopened.conversations.findById(id)!!.nodes.toList()
+                val answer=path.single {it.role==MessageRole.ASSISTANT}
+                val selections=AndroidContextSelectionAuditStore(f.context,reopened.db).forAssistantMessages(listOf(answer.id))
+                val receipts=reopened.attribution.failedRetrievals(path,selections)
+                val metadata=ConversationTranscriptPresentation(MessagePresentationRenderer()).render(path,emptyList(),failedRetrievals=receipts).single {it.metadata.messageId==answer.id}.metadata
+                val receipt=requireNotNull(metadata.retrievalReceipt)
+                assertTrue(receipt.evidence.isEmpty())
+                assertFalse(receipt.toString().contains("DO_NOT_RENDER"))
+                assertTrue(receipt.costLabel.contains("¥"))
+                assertTrue(receipt.headline.contains("0/1"))
+                assertEquals(0,reopened.requestCount)
+                assertEquals(1,f.requestCount)
+            } finally { f.context.deleteDatabase(name) }
+        }
+    }
+
     @Test fun `completed attachment retrieval survives failed final answer with message bound coverage and original usage`() {
         val databaseName="attachment-failed-answer-${java.util.UUID.randomUUID()}.db"
         val fixture=Fixture(databaseName=databaseName,webSearch=true)
@@ -881,6 +1062,26 @@ data: [DONE]
             assertEquals(2,calls.size)
             assertEquals(100L,calls.single {it.role=="RETRIEVAL"}.usage.inputTokens)
             assertNull(calls.single {it.role=="ANSWER"}.cost.totalMicros)
+            val path=RoomConversationRepository(reopened).findById(requireNotNull(conversationId))!!.nodes.toList()
+            val receipts=RoomAssistantResponseModelAttributionStore(reopened).failedRetrievals(path,mapOf(requireNotNull(answerId) to records))
+            val view=ConversationTranscriptPresentation(MessagePresentationRenderer()).render(path,emptyList(),failedRetrievals=receipts)
+            val receipt=requireNotNull(view.single {it.metadata.messageId==answerId}.metadata.retrievalReceipt)
+            assertTrue(receipt.evidence.single().contains("Python官方日期"))
+            assertTrue(receipt.evidence.single().contains("https://www.python.org/releases/"))
+            assertTrue(receipt.headline.contains("1/1"))
+            assertTrue(receipt.costLabel.contains("未知"))
+            assertEquals(2,fixture.requestCount)
+            // Legacy retrieval failures exited before binding scope. Only a unique parent can recover them.
+            val reader=RoomAssistantResponseModelAttributionStore(reopened)
+            val legacy=reader.failedRetrievals(path,emptyMap()).getValue(requireNotNull(answerId))
+            assertEquals(receipt.evidence,legacy.evidence)
+            assertTrue(legacy.summary.contains("原计划范围未知"))
+            assertTrue(legacy.costLabel.contains("¥") && legacy.costLabel.contains("未知"))
+            reopened.openHelper.writableDatabase.execSQL("UPDATE normal_chat_search_checkpoints SET originCallId='unrelated'")
+            val withoutOrigin=reader.failedRetrievals(path,emptyMap()).getValue(requireNotNull(answerId))
+            assertTrue(withoutOrigin.evidence.isEmpty())
+            assertEquals(legacy.costLabel,withoutOrigin.costLabel)
+            assertEquals(2,fixture.requestCount)
         } finally {reopened.close();fixture.context.deleteDatabase(databaseName)}
     }
     @Test fun `missing final stream completion retains text and unknown attempt without becoming a format error`() {
@@ -931,34 +1132,30 @@ data: [DONE]
         }
     }
 
-    @Test fun `failed web retrieval does not suppress an authorized attachment analysis`() {
+    @Test fun `failed web retrieval never buys a partial attachment analysis`() {
         for (preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5, ModelPresetId.RELAYCORE_SONNET_5_5, ModelPresetId.RELAYCORE_GEMINI_4_HYDROGEN, ModelPresetId.RELAYCORE_GEMINI_4_CARBON)) Fixture(presetId=preset,webSearch=true).use {f ->
             f.retrievalOutcome=ProviderChatOutcome.HttpResponse(503,"synthetic explicit rejection")
             val (id,result)=f.send(withAttachment=true)
-            assertEquals(2,f.requestCount)
-            assertTrue(f.requests.last().jsonBody.contains("\"model\":\"${f.model.modelId}\""))
-            assertEquals("https://api.relaycore.cn/v1/" + if (preset in listOf(ModelPresetId.RELAYCORE_OPUS_5_5,ModelPresetId.RELAYCORE_SONNET_5_5)) "messages" else "chat/completions", f.requests.last().endpoint)
+            assertEquals(1,f.requestCount)
             val answer=f.conversations.findById(id)!!.nodes.single {it.role==MessageRole.ASSISTANT}
-            assertTrue(answer.content.filterIsInstance<ContentBlock.Text>().joinToString(""){it.text}.contains(f.replyText))
+            assertTrue(answer.content.filterIsInstance<ContentBlock.Text>().isEmpty())
             assertEquals(MessageDeliveryState.FAILED,answer.deliveryState)
             assertTrue(result is NormalChatOpenRouterExecutor.Result.Failed)
-            assertTrue(f.requests.last().jsonBody.contains("系统处理100个请求"))
-            assertTrue(f.requests.last().jsonBody.contains("外部检索未完成"))
             assertTrue(f.requests.first().jsonBody.contains("系统处理100个请求"))
             assertFalse(f.requests.first().jsonBody.contains("public-fixture-"))
         }
     }
 
-    @Test fun `attachment analysis retains the streamed final suffix when retrieval failed`() {
+    @Test fun `attachment analysis does not start a stream when retrieval failed`() {
         Fixture(webSearch=true).use {f ->
             f.retrievalOutcome=ProviderChatOutcome.HttpResponse(503,"synthetic explicit rejection")
             f.streamed=true;f.streamChunks=listOf("完整");f.replyText="完整回答"
             val(id,result)=f.send(withAttachment=true)
             assertTrue(result is NormalChatOpenRouterExecutor.Result.Failed)
             val answer=f.conversations.findById(id)!!.nodes.single {it.role==MessageRole.ASSISTANT}
-            assertEquals("完整回答",answer.content.filterIsInstance<ContentBlock.Text>().joinToString(""){it.text})
+            assertEquals("",answer.content.filterIsInstance<ContentBlock.Text>().joinToString(""){it.text})
             assertEquals(MessageDeliveryState.FAILED,answer.deliveryState)
-            assertEquals(2,f.requestCount)
+            assertEquals(1,f.requestCount)
         }
     }
 
@@ -1216,7 +1413,7 @@ data: [DONE]
         assertTrue(f.conversations.stateFor(f.lastConversationId!!)!!.isTerminal)
         assertEquals(NormalChatSendAttemptStatus.UNKNOWN,f.attempts.findLatestForConversation(f.lastConversationId!!)!!.status)
     }
-    @Test fun `native and companion full attachment scopes keep each physical call and finish the original model`() {
+    @Test fun `unknown attachment price stops the next search but retains a grounded answer`() {
         for(preset in listOf(ModelPresetId.RELAYCORE_SONNET_5_5,ModelPresetId.RELAYCORE_GPT_6_2_SOL)) Fixture(presetId=preset,webSearch=true).use {f ->
             f.attachmentText=(1..20).joinToString("\n") {"- 公开事项${it}：公开机构在2026年发布第${it}项数据。"}
             f.retrievalFactory={request ->
@@ -1229,12 +1426,168 @@ data: [DONE]
                 }
             }
             val (id,result)=f.send(withAttachment=true)
-            assertTrue("$preset:$result",result is NormalChatOpenRouterExecutor.Result.Sent || result is NormalChatOpenRouterExecutor.Result.SentWithNotice)
-            assertEquals(6,f.requestCount);assertEquals(NormalChatSendAttemptStatus.COMPLETED,f.attempts.findLatestForConversation(id)!!.status)
-            val answer=f.conversations.findById(id)!!.nodes.last {it.role==MessageRole.ASSISTANT}
-            val calls=f.attribution.forMessages(listOf(answer.id)).getValue(answer.id).single().accountingCalls
-            assertEquals(6,calls.size);assertEquals(6,calls.map {it.callId}.distinct().size);assertEquals(5,calls.count {it.role=="RETRIEVAL"});assertEquals(f.model.modelId,calls.single {it.role=="ANSWER"}.actualModelId)
+            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE),result)
+            assertEquals(2,f.requestCount);assertEquals(NormalChatSendAttemptStatus.FAILED,f.attempts.findLatestForConversation(id)!!.status)
+            val calls=f.durableAudit.listNewestFirst().mapNotNull {it.accounting}.filter {it.conversationId==id.value}
+            assertEquals(setOf("RETRIEVAL","ANSWER"),calls.map {it.role}.toSet())
         }
     }
 
+    @Test fun `image task resumes after a budget pause without repeating reader or completed searches`() {
+        Fixture(presetId=ModelPresetId.GPT_6_1_TERRA,webSearch=true,imageOnlyInput=true).use { f ->
+            val items=mutableListOf<String>()
+            var readers=0
+            var answers=0
+            f.providerFactory={ request ->
+                val wire=java.io.ByteArrayOutputStream().also { request.effectiveBody().writeTo(it) }.toString(Charsets.UTF_8.name())
+                val model=org.json.JSONObject(wire).getString("model")
+                val reader=model=="openai/gpt-6-luna"
+                val ids=if (!reader && wire.contains("本批查询")) Regex("""\[(A[1-9][0-9]*)\]""")
+                    .findAll(wire.substringAfter("本批查询")).map { it.groupValues[1] }.distinct().toList() else emptyList()
+                val text=when {
+                    reader -> {
+                        readers++
+                        (1..5).joinToString("\n") { "- 公开事项$it：公开机构在2026年发布第${it}项数据。" }
+                    }
+                    ids.isNotEmpty() -> {
+                        items+=ids
+                        ids.joinToString("\n\n") {"[$it] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/$it"}
+                    }
+                    else -> {answers++; "综合回答"}
+                }
+                ProviderChatOutcome.StreamedResponse(200,text,null,100,20,ProviderReportedCost(100000,"USD","fixture"),false,
+                    finishReason="stop",returnedModelId=model,webSearchPerformed=ids.isNotEmpty(),
+                    webSources=ids.map {ProviderWebSource("https://example.org/$it","公开来源")})
+            }
+            val (id,result)=f.send()
+            assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE),result)
+            assertEquals(1,answers)
+            val recovery=requireNotNull(f.executor.recoveryForConversation(id))
+            assertEquals(NormalChatOpenRouterExecutor.Result.Sent,f.executor.retryLatestAttempt(id,500000,retrievalApprovalKey(recovery.userMessageId.value,recovery.retrievalBudget)))
+            assertEquals(1,readers)
+            assertEquals(2,answers)
+            assertEquals((1..5).map {"A$it"},items)
+        }
+    }
+
+    @Test fun `daily Room reopen and two explicit additions preserve budget and never buy an item twice`() {
+        val name="daily-${java.util.UUID.randomUUID()}.db"
+        var id:ConversationId?=null
+        val seen=mutableListOf<String>()
+        var staleKey:String?=null
+        val context=ApplicationProvider.getApplicationContext<android.content.Context>()
+        try {
+            for (day in 0..2) {
+                val clock=Clock.fixed(Instant.parse("2026-10-10T07:38:57Z").plusSeconds(day*86400L),ZoneOffset.UTC)
+                Fixture(databaseName=name,webSearch=true,clockOverride=clock).use { f ->
+                    f.attachmentText=(1..9).joinToString("\n") { "- 公开事项$it：公开机构在2026年发布第${it}项数据。" }
+                    f.retrievalFactory={req ->
+                        val ids=Regex("""\[(A[1-9][0-9]*)\]""").findAll(req.jsonBody.substringAfter("本批查询")).map {it.groupValues[1]}.distinct().toList()
+                        seen+=ids
+                        ProviderChatOutcome.StreamedResponse(200,ids.joinToString("\n\n") {"[$it] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/$it"},
+                            null,100,20,ProviderReportedCost(100000,"USD","fixture"),false,
+                            webSources=ids.map {ProviderWebSource("https://example.org/$it","公开来源")},webSearchPerformed=true,returnedModelId="openai/gpt-6-luna")
+                    }
+                    val result=if(day==0) f.send(withAttachment=true).also {id=it.first}.second else {
+                        val task=requireNotNull(id)
+                        val recovery=requireNotNull(f.executor.recoveryForConversation(task))
+                        val balance=requireNotNull(recovery.retrievalBudget)
+                        assertEquals(day*100000L,balance.spent)
+                        assertEquals(day*4,balance.covered)
+                        assertEquals(9,balance.planned)
+                        assertFalse(balance.canSearch())
+                        val key=retrievalApprovalKey(recovery.userMessageId.value,balance)
+                        if(day==2) assertTrue(f.executor.retryLatestAttempt(task,500000,staleKey) is NormalChatOpenRouterExecutor.Result.Blocked)
+                        assertEquals(0,f.requestCount)
+                        staleKey=key
+                        f.executor.retryLatestAttempt(task,if(day==1) 500000 else 600000,key)
+                    }
+                    if(day<2) {
+                        assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE),result)
+                        assertEquals(2,f.requestCount)
+                        assertTrue(f.requests.last().jsonBody.contains("预算已用完"))
+                    } else {
+                        assertEquals(NormalChatOpenRouterExecutor.Result.Sent,result)
+                        assertEquals(2,f.requestCount)
+                        val saved=requireNotNull(f.attempts.searchBudget(f.attempts.findLatestForConversation(requireNotNull(id))!!.attemptId))
+                        assertEquals(2100000L,saved.granted)
+                        assertEquals(300000L,saved.spent)
+                        assertEquals(9,saved.covered)
+                        assertTrue(saved.summary(),saved.summary().contains("剩余 ¥0.083907"))
+                    }
+                }
+            }
+            assertEquals((1..9).map {"A$it"},seen)
+        } finally {context.deleteDatabase(name)}
+    }
+
+    @Test fun `batch evidence is readable before next request and after Room reopen even on interruption`() {
+        for (end in listOf("success","unknown","cancel","pause","volatile")) {
+            val name="batch-$end-${java.util.UUID.randomUUID()}.db"
+            val f=Fixture(databaseName=name,webSearch=true)
+            fun read(db:NanfengAiDatabase):RetrievalReceipt {
+                val path=RoomConversationRepository(db).findById(requireNotNull(f.lastConversationId))!!.nodes.toList()
+                val answer=path.last {it.role==MessageRole.ASSISTANT}
+                val selections=AndroidContextSelectionAuditStore(f.context,db).forAssistantMessages(listOf(answer.id))
+                val receipts=RoomAssistantResponseModelAttributionStore(db).failedRetrievals(path,selections)
+                val rendered=ConversationTranscriptPresentation(MessagePresentationRenderer()).render(path,emptyList(),failedRetrievals=receipts)
+                return requireNotNull(rendered.single {it.metadata.messageId==answer.id}.metadata.retrievalReceipt)
+            }
+            val observed=mutableListOf<Int>()
+            var searches=0
+            try {
+                f.use {
+                    f.attachmentText=(1..6).joinToString("\n") {"- 公开事项$it：公开机构在2026年发布第${it}项数据。"}
+                    if(end=="volatile") f.attachmentText=f.attachmentText.replace("公开事项1：","最新公开事项1：")
+                    f.extraAttachmentTexts=listOf((7..9).joinToString("\n") {"- 公开事项$it：公开机构在2026年发布第${it}项数据。"})
+                    f.retrievalFactory={req ->
+                        if (++searches>1) observed+=read(f.db).evidence.size
+                        val ids=Regex("""\[(A[1-9][0-9]*)\]""").findAll(req.jsonBody.substringAfter("本批查询")).map {it.groupValues[1]}.distinct().toList()
+                        when {
+                            searches==2 && end=="unknown" -> ProviderChatOutcome.NetworkFailure(ProviderNetworkFailureKind.IO)
+                            searches==2 && end=="cancel" -> ProviderChatOutcome.Cancelled
+                            else -> ProviderChatOutcome.StreamedResponse(200,ids.joinToString("\n\n") {"[$it] 已核实\n公开机构在2026年发布该项数据。\n来源：https://example.org/$it"},
+                                null,100,20,ProviderReportedCost(if(end in listOf("pause","volatile") && searches==1) 700000 else 100,"USD","fixture"),false,
+                                webSources=ids.map {ProviderWebSource("https://example.org/$it","公开来源")},webSearchPerformed=true,returnedModelId="openai/gpt-6-luna")
+                        }
+                    }
+                    val (id,result)=f.send(withAttachment=true)
+                    if(end=="volatile") {
+                        assertEquals(2,f.requestCount)
+                        assertEquals(NormalChatOpenRouterExecutor.Result.Failed(NormalChatOpenRouterExecutor.Code.LOCAL_SEARCH_REUSE_UNAVAILABLE),f.executor.retryLatestAttempt(id,9_000_000,f.executor.recoveryForConversation(id)!!.let { retrievalApprovalKey(it.userMessageId.value,it.retrievalBudget) }))
+                        assertEquals(2,f.requestCount)
+                        return@use
+                    }
+                    if (end=="pause") {
+                        assertEquals(2,f.requestCount)
+                        assertEquals(4,read(f.db).evidence.size)
+                        val prior=requireNotNull(f.executor.recoveryForConversation(id)?.retrievalBudget)
+                        assertFalse(prior.canSearch())
+                        assertEquals(700000L,prior.spent)
+                        assertEquals(NormalChatOpenRouterExecutor.Result.Blocked(NormalChatOpenRouterExecutor.Code.WEB_SEARCH_SCOPE_INCOMPLETE),f.executor.retryLatestAttempt(id))
+                        assertEquals(2,f.requestCount)
+                        assertEquals(NormalChatOpenRouterExecutor.Result.Sent,f.executor.retryLatestAttempt(id,9_000_000,retrievalApprovalKey(f.executor.recoveryForConversation(id)!!.userMessageId.value,prior)))
+                    } else if (end=="success") assertEquals(NormalChatOpenRouterExecutor.Result.Sent,result)
+                    if (end in listOf("success","pause")) {
+                        assertEquals(listOf(4,8),observed)
+                        assertEquals(if(end=="pause") 5 else 4,f.requestCount)
+                    } else {
+                        assertEquals(listOf(4),observed)
+                        assertEquals(2,f.requestCount)
+                    }
+                }
+                if (end=="volatile") continue
+                val db=Room.databaseBuilder(f.context,NanfengAiDatabase::class.java,name).allowMainThreadQueries().build()
+                try {
+                    val receipt=read(db)
+                    val expected=if(end in listOf("success","pause")) 9 else 4
+                    assertEquals(end,expected,receipt.evidence.size)
+                    assertTrue(receipt.headline,receipt.headline.contains("$expected/9"))
+                    assertTrue(receipt.batches.first().items.first().contains("https://example.org/A1"))
+                    assertTrue(receipt.batches.first().heading.contains("¥"))
+                    assertEquals(expected,receipt.batches.sumOf {it.items.size})
+                } finally { db.close() }
+            } finally { f.context.deleteDatabase(name) }
+        }
+    }
 }

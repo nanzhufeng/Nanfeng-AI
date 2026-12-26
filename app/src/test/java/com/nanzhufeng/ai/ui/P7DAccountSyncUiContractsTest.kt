@@ -240,7 +240,7 @@ class P7DAccountSyncUiContractsTest {
         assertTrue(workspace.contains("projection must not inherit that ordering: its only grouping"))
         assertTrue(workspace.contains("sortedWith(compareByDescending<com.nanzhufeng.ai.domain.Conversation> { it.updatedAt }.thenBy { it.id.value })"))
         assertTrue(workspace.contains("item(key = \"drawer-list-mode\""))
-        assertTrue(workspace.contains("Text(\"最近\", style = MaterialTheme.typography.labelSmall"))
+        assertTrue(workspace.contains("Text(\"最近\", style = sectionLabelStyle"))
         assertTrue(workspace.contains("cloudListVisible = true\n                            onReadCloudConversations()"))
     }
 
@@ -249,6 +249,9 @@ class P7DAccountSyncUiContractsTest {
         val controls = workspace.substringAfter("internal fun DrawerNavigationListControls(").substringBefore("private fun DrawerRoundIconButton(")
         val utilities = workspace.substringAfter("private fun DrawerRoundIconButton(").substringBefore("private fun ConversationBatchEditControls(")
         assertTrue(controls.contains("val modeShape = RoundedCornerShape(50)"))
+        assertTrue(controls.contains("centeredControlTextStyle(scaledAppTextUnit(12.sp))"))
+        assertTrue(controls.contains("ForegroundSurface.copy(alpha = 0.88f)"))
+        assertTrue(controls.contains("color = modeSurface"))
         assertTrue(controls.contains(".conversationForegroundShadow(modeShape)"))
         assertTrue(controls.contains("shadowElevation = 0.dp"))
         assertFalse(controls.contains("shadowElevation = 3.dp"))

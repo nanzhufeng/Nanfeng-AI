@@ -7,7 +7,8 @@ test('October models replace old choices in both composer groups', () => {
   const models = desktopComposerModelCandidates(MODEL_SERVICE_PREVIEW_SETTINGS, [], true);
   const daily = models.filter(m => m.tiers.includes('BALANCED')).map(m => m.modelId);
   const deep = models.filter(m => m.tiers.includes('DEEP')).map(m => m.modelId);
-  for (const id of ['CLAUDE_SONNET_5_5', 'GPT_6_LUNA', 'GEMINI_HELIUM']) assert.ok(daily.includes(id), id);
+  for (const id of ['CLAUDE_SONNET_5_6', 'GPT_6_LUNA', 'GEMINI_HELIUM']) assert.ok(daily.includes(id), id);
+  assert.ok(!models.some(m => ['CLAUDE_OPUS_5_5', 'CLAUDE_SONNET_5_5'].includes(m.modelId)));
   assert.ok(!daily.includes('GPT_5_6_TERRA'));
   assert.ok(!daily.includes('GEMINI_3_8_FLASH'));
   assert.equal(compactModelName('google/gemini-3.8-flash'), 'Gemini 3.8');
@@ -17,10 +18,12 @@ test('October models replace old choices in both composer groups', () => {
   assert.ok(!daily.includes('CLAUDE_HAIKU_5_5'));
   assert.equal(compactModelName('anthropic/claude-haiku-5.5'), 'Haiku 5.5');
   assert.equal(deep.indexOf('GPT_6_2_SOL') + 1, deep.indexOf('DEEPSEEK_V4_PRO'));
-  assert.ok(deep.includes('CLAUDE_OPUS_5_5'));
+  assert.ok(deep.includes('CLAUDE_OPUS_5_6'));
   assert.ok(!deep.includes('GPT_5_6_SOL'));
   assert.equal(compactModelName('Claude Opus 5'), 'Opus 5');
   assert.equal(compactModelName('Claude Opus 5.5'), 'Opus 5.5');
+  assert.equal(compactModelName('anthropic/claude-opus-5.6'), 'Opus 5.6');
+  assert.equal(compactModelName('anthropic/claude-sonnet-5.5'), 'Sonnet 5.5');
 });
 
  test('Gemini 4 Neon replaces Argon in the manual OpenRouter deep group', () => {

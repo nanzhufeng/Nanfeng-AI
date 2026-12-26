@@ -20,7 +20,7 @@ class ConversationDrawerEdgeFadeContractsTest {
         assertTrue(edgeFadeSource.contains("0.5f to edgeColor.copy(alpha = 0.76f)"))
         assertTrue(edgeFadeSource.contains("0.75f to edgeColor.copy(alpha = 0.36f)"))
         assertTrue(edgeFadeSource.contains("BottomEdgeFadeOpaqueAlpha = 0.98f"))
-        assertTrue(workspaceSource.contains("Modifier.conversationEdgeGrayFade()"))
+        assertTrue(workspaceSource.contains("Modifier.conversationEdgeGrayFade(edgeColor = ConversationWorkspaceCanvas)"))
         assertFalse(workspaceSource.contains("DrawerContentEdgeGrayFade"))
         assertFalse(workspaceSource.contains("DrawerBottomActionFade"))
         val drawer = workspaceSource.substring(
@@ -67,8 +67,16 @@ class ConversationDrawerEdgeFadeContractsTest {
         assertTrue(drawer.contains("Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(scaledAppIconSize(24.dp)), tint = BodyText"))
         assertTrue(drawer.contains("\"定时任务\","))
         assertFalse(drawer.contains("\"已计划\","))
-        assertTrue(drawer.countOccurrences("fontSize = scaledConversationTextUnit(16.sp)") >= 2)
-        assertTrue(conversationRow.contains("InlineConversationTitle(title = conversation.title, modifier = Modifier.weight(1f), style = titleTextStyle.copy(color = if (selected) AccentOrange else BodyText)"))
+        assertTrue(drawer.countOccurrences("fontSize = scaledConversationTextUnit(ConversationBodyFontSize)") >= 2)
+        val title = conversationRow.substringAfter("InlineConversationTitle(").substringBefore("enabled = !batchEditing")
+        assertTrue(title.contains("title = conversation.title"))
+        assertTrue(title.contains("modifier = Modifier.weight(1f)"))
+        val palette = File("src/main/java/com/nanzhufeng/ai/ui/NanfengAiApp.kt").readText()
+        assertTrue(palette.contains("DrawerConversationTitleText = Color(0xFF151816)"))
+        assertTrue(palette.contains("DrawerConversationTitleText = BodyText"))
+        assertTrue(conversationRow.contains("color = DrawerConversationTitleText"))
+        assertTrue(title.contains("style = titleTextStyle"))
+        assertTrue(conversationRow.contains("selected -> if (glass && translatedPx == 0f) AccentOrangeSoft"))
     }
 
     private fun String.countOccurrences(token: String): Int = split(token).size - 1

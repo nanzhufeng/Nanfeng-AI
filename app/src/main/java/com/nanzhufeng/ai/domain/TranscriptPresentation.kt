@@ -32,6 +32,7 @@ data class TranscriptMessageMetadata(
     val safeErrorCode: String? = null,
     /** Local-only progress copy for an empty, persisted PARTIAL assistant node. */
     val waitingPreview: AssistantWaitingPreview? = null,
+    val retrievalReceipt: RetrievalReceipt? = null,
 ) {
     fun accessibilityLabel(roleLabel: String): String = buildString {
         append(roleLabel)
@@ -81,6 +82,7 @@ class ConversationTranscriptPresentation(
         responseModelAttributions: Map<MessageNodeId, List<AssistantResponseModelAttribution>> = emptyMap(),
         cloudResponseModelUsages: Map<MessageNodeId, List<CloudResponseModelUsage>> = emptyMap(),
         importedFromChatGptZip: Boolean = false,
+        failedRetrievals: Map<MessageNodeId,RetrievalReceipt> = emptyMap(),
     ): List<PresentedTranscriptMessage> {
         val localLineageByInvocation = lineages.associateBy { it.invocationId }
         return renderer.render(path, importedFromChatGptZip).mapIndexed { index, presented ->
@@ -95,7 +97,7 @@ class ConversationTranscriptPresentation(
                     runtimeByMessage[node.id],
                     responseModelAttributions[node.id].orEmpty(),
                     cloudResponseModelUsages[node.id].orEmpty(),
-                ).copy(waitingPreview = waitingPreviewFor(path, node)),
+                ).copy(waitingPreview = waitingPreviewFor(path, node), retrievalReceipt = failedRetrievals[node.id]),
             )
         }
     }

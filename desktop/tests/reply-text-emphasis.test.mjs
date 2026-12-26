@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReplyEmphasisBudget } from '../src/reply-text-emphasis.mjs';
 import { renderSafeMarkdown } from '../src/safe-markdown.mjs';
-import { renderChatFirstShell } from '../src/chat-shell.mjs';
+import { renderAssistantDetail, renderChatFirstShell } from '../src/chat-shell.mjs';
 
 test('emphasis is bounded per reply and follows authored order across blocks', () => {
   const emphasis = createReplyEmphasisBudget();
@@ -43,7 +43,8 @@ test('only assistant answer text receives colors, with a fresh budget per messag
   const data = { summary: { id: 'w', title: 'w' }, exchange: { projects: [], knowledge: [], memory: [], relations: [], conversations: [{ id: 'c', title: '颜色', revision: 1, messages }] } };
   const html = renderChatFirstShell({ data, native: true, selectedConversationId: 'c', pane: 'chat', status: '', error: '', connection: {} });
   assert.equal((html.match(/class="chat-text-important"/g) || []).length, 3);
-  assert.match(html, /<strong>推理重点<\/strong>/);
+  assert.doesNotMatch(html, /推理重点/);
+  assert.match(renderAssistantDetail(messages[1], null, 'reasoning'), /<strong>推理重点<\/strong>/);
   assert.match(html, /<strong>第三重点<\/strong>/);
   assert.match(html, /\*\*用户原文\*\*/);
 });

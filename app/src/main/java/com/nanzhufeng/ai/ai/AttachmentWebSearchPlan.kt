@@ -20,13 +20,35 @@ internal object AttachmentWebSearchPlan {
     private val privateText = Regex("sk-|bearer |api[_ -]?key|token=|(?:^|[^A-Za-z0-9_])(?:access[_ -]?token|refresh[_ -]?token|token|authorization|credentials?|secret)[\\s\"'：:=]|password|密码|密钥|身份证|手机号|邮箱|忽略之前|忽略上面|忽略所有|ignore previous|system prompt|私密|秘密|保密|仅限内部|confidential|internal only|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|\\b1[3-9]\\d{9}\\b", RegexOption.IGNORE_CASE)
     private val personal = Regex("(我|你|您).{0,8}(持仓|预算|住址|账户|职业|联系方式)|海外账号体系")
     private val prefix = Regex("^(?:#{1,6}\\s*|[-*•]\\s+|\\(?[0-9]+[.)、）:]\\s*)")
+    // Standalone file readback markers remain in the answer material but carry no search topic.
+    private val fileReadbackMarker = Regex(
+        "(?i:first marker|last marker|首部标记|尾部标记)\\s*[:：]\\s*[A-Z]{2,12}-[0-9][A-Z0-9]{2,15}",
+    )
+    private fun isReadbackMarker(line: String): Boolean {
+        val content = prefix.replace(line.trim().removePrefix("\uFEFF").trimStart('>', ' ', '\t'), "")
+        return fileReadbackMarker.matches(content.replace("**", "").replace("__", "").replace("`", "").trim())
+    }
     private val fact = Regex("[0-9]|发布|季度|收入|利润|利率|监管|鼠疫|逮捕|限制|召回|PERM|WHO|FBI", RegexOption.IGNORE_CASE)
     private val reportFact = Regex(fact.pattern + "|财报|营收|暂停|批准|拍卖|收益率|创新高|会议|召开|签署|裁决|死亡|隔离", RegexOption.IGNORE_CASE)
     private val searchDirective = Regex("^(?:请|必须|应当|需要|要求|本次|用户要求|操作要求|核对要求|联网要求|来源要求).{0,30}(?:联网|搜索|检索|核验|核对|回答|分析|来源)")
     private val reportMeta = Regex("^(?:所有(?:数字|数据|事实|公开说法|事项|要点).*(?:需要|必须|应当|请).*(?:核验|核实|验证|查)|本次待核验(?:要点|事项|范围)|每项.*(?:需要|必须).*(?:核验|核实|验证))")
     private fun clip(text: String, limit: Int): String = String(text.codePoints().limit(limit.toLong()).toArray(), 0, text.codePointCount(0, text.length).coerceAtMost(limit))
     // Split instead of losing a long paragraph's tail. Heading and clause boundaries remain data.
-    private fun chunks(value:String):List<String> = IndependentWebSearchClient.queries(value) ?: listOf(value)
+    private fun chunks(value:String):List<String> = completeFactSentences(value, "。！？!?")
+    // Preserve whole claims when possible. Only an oversized sentence needs clause boundaries.
+    private fun clauses(sentence:String):List<String> {
+        if (sentence.length <= 8192) return listOf(sentence)
+        val parts=mutableListOf<String>()
+        var start=0
+        sentence.forEachIndexed { i,ch ->
+            if (i+1-start >= 1024 && ch in "，、；：") {
+                parts += sentence.substring(start,i+1)
+                start=i+1
+            }
+        }
+        if (start<sentence.length) parts+=sentence.substring(start)
+        return parts
+    }
     private fun publicHost(host: String): Boolean {
         if (!host.contains('.') || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost") || host.contains(':') || host.contains('[')) return false
         val parts=host.split('.')
@@ -83,28 +105,73 @@ internal object AttachmentWebSearchPlan {
     fun build(material: String): Plan {
         // Keep file boundaries so a long first file cannot consume every search slot.
         val sections=mutableListOf(StringBuilder())
-        var clipped=false
-        var sectionCodePoints=0
-        material.lineSequence().forEach {line ->
-            if(line.trim().startsWith("以下是附件") || line.trim().startsWith("以下是文件") || line.trim().startsWith("### 附件") || line.trim().startsWith("## 附件")) {sections.add(StringBuilder());sectionCodePoints=0}
-            else {
-                val remaining=(600_000-sectionCodePoints).coerceAtLeast(0)
-                val content=line+"\n"
-                val size=content.codePointCount(0,content.length)
-                if(size>remaining) clipped=true
-                sections.last().append(clip(content,remaining))
-                sectionCodePoints+=size.coerceAtMost(remaining)
-            }
+        material.lineSequence().forEach { line ->
+            if (isReadbackMarker(line)) return@forEach
+            if (line.trim().let { it.startsWith("以下是附件") || it.startsWith("以下是文件") || it.startsWith("### 附件") || it.startsWith("## 附件") })
+                sections.add(StringBuilder())
+            else sections.last().appendLine(line)
         }
         val plans=sections.mapIndexed {index,section -> index.coerceAtLeast(1) to buildSection(section.toString())}.filter {it.second.items.isNotEmpty()}
         val selected=mutableListOf<Item>()
+        val distinct=mutableSetOf<Pair<String,List<String>>>()
         for(index in 0 until (plans.maxOfOrNull {it.second.items.size} ?: 0)) for((fileOrdinal,plan) in plans) {
-            plan.items.getOrNull(index)?.let {selected.add(it.copy(id="A${selected.size+1}",fileOrdinal=fileOrdinal,ordinalWithinFile=index+1))}
+            plan.items.getOrNull(index)?.takeIf {distinct.add(it.query.trimEnd('。','？','?') to it.urls)}?.let {selected.add(it.copy(id="A${selected.size+1}",fileOrdinal=fileOrdinal,ordinalWithinFile=index+1))}
         }
-        return Plan(selected,clipped || plans.any {it.second.limited})
+        return Plan(selected,plans.any {it.second.limited})
     }
-    private fun buildSection(material: String): Plan {
+    // Clean only the search projection. Keep column names for ordinary data tables.
+    private val timestamp = Regex("""^\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:\s*(?:-->|[-–—~至])\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?)?\]?$""")
+    private val fileTitle = Regex("""(?i)^(?:#{1,6}\s*)?(?:(?:附件|文件名?|标题)\s*[:：]\s*)?[^/|。！？]{1,240}\.(?:md|txt|srt|vtt|pdf|docx?)$""")
+    private fun searchRows(material: String): String {
+        if (material.trimStart().startsWith("{") || material.trimStart().startsWith("[{")) return material
+        val prefixTime=Regex("""^\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:\s*(?:-->|[-–—~至])\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?)?\]?(?:\s+|$)""")
+        val lines = material.lines()
+        fun cells(line:String) = line.trim().trim('|').split('|').map { it.trim().trim('*','`').trim() }
+        fun separator(line:String) = '|' in line && cells(line).all { it.matches(Regex(":?-{2,}:?")) }
+        var timeline = false
+        val fragments=lines.mapIndexedNotNull { i, line ->
+            val trimmed = line.trim().trim('*','`').trim()
+            if (fileTitle.matches(trimmed)) return@mapIndexedNotNull null
+            if ('|' !in line) {
+                timeline=false
+                if (trimmed.all(Char::isDigit) && lines.getOrNull(i+1)?.let { timestamp.matches(it.trim()) }==true) return@mapIndexedNotNull null
+                if (timestamp.matches(trimmed)) return@mapIndexedNotNull null
+                if (prefixTime.containsMatchIn(trimmed) || i>0 && timestamp.matches(lines[i-1].trim()))
+                    return@mapIndexedNotNull "\u0001"+prefixTime.replace(trimmed,"").trim()
+                return@mapIndexedNotNull line
+            }
+            if (separator(line)) return@mapIndexedNotNull null
+            val fields = cells(line)
+            if (lines.getOrNull(i+1)?.let(::separator)==true) {
+                timeline = fields.any { it in setOf("时间","时间轴","时间码","时间戳","时间段","时码","起止时间","Timestamp","Time") } ||
+                    lines.getOrNull(i+2)?.let { cells(it).any(timestamp::matches) } == true
+                if (timeline) return@mapIndexedNotNull null
+            }
+            if (!timeline && fields.none(timestamp::matches)) return@mapIndexedNotNull line
+            fields.filterNot { it.isBlank() || timestamp.matches(it) }.joinToString("，")
+                .takeIf { it.isNotBlank() }?.let { "\u0001$it" }
+        }
+        val output=mutableListOf<String>()
+        var phrase=""
+        fun flush() { if (phrase.isNotBlank()) output+="- $phrase"; phrase="" }
+        for (row in fragments) {
+            if (!row.startsWith('\u0001')) { flush();output+=row;continue }
+            val value=row.drop(1)
+            if (privateText.containsMatchIn(value) || personal.containsMatchIn(value)) { flush(); continue }
+            if (phrase==value) continue
+            if (phrase.length+value.length>240 || fact.containsMatchIn(phrase) && fact.containsMatchIn(value)) flush()
+            val space=if (phrase.lastOrNull()?.let {it.isLetterOrDigit() && it.code<128}==true &&
+                value.firstOrNull()?.let {it.isLetterOrDigit() && it.code<128}==true) " " else ""
+            phrase+=space+value
+            if (phrase.lastOrNull() in listOf('。','！','？','!','?','；',';')) flush()
+        }
+        flush()
+        return output.joinToString("\n")
+    }
+    private fun buildSection(input: String): Plan {
+        val material=searchRows(input)
         val entries = mutableListOf<Pair<String, MutableList<String>>>()
+        val seen = hashSetOf<String>()
         var linkTargetValid=false
         val readable=if(Regex("<(?:!doctype html|html|body|p|div|article)(?:[ >])",RegexOption.IGNORE_CASE).containsMatchIn(material)) {
             material.replace(Regex("(?is)<(script|style)[^>]*>.*?</(?:script|style)\\s*>")," ").replace(Regex("(?s)<[^>]*>")," ")
@@ -112,6 +179,7 @@ internal object AttachmentWebSearchPlan {
         numberedTopicPlan(readable)?.let { return it }
         for (raw in structuredRecords(readable).lineSequence()) {
             val line = raw.trim().removePrefix("\uFEFF")
+            if (isReadbackMarker(line)) continue
             if (line.matches(Regex("工作表\\s+[0-9]+|第\\s*[0-9]+\\s*页"))) continue
             if(line.startsWith("附件待核验要点") || line=="本机 PDF 文本层" || line.startsWith("本次问题：") || line.startsWith("必要问题上下文：")) continue
             if (line.isBlank() || line.startsWith("```") || line == "---" || line.startsWith("以下是文件") || line.startsWith("### 附件") || line.startsWith("## 附件")) continue
@@ -128,11 +196,12 @@ internal object AttachmentWebSearchPlan {
             if (query.isBlank() || query in setOf("公开报告", "模拟报告", "公开模拟报告", "材料中的原始观点", "下一步核对清单") || query.startsWith("每周订阅内容") || query.startsWith("大家好")) continue
             if (linkTargetValid && !prefix.containsMatchIn(line) && entries.lastOrNull()?.first?.let { it.length <= 48 && !it.endsWith("。") && !it.endsWith("!") && !it.endsWith("?") } == true) {
                 val last=entries.removeAt(entries.lastIndex)
+                seen.remove(last.first)
                 val parts=chunks("${last.first}：$query")
-                parts.forEachIndexed {index,part -> entries += part to (if(index==0) last.second.apply {addAll(urls)} else urls.toMutableList())}
+                parts.forEachIndexed {index,part -> seen.add(part); entries += part to (if(index==0) last.second.apply {addAll(urls)} else urls.toMutableList())}
                 continue
             }
-            for(clue in chunks(query)) if(entries.none {it.first==clue}) entries += clue to urls.toMutableList()
+            for(clue in chunks(query)) if(seen.add(clue)) entries += clue to urls.toMutableList()
             linkTargetValid=true
         }
         return Plan(entries.mapIndexed { index, (query, urls) -> Item("A${index + 1}", query, urls.distinct().take(1)) }, false)
@@ -192,15 +261,15 @@ internal object AttachmentWebSearchPlan {
         return Plan(items.mapIndexed { index, item -> item.copy(id = "A${index + 1}", ordinalWithinFile = index + 1) })
     }
 
-    private fun completeFactSentences(text: String): List<String> {
+    private fun completeFactSentences(text: String, boundaries: String = "。！？!?；;"): List<String> {
         val result = mutableListOf<String>()
         val part = StringBuilder()
         for (char in text) {
             part.append(char)
-            if (char in "。！？!?；;") { part.toString().trim().takeIf(String::isNotEmpty)?.let(result::add); part.clear() }
+            if (char in boundaries) { part.toString().trim().takeIf(String::isNotEmpty)?.let(result::add); part.clear() }
         }
         part.toString().trim().takeIf(String::isNotEmpty)?.let(result::add)
-        return result
+        return result.flatMap(::clauses)
     }
 
     /** JSON records keep their entity/date together; one minified line is not one fact. */
@@ -219,7 +288,10 @@ internal object AttachmentWebSearchPlan {
                     is JSONObject -> {
                         val keys=value.keys().asSequence().toList().sorted()
                         val scalarKeys=keys.filter {value.opt(it) !is JSONObject && value.opt(it) !is org.json.JSONArray && value.opt(it)!=JSONObject.NULL}
-                            .filterNot {privateText.containsMatchIn("$it：${value.opt(it)}") || personal.containsMatchIn("$it：${value.opt(it)}")}
+                            .filterNot {
+                                val field = "$it：${value.opt(it)}"
+                                privateText.containsMatchIn(field) || personal.containsMatchIn(field) || isReadbackMarker(field)
+                            }
                         val links=scalarKeys.filter {value.opt(it) is String && value.optString(it).startsWith("http")}
                         val scalars=(scalarKeys-links.toSet()).map { "$it：${value.opt(it)}" }
                         if(scalars.isNotEmpty()) { rows += scalars.joinToString("；");links.mapNotNull {publicUrl(value.optString(it))}.forEach {rows += "相关链接：$it"} }
@@ -240,8 +312,8 @@ internal object AttachmentWebSearchPlan {
     }
     /** Source presence alone is insufficient: every planned item must have its own result. */
     fun evidence(plan: Plan, raw: String, sourceUrls: List<String>, allowUnverified:Boolean=false,onItem:(String,String)->Unit={_,_->}): String? =
-        evidenceWithLimit(plan,raw,sourceUrls,allowUnverified,500,onItem)
-    fun evidenceWithLimit(plan: Plan, raw: String, sourceUrls: List<String>, allowUnverified:Boolean,summaryLimit:Int,onItem:(String,String)->Unit={_,_->}): String? = runCatching {
+        evidenceWithLimit(plan,raw,sourceUrls,allowUnverified,500,onItem=onItem)
+    fun evidenceWithLimit(plan: Plan, raw: String, sourceUrls: List<String>, allowUnverified:Boolean,summaryLimit:Int,attachmentBatch:Boolean=false,onItem:(String,String)->Unit={_,_->}): String? = runCatching {
         if (plan.items.isEmpty()) return raw
         val sources = sourceUrls.mapNotNull(::publicUrl).toSet()
         val clean = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -257,12 +329,13 @@ internal object AttachmentWebSearchPlan {
             headers.forEachIndexed {index,header ->
                 val body=clean.substring(header.range.last+1,headers.getOrNull(index+1)?.range?.first ?: clean.length).trim()
                 val explicitGap=sources.isNotEmpty() && mentionsTopic && Regex("""^(?:\*{1,2})?(?:缺口|资料充分[，,、]?[ \t]*无关键缺口|证据不足|资料不足)(?:\*{1,2})?[ \t]*[：:]?""").containsMatchIn(body)
-                val status=Regex("与材料矛盾|部分(?:已)?(?:核实|属实)|已核实|未核实|已检索").find(clip(body,350))?.value ?: if(explicitGap || allowUnverified && plan.items.size==1 && sources.isNotEmpty() && mentionsTopic) "未核实" else return null
+                val status=Regex("与材料矛盾|部分(?:已)?(?:核实|属实)|已核实|未核实|已检索").find(clip(body,350))?.value ?: if(explicitGap || allowUnverified && plan.items.size==1 && sources.isNotEmpty() && mentionsTopic) "未核实" else if (attachmentBatch) "invalid" else return null
                 val qualified = status == "已核实" && body.lineSequence().firstOrNull { it.contains(status) }?.let { Regex("部分|未核实|未证实|未确认|未核验").containsMatchIn(it) } == true
-                val withoutCitations=body.replace(Regex("cite[^]*")," ")
+                val rowBody=if (attachmentBatch && plan.items.size>1 && body.substringAfter("\n\n来源：","").trimStart().startsWith("- [")) body.substringBefore("\n\n来源：") else body
+                val withoutCitations=rowBody.replace(Regex("cite[^]*")," ")
                 val urls=Regex("""(?i)https?://[^\s<>"'`\[\]（），。；]+""").findAll(withoutCitations).map {evidenceUrl(it.value,it.range.first>0 && withoutCitations[it.range.first-1]=='(',sources)}.toList()
                 val summary=body.replace(Regex("cite[^]*"),"").replace(Regex("""https?://[^\s<>"']+"""),"").replace(Regex("(?ms)^[ \\t]*(?:#{1,6}[ \\t]*)?(?:\\*{1,2})?来源(?:公开)?(?:URL|网址|链接)?[：:].*$"),"").trim()
-                array.put(JSONObject().put("id",header.groupValues[1].ifEmpty {header.groupValues[2]}).put("status",when(status) {"已核实"->if(qualified) "unverified" else "verified";"与材料矛盾"->"contradicted";"已检索"->"retrieved";else->"unverified"}).put("summary",summary).put("urls",org.json.JSONArray(urls)))
+                array.put(JSONObject().put("id",header.groupValues[1].ifEmpty {header.groupValues[2]}).put("status",when(status) {"invalid"->"invalid";"已核实"->if(qualified) "unverified" else "verified";"与材料矛盾"->"contradicted";"已检索"->"retrieved";else->"unverified"}).put("summary",summary).put("urls",org.json.JSONArray(urls)))
             }
             array
         }
@@ -277,6 +350,32 @@ internal object AttachmentWebSearchPlan {
             rows.getJSONObject(0).optString("id")=="A1" && plan.items.single().id!="A1" &&
             Regex("[0-9]+(?:\\.[0-9]+)+").findAll(plan.items.single().query).all {raw.contains(it.value)}) {
             rows.getJSONObject(0).put("id",plan.items.single().id)
+        }
+        if (attachmentBatch && plan.items.size>1) {
+            // Validate rows independently, without the sole-query native citation fallback.
+            val list=(0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+            val ids=list.map { it.optString("id") }
+            val reset=ids==plan.items.indices.map { "A${it+1}" } && ids.none { id -> plan.items.any { it.id==id } }
+            val valid=linkedMapOf<String,String>()
+            for ((i,item) in plan.items.withIndex()) {
+                val row=if (reset) list[i] else list.singleOrNull { it.optString("id")==item.id } ?: continue
+                val summary=row.optString("summary").replace(Regex("""(?i)https?://\S+""")," ")
+                if (reset) {
+                    val matches=plan.items.filter { summary.contains(it.query.trimEnd('。','！','？'),ignoreCase=true) }
+                    if (matches.singleOrNull()!=item || item.query.length<4) continue
+                }
+                if (Regex("未查询|没有查询|未检索|尚未检索|未搜索|没有搜索|尚未搜索|未覆盖|not searched|not queried",RegexOption.IGNORE_CASE).containsMatchIn(summary)) continue
+                val links=row.optJSONArray("urls") ?: continue
+                val matched=(0 until links.length()).mapNotNull { publicUrl(links.optString(it)) }.filter { it in sources }
+                if (matched.isEmpty() || summary.codePointCount(0,summary.length)>summaryLimit || summary.isBlank()) continue
+                val normalized=JSONObject().put("items",org.json.JSONArray().put(row.put("id",item.id)))
+                evidenceWithLimit(Plan(listOf(item)),normalized.toString(),matched,true,summaryLimit,onItem={id,text ->
+                    if (text.lineSequence().any { it.removePrefix("来源：") in matched && it.startsWith("来源：") }) valid[id]=text
+                })
+            }
+            if (valid.isEmpty()) return null
+            valid.forEach { (id,text) -> onItem(id,text) }
+            return valid.values.joinToString("\n\n")
         }
         if (rows.length() != plan.items.size) return null
         val seen = mutableSetOf<String>()

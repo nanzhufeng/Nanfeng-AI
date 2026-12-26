@@ -39,6 +39,8 @@ class ContractConsistencyTests(unittest.TestCase):
             self.assertTrue(any('known active semantic drift' in e for e in AUDIT.audit(ROOT)['errors']))
     def test_post_delivery_stale_current_obligations_are_rejected(self):
         cases = [
+            ('C12_MODEL_NETWORK_PARITY_CONTRACT.md', '整项任务最多48次检索调用。'),
+            ('C12_MODEL_NETWORK_PARITY_CONTRACT.md', '多项缺证要转成单项查询。'),
             ('RELAYCORE_MODEL_CURRENT_CONTRACT.md', '模型选择与发送入口简洁披露实际Luna接收方及费用。'),
             ('C12_MODEL_NETWORK_PARITY_CONTRACT.md', 'RC辅助检索才归属GPT分组。'),
             ('P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md', '180个Unicode码点是单段拆分粒度。'),

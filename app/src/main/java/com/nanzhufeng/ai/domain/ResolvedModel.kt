@@ -146,8 +146,8 @@ class UnifiedModelResolver(
  */
 private object OpenRouterColdStartTextFallback {
     private val ids = mapOf(
-        ModelPresetId.CLAUDE_OPUS_5_5 to "anthropic/claude-opus-5.5",
-        ModelPresetId.CLAUDE_SONNET_5_5 to "anthropic/claude-sonnet-5.5",
+        ModelPresetId.CLAUDE_OPUS_5_6 to "anthropic/claude-opus-5.6",
+        ModelPresetId.CLAUDE_SONNET_5_6 to "anthropic/claude-sonnet-5.6",
         ModelPresetId.GPT_6_1_SOL to "openai/gpt-6.1-sol",
         ModelPresetId.GPT_6_2_SOL to "openai/gpt-6.2-sol",
         ModelPresetId.GPT_6_1_TERRA to "openai/gpt-6.1-terra",

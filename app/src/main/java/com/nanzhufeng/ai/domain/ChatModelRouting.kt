@@ -33,7 +33,7 @@ object ComposerModelRoutingCatalog {
     private const val LEGACY_GROK_4_6_HIGH_ID = "logical:deep:grok-4.6-high"
     val auto = ComposerModelChoice("${PREFIX}auto", ComposerModelSlot.AUTO, "自动", listOf(ModelPresetId.DEEPSEEK_V4_FLASH))
     val daily = listOf(
-        ComposerModelChoice("${PREFIX}daily:claude-sonnet", ComposerModelSlot.DAILY, "Claude Sonnet 5.5", listOf(ModelPresetId.CLAUDE_SONNET_5_5)),
+        ComposerModelChoice("${PREFIX}daily:claude-sonnet", ComposerModelSlot.DAILY, "Claude Sonnet 5.6", listOf(ModelPresetId.CLAUDE_SONNET_5_6)),
         ComposerModelChoice("${PREFIX}daily:deepseek-flash", ComposerModelSlot.DAILY, "DeepSeek V4.1 Flash", listOf(ModelPresetId.DEEPSEEK_V4_FLASH)),
         ComposerModelChoice("${PREFIX}daily:gpt-6.1-terra", ComposerModelSlot.DAILY, "GPT-6.1 Terra", listOf(ModelPresetId.GPT_6_1_TERRA)),
         ComposerModelChoice("${PREFIX}daily:gpt-luna", ComposerModelSlot.DAILY, "GPT-6 Luna", listOf(ModelPresetId.GPT_6_LUNA)),
@@ -46,7 +46,7 @@ object ComposerModelRoutingCatalog {
     val dailyDeepSeekFlash: ComposerModelChoice
         get() = daily.single { it.id == "${PREFIX}daily:deepseek-flash" }
     val deep = listOf(
-        ComposerModelChoice("${PREFIX}deep:claude-opus", ComposerModelSlot.DEEP, "Claude Opus 5.5", listOf(ModelPresetId.CLAUDE_OPUS_5_5)),
+        ComposerModelChoice("${PREFIX}deep:claude-opus", ComposerModelSlot.DEEP, "Claude Opus 5.6", listOf(ModelPresetId.CLAUDE_OPUS_5_6)),
         ComposerModelChoice("${PREFIX}deep:gpt-sol", ComposerModelSlot.DEEP, "GPT-6.2 Sol", listOf(ModelPresetId.GPT_6_2_SOL)),
         ComposerModelChoice("${PREFIX}deep:deepseek-pro", ComposerModelSlot.DEEP, "DeepSeek V4 Pro", listOf(ModelPresetId.DEEPSEEK_V4_PRO)),
         ComposerModelChoice("${PREFIX}deep:muse-wonder", ComposerModelSlot.DEEP, "Muse Wonder", listOf(ModelPresetId.MUSE_WONDER)),

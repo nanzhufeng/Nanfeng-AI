@@ -685,8 +685,8 @@ class ProviderAdapterContractsTest {
     @Test fun `new Claude API bodies use requested effort for explicit and web requests`() {
         val adapter = OpenRouterChatAdapter()
         for ((preset, apiId, effort) in listOf(
-            Triple(com.nanzhufeng.ai.domain.ModelPresetId.CLAUDE_OPUS_5_5, "anthropic/claude-opus-5.5", "medium"),
-            Triple(com.nanzhufeng.ai.domain.ModelPresetId.CLAUDE_SONNET_5_5, "anthropic/claude-sonnet-5.5", "high"),
+            Triple(com.nanzhufeng.ai.domain.ModelPresetId.CLAUDE_OPUS_5_6, "anthropic/claude-opus-5.6", "medium"),
+            Triple(com.nanzhufeng.ai.domain.ModelPresetId.CLAUDE_SONNET_5_6, "anthropic/claude-sonnet-5.6", "high"),
             Triple(com.nanzhufeng.ai.domain.ModelPresetId.GPT_6_2_SOL, "openai/gpt-6.2-sol", "high"),
         )) {
             val resolved = model().copy(providerId = com.nanzhufeng.ai.domain.ProviderId.OPENROUTER, modelId = apiId)

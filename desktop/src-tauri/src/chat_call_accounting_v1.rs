@@ -81,6 +81,8 @@ pub fn estimate(id:&str, display:&str, input:Option<i64>, output:Option<i64>, ca
             else if peak {(0.44,1.32,0.014,"deepseek-peak-2026-08-v2")}else{(0.22,0.66,0.007,"deepseek-off-peak-2026-08-v2")};
             (a,b,Some(c),"USD",v.into())
         }
+        "anthropic/claude-opus-5.6" => (4.,20.,Some(0.2),"USD","openrouter-public-prices-2026-12-22-v1".into()),
+        "anthropic/claude-sonnet-5.6" => (2.,10.,Some(0.1),"USD","openrouter-public-prices-2026-12-22-v1".into()),
         "glm-5.3" if at>=1793351790000 => (8.,28.,Some(2.),"CNY","zhipu-glm-5.3-observed-2026-10-30-v1".into()),
         "glm-5.3-flash"=>if at<1788192000000 {(0.4,1.4,Some(0.115),"CNY","zhipu-glm-5.3-flash-promo-2026-08-v1".into())}else{(0.8,2.8,Some(0.23),"CNY","zhipu-glm-5.3-flash-standard-2026-08-v1".into())},
         _=>{

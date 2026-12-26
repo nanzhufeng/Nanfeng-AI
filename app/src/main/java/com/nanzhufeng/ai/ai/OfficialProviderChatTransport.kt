@@ -42,6 +42,11 @@ data class ProviderChatRequest(
     /** Derived from the resolved model output ceiling; never a fixed UI text-truncation limit. */
     val maxResponseBytes: Int = ProviderResponseByteBudget.DEFAULT_BYTES,
     val cancellation: ProviderChatCancellation? = null,
+    val onTransportStage: ((ProviderTransportStage, Int?) -> Unit)? = null,
+    val requireStreamTerminal: Boolean = false,
+    /** Retrieval only. The accounting projection never carries generated content or sources. */
+    val onStreamAccounting: ((ProviderChatOutcome.StreamedResponse) -> Unit)? = null,
+    val onDecodedResponse: ((ProviderChatOutcome) -> Unit)? = null,
 ) {
     init {
         require(readTimeoutMillis in 1_000..300_000)
@@ -183,20 +188,29 @@ data class ProviderSseEvent(
 enum class ProviderStreamTerminal { COMPLETED, INCOMPLETE, FAILED }
 
 /** Cancels one in-flight request without retaining headers, body, or response content. */
-class ProviderChatCancellation {
+class ProviderChatCancellation(private val parent: ProviderChatCancellation? = null) {
     private val cancelled = AtomicBoolean(false)
-    @Volatile private var connection: HttpsURLConnection? = null
+    private val connection = java.util.concurrent.atomic.AtomicReference<HttpsURLConnection>()
 
     fun cancel() {
-        if (cancelled.compareAndSet(false, true)) connection?.disconnect()
+        stop()?.disconnect()
     }
+
+    internal fun stop(): HttpsURLConnection? =
+        if (cancelled.compareAndSet(false, true)) connection.getAndSet(null) else null
 
     internal fun attach(connection: HttpsURLConnection) {
-        this.connection = connection
-        if (cancelled.get()) connection.disconnect()
+        this.connection.set(connection)
+        parent?.attach(connection)
+        if (isCancelled()) connection.disconnect()
     }
 
-    fun isCancelled(): Boolean = cancelled.get()
+    internal fun detach(connection: HttpsURLConnection) {
+        this.connection.compareAndSet(connection, null)
+        parent?.detach(connection)
+    }
+
+    fun isCancelled(): Boolean = cancelled.get() || parent?.isCancelled() == true
 }
 
 sealed interface ProviderChatOutcome {
@@ -267,7 +281,12 @@ class OfficialProviderChatTransport(
         var bodyStarted = false
         var stage = ProviderTransportStage.OPEN_REQUEST
         var responseStatus: Int? = null
+        fun entering(next: ProviderTransportStage) {
+            stage = next
+            request.onTransportStage?.invoke(next, responseStatus)
+        }
         return runCatching {
+        entering(ProviderTransportStage.OPEN_REQUEST)
         val requestBody = request.effectiveBody()
         val connection = openConnection(request.endpoint).apply {
             requestMethod = "POST"
@@ -291,41 +310,50 @@ class OfficialProviderChatTransport(
                 connection.setRequestProperty("anthropic-version", "2023-06-01")
             }
             connection.outputStream.use {
-                stage = ProviderTransportStage.REQUEST_BODY
+                entering(ProviderTransportStage.REQUEST_BODY)
+                if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
                 bodyStarted = true
                 requestBody.writeTo(it)
             }
             if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
-            stage = ProviderTransportStage.RESPONSE_HEADERS
+            entering(ProviderTransportStage.RESPONSE_HEADERS)
             val status = connection.responseCode
             responseStatus = status.takeIf { it in 100..599 }
             if (status in 200..299) invokeLocalCallback(request.onAccepted)
-            stage = ProviderTransportStage.RESPONSE_BODY
+            entering(ProviderTransportStage.RESPONSE_BODY)
             if (status in 200..299 && request.expectsStream) {
                 val stream = connection.inputStream
                 var closeFailure: IOException? = null
-                val streamed = try {
-                    ProviderSseDecoder.read(
+                val streamed: ProviderSseDecoder.Result
+                val response: ProviderChatOutcome.StreamedResponse
+                try {
+                    streamed = ProviderSseDecoder.read(
                         stream,
                         { delta -> invokeLocalCallback { request.onTextDelta(delta) } },
                         request.streamEventDecoder,
                         request.streamTextMode,
                         request.maxResponseBytes,
                         request.maxStreamDurationMillis,
+                        requireTerminal = request.requireStreamTerminal,
+                        accountingStatus = status,
+                        onAccounting = request.onStreamAccounting,
                     )
+                    if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
+                    response = ProviderChatOutcome.StreamedResponse(
+                        status, streamed.text, streamed.reasoning, streamed.inputTokens, streamed.outputTokens,
+                        streamed.reportedProviderCost, streamed.toolCallEncountered, streamed.toolCalls,
+                        streamed.cachedInputTokens, streamed.reasoningTokens, webSources = streamed.webSources,
+                        webSearchPerformed = streamed.webSearchPerformed, finishReason = streamed.finishReason,
+                        returnedModelId = streamed.returnedModelId,
+                    )
+                    if (streamed.readFailure == null && streamed.finishReason != null && streamed.finishReason != "MISSING_COMPLETION") {
+                        request.onDecodedResponse?.invoke(response)
+                    }
                 } finally {
-                    // Closing a consumed response must not replace its parsed result (or the
-                    // primary read failure). This layer alone owns the input stream.
+                    entering(ProviderTransportStage.RESPONSE_CLOSE)
                     try { stream.close() } catch (error: IOException) { closeFailure = error }
                 }
                 if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
-                val response = ProviderChatOutcome.StreamedResponse(
-                    status, streamed.text, streamed.reasoning, streamed.inputTokens, streamed.outputTokens, streamed.reportedProviderCost, streamed.toolCallEncountered, streamed.toolCalls, streamed.cachedInputTokens, streamed.reasoningTokens,
-                    webSources = streamed.webSources,
-                    webSearchPerformed = streamed.webSearchPerformed,
-                    finishReason = streamed.finishReason,
-                    returnedModelId = streamed.returnedModelId,
-                )
                 // Only a parsed protocol terminal makes a cleanup failure irrelevant.
                 // A partial answer plus a close error must remain UNKNOWN.
                 val hasTerminal = streamed.finishReason != null && streamed.finishReason != "MISSING_COMPLETION"
@@ -339,16 +367,19 @@ class OfficialProviderChatTransport(
                 )
             }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = try { stream?.readAtMost(request.maxResponseBytes) } finally {
-                // A fully read HTTP body belongs to the adapter even if cleanup fails.
-                // If reading throws, keep that primary error instead of replacing it.
+            try {
+                val body = stream?.readAtMost(request.maxResponseBytes)
+                if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
+                val response = if (stream != null && body == null) ProviderChatOutcome.ResponseTooLarge
+                    else ProviderChatOutcome.HttpResponse(status, body?.toString(Charsets.UTF_8).orEmpty())
+                request.onDecodedResponse?.invoke(response)
+                response
+            } finally {
+                // Only a fully read response may be handed off before cleanup.
                 try { stream?.close() } catch (_: IOException) { }
             }
-            if (request.cancellation?.isCancelled() == true) return ProviderChatOutcome.Cancelled
-            if (stream != null && body == null) return ProviderChatOutcome.ResponseTooLarge
-            ProviderChatOutcome.HttpResponse(status, body?.toString(Charsets.UTF_8).orEmpty())
         } finally {
-            connection.disconnect()
+            try { connection.disconnect() } finally { request.cancellation?.detach(connection) }
         }
     }.getOrElse { error ->
         // Local persistence/progress callbacks belong to the execution owner. Mapping their
@@ -364,7 +395,7 @@ class OfficialProviderChatTransport(
             // certificate validation/protocol errors. TLS verification stays untouched.
             reconnectBeforeBody && !bodyStarted && transientTlsDisconnect(error) ->
                 executeAttempt(request, credential, reconnectBeforeBody = false)
-            error is SocketTimeoutException -> ProviderChatOutcome.TimedOut
+            error is SocketTimeoutException && request.onTransportStage == null -> ProviderChatOutcome.TimedOut
             error is ProviderResponseTooLargeException -> ProviderChatOutcome.ResponseTooLarge
             else -> ProviderChatOutcome.NetworkFailure(classifyProviderNetworkFailure(error),
                 error.javaClass.simpleName.takeIf { it.matches(Regex("[A-Za-z0-9_]{1,80}")) },
@@ -420,6 +451,9 @@ internal object ProviderSseDecoder {
         textMode: ProviderStreamTextMode = ProviderStreamTextMode.IMMEDIATE,
         maxResponseBytes: Int = ProviderResponseByteBudget.DEFAULT_BYTES,
         maxDurationMillis: Int = DEFAULT_MAX_STREAM_DURATION_MS,
+        requireTerminal: Boolean = false,
+        accountingStatus: Int? = null,
+        onAccounting: ((ProviderChatOutcome.StreamedResponse) -> Unit)? = null,
         nanoTime: () -> Long = System::nanoTime,
     ): Result {
         var inputTokens: Long? = null
@@ -474,6 +508,15 @@ internal object ProviderSseDecoder {
                     event.reasoningTokens?.let { reasoningTokens = it }
                     event.reportedProviderCost?.let { reportedProviderCost = it }
                     event.returnedModelId?.let { returnedModelId = if (returnedModelId == null || returnedModelId == it) it else "inconsistent-response-model" }
+                    if (onAccounting != null && accountingStatus != null &&
+                        (event.inputTokens != null || event.outputTokens != null || event.cachedInputTokens != null ||
+                            event.reasoningTokens != null || event.reportedProviderCost != null || event.returnedModelId != null)) {
+                        onAccounting(ProviderChatOutcome.StreamedResponse(
+                            accountingStatus, "", null, inputTokens, outputTokens, reportedProviderCost, false,
+                            cachedInputTokens = cachedInputTokens, reasoningTokens = reasoningTokens,
+                            returnedModelId = returnedModelId, finishReason = "MISSING_COMPLETION",
+                        ))
+                    }
                     toolCallEncountered = toolCallEncountered || event.toolCallEncountered
                     event.toolCallDeltas.forEach { delta ->
                         val pending = pendingToolCalls.getOrPut(delta.index) { PendingToolCall() }
@@ -532,6 +575,8 @@ internal object ProviderSseDecoder {
             textMode == ProviderStreamTextMode.COMPLETIONS_API -> if (terminal == ProviderStreamTerminal.COMPLETED || done) "COMPLETED" else "MISSING_COMPLETION"
             terminal == ProviderStreamTerminal.COMPLETED && requiresNativeWebSources && webSources.isEmpty() -> "FAILED"
             terminal == ProviderStreamTerminal.COMPLETED -> "COMPLETED"
+            requireTerminal && textMode in setOf(ProviderStreamTextMode.IMMEDIATE, ProviderStreamTextMode.FILTER_QWEN_WEB_SEARCH) ->
+                if (done) "COMPLETED" else "MISSING_COMPLETION"
             // Preserve an explicit stop terminal in ordinary chat too; strict readers consume it.
             textMode !in setOf(ProviderStreamTextMode.RESPONSES_API, ProviderStreamTextMode.MESSAGES_API, ProviderStreamTextMode.MESSAGES_SEARCH_API) -> null
             else -> "MISSING_COMPLETION"

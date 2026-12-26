@@ -64,7 +64,7 @@ class ConversationSearchAttachmentPreviewUiContractsTest {
         assertTrue(actionPopup.countOccurrences("Modifier.size(20.dp)") == 2)
         val deleteConfirmation = workspace.substring(
             workspace.indexOf("confirmingSearchAttachmentDelete?.let"),
-            workspace.indexOf("// Register after ModalNavigationDrawer"),
+            workspace.indexOf("if (drawerState.isOpen) BackHandler"),
         )
         assertTrue(deleteConfirmation.contains("containerColor = MaterialTheme.colorScheme.primary"))
         assertTrue(deleteConfirmation.contains("contentColor = MaterialTheme.colorScheme.onPrimary"))
@@ -80,9 +80,11 @@ class ConversationSearchAttachmentPreviewUiContractsTest {
         assertTrue(workspace.contains("awaitEachGesture {"))
         assertTrue(workspace.contains("awaitFirstDown(requireUnconsumed = false)"))
         assertTrue(workspace.contains("val ScreenEdgeGestureWidth = 24.dp"))
-        assertTrue(workspace.contains("down.position.x <= edgeWidthPx -> 1"))
-        assertTrue(workspace.contains("down.position.x >= size.width - edgeWidthPx -> -1"))
-        assertTrue(workspace.contains("horizontalDistancePx * direction >= returnThresholdPx"))
+        val returnSwipe = workspace.substringAfter("private fun Modifier.searchAttachmentReturnSwipe")
+            .substringBefore("@Composable")
+        assertTrue(returnSwipe.contains("if (down.position.x < size.width - edgeWidthPx) return@awaitEachGesture"))
+        assertTrue(returnSwipe.contains("-horizontalDistancePx >= returnThresholdPx"))
+        assertFalse(returnSwipe.contains("down.position.x <= edgeWidthPx"))
         assertTrue(workspace.contains("BackHandler(onBack = ::returnToSearchAfterSearchOpen)"))
         assertTrue(workspace.contains("searchPageVisible = true"))
         assertTrue(viewModel.contains("fun openSearchAttachment(reference: ConversationAttachmentReference)"))

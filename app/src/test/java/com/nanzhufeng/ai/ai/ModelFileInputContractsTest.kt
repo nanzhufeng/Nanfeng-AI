@@ -11,7 +11,7 @@ class ModelFileInputContractsTest {
     @Test fun `every provider receives complete unicode file once beyond preview length`() {
         val body = "# 完整文件🙂\r\n" + "完整行🙂\n".repeat(1000) + "RC-FILE-TAIL-816"
         val file = ChatAttachment(ChatAttachmentKind.FILE,"text/markdown","report.md",body.toByteArray())
-        val cases=listOf(ProviderId.OPENROUTER to "anthropic/claude-opus-5.5", ProviderId.DEEPSEEK to "deepseek-flash",
+        val cases=listOf(ProviderId.OPENROUTER to "anthropic/claude-opus-5.6", ProviderId.DEEPSEEK to "deepseek-flash",
             ProviderId.QWEN to "qwen3.8-max", ProviderId.ZHIPU to "glm-5.3-flash") + RelayCoreModels.specs.map {it.provider to it.apiId}
         for ((provider,id) in cases) {
             val model=ResolvedModel(provider,id,id,ModelCapabilities(true,false,true),200000,ModelHealth.AVAILABLE,null,null,maxOutputTokens=8192)

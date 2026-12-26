@@ -1,19 +1,19 @@
 package com.nanzhufeng.ai.ai
 
 import com.nanzhufeng.ai.domain.*
-import java.time.Clock
 
 /** Shared attachment plan, explicit service authorization, separate physical-call accounting. */
 internal object IndependentAttachmentWebSearch {
     fun run(plan:AttachmentWebSearchPlan.Plan,grant:IndependentSearchServiceGrant,fingerprint:String,
         client:IndependentWebSearchClient,readCredential:()->CharArray,cancellation:ProviderChatCancellation?,
-        clock:Clock,onAccepted:()->Unit,onCall:(String,Boolean,String)->Unit,onCoverage:(Int,Int)->Unit,cache:AttemptIndependentSearchCache?=null):RelayCoreWebSearchCompanion.Result {
+        elapsedMillis:()->Long,onAccepted:()->Unit,onCall:(String,Boolean,String)->Unit,onCoverage:(Int,Int)->Unit,cache:AttemptIndependentSearchCache?=null):RelayCoreWebSearchCompanion.Result {
         if(!grant.allows(fingerprint)) return RelayCoreWebSearchCompanion.Result.Failed("EGRESS_AUTHORIZATION_REQUIRED")
         val parts=linkedMapOf<String,String>();val sources=mutableListOf<ProviderWebSource>();var calls=0
         val queries=plan.items.associate {it.id to IndependentWebSearchClient.queries(it.query)}
         if(queries.values.any {it==null}) return RelayCoreWebSearchCompanion.Result.Failed("SEARCH_QUERY_UNPLANNABLE")
         if(queries.values.sumOf {requireNotNull(it).size}>AttachmentWebSearchCoordinator.MAX_CALLS) return RelayCoreWebSearchCompanion.Result.Failed("WEB_SEARCH_BUDGET_EXHAUSTED")
-        val started=clock.millis();var stop:String?=null
+        val budget = RetrievalBatchBudget(elapsedMillis)
+        var stop:String?=null
         for(item in plan.items) {
             if(cancellation?.isCancelled()==true) return RelayCoreWebSearchCompanion.Result.Failed("USER_CANCELLED")
             val cached=try {cache?.load(item)} catch(_:Exception) {return RelayCoreWebSearchCompanion.Result.Failed("LOCAL_ATTEMPT_PERSISTENCE")}
@@ -26,16 +26,23 @@ internal object IndependentAttachmentWebSearch {
             val itemSources=mutableListOf<IndependentWebSearchClient.Source>()
             var itemComplete=true
             for(query in requireNotNull(queries[item.id])) {
-                if(calls>=AttachmentWebSearchCoordinator.MAX_CALLS || clock.millis()-started>=AttachmentWebSearchCoordinator.MAX_DURATION_MILLIS) {stop="WEB_SEARCH_BUDGET_EXHAUSTED";itemComplete=false;break}
+                val started = budget.admit()
+                if(calls>=AttachmentWebSearchCoordinator.MAX_CALLS || started == null) {stop="WEB_SEARCH_BUDGET_EXHAUSTED";itemComplete=false;break}
                 val callId="service-${java.util.UUID.randomUUID()}"
                 try {onCall(callId,false,"RELAY_WEB_RETRIEVAL_PENDING")} catch(_:Exception) {return RelayCoreWebSearchCompanion.Result.Failed("LOCAL_ATTEMPT_PERSISTENCE")}
                 calls++
                 val result=client.search(query,callId,grant,fingerprint,readCredential,cancellation,onAccepted)
+                budget.finished(started)
                 val status=when(result) {is IndependentWebSearchClient.Result.Completed->"RELAY_WEB_RETRIEVAL_SUCCEEDED";is IndependentWebSearchClient.Result.Failed->"RELAY_WEB_RETRIEVAL_${if(result.unknown) "UNKNOWN_" else ""}${result.code}"}
                 try {onCall(callId,true,status)} catch(_:Exception) {return RelayCoreWebSearchCompanion.Result.Failed("LOCAL_ATTEMPT_PERSISTENCE")}
                 when(result) {
                     is IndependentWebSearchClient.Result.Completed -> {itemSources+=result.sources;itemCalls+=result.callId}
-                    is IndependentWebSearchClient.Result.Failed -> {if(result.code=="USER_CANCELLED") return RelayCoreWebSearchCompanion.Result.Failed("USER_CANCELLED");stop=result.code;itemComplete=false;break}
+                    is IndependentWebSearchClient.Result.Failed -> {
+                        if(result.unknown || result.code=="USER_CANCELLED") {
+                            return RelayCoreWebSearchCompanion.Result.Failed(result.code,unknown=result.unknown,transportFailure=result.transportFailure)
+                        }
+                        stop=result.code;itemComplete=false;break
+                    }
                 }
             }
             if(itemComplete) {

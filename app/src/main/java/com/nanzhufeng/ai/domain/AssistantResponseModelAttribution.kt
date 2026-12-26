@@ -90,7 +90,15 @@ fun AssistantResponseModelAttribution.withAvailableLocalCostEstimate(): Assistan
     return copy(cost = estimate, costSource = ConversationCostSource.LOCAL_ESTIMATE)
 }
 
+/** Device-local display only. Never serialize into messages, attribution or model context. */
+data class RetrievalBatchReceipt(val heading:String, val items:List<String>)
+data class RetrievalReceipt(val summary: String, val evidence: List<String>, val costLabel: String,
+    val batches: List<RetrievalBatchReceipt> = emptyList(), val headline:String="检索记录")
+
 interface AssistantResponseModelAttributionStore {
+    fun failedRetrievals(path: List<MessageNode>, selections: Map<MessageNodeId,List<ContextSelectionAuditRecord>>):
+        Map<MessageNodeId,RetrievalReceipt> = emptyMap()
+
     /** Idempotent only for the same assistant-message/Attempt route; contradictory facts reject. */
     fun record(attribution: AssistantResponseModelAttribution)
     fun forMessages(messageIds: Collection<MessageNodeId>): Map<MessageNodeId, List<AssistantResponseModelAttribution>>

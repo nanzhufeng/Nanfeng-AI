@@ -53,7 +53,7 @@ test('C05 daily candidates show the section title and runtime Provider plus live
   const text = visibleText(html);
   for (const token of [
     '选择具体模型',
-    'Claude Sonnet 5.5',
+    'Claude Sonnet 5.6',
     'DeepSeek V4.1 Flash',
     'GPT-6 Luna',
     'GLM-5.3 Flash',
@@ -79,7 +79,7 @@ test('C06 deep candidates use Qwen4 Max and truthful offline runtime labels', ()
   const text = visibleText(html);
   for (const token of [
     '选择具体模型',
-    'Claude Opus 5.5',
+    'Claude Opus 5.6',
     'DeepSeek V4 Pro',
     'GPT-6.2 Sol',
     'GLM-5.3',

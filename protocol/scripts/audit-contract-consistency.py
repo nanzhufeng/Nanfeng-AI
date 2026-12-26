@@ -16,7 +16,7 @@ OBSOLETE={
  'docs/P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md':[r'须同时具备\s*Sol\s*检索配置',r'当前深度为Claude'],
  'docs/ANDROID_CONVERSATION_UI_CURRENT_CONTRACT.md':[r'普通文本顺序为.*Claude Fable',r'RelayCore 两项日常、四项深度追加',r'扫描 PDF／图片可经 GLM-OCR',r'该预设的每次文本请求必须.*reasoning_effort=max',r'当前查询在当前会话正文的每个可见命中处以主题色文字',r'输入防抖只刷新本地结果'],
  'docs/DESKTOP_CHAT_FIRST_UI_CONTRACT.md':[r'底部搜索／设置胶囊为\s*96\s*px'],
- 'docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md':[r'Responses的普通显式联网及Sol附件辅助检索',r'19预设逐个验证',r'OpenRouter六款',r'RC辅助检索才归属GPT分组'],
+ 'docs/C12_MODEL_NETWORK_PARITY_CONTRACT.md':[r'整项任务最多48次检索调用',r'多项缺证要转成单项查询',r'Responses的普通显式联网及Sol附件辅助检索',r'19预设逐个验证',r'OpenRouter六款',r'RC辅助检索才归属GPT分组'],
  'docs/RELAYCORE_MODEL_CURRENT_CONTRACT.md':[r'普通聊天的联网检索继续走已批准的Sol辅助路线',r'模型选择与发送入口简洁披露.*Luna'],
  'docs/P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md':[r'180个Unicode码点是单段拆分粒度'],
  'docs/P6D_DESKTOP_SIDEBAR_INFORMATION_ARCHITECTURE_CONTRACT.md':[r'Desktop 当前只存在交换包系统选择器'],

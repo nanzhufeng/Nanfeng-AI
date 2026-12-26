@@ -26,6 +26,6 @@ class ConversationPopupLayerContractsTest {
         val actionSheet = source.substring(source.indexOf("private fun ConversationActionSheet"), source.indexOf("private fun ConversationMenuAction"))
         assertTrue(actionSheet.contains("TransientMenuTextScale {"))
         assertTrue(source.contains("fontSize = scaledTransientMenuTextUnit(15.sp)"))
-        assertTrue(source.contains("centeredControlTextStyle(scaledConversationTextUnit(14.sp))"))
+        assertTrue(source.contains("centeredControlTextStyle(scaledConversationTextUnit(ConversationBodyFontSize))"))
     }
 }

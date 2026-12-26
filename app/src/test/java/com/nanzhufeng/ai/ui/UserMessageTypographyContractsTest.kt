@@ -12,8 +12,9 @@ class UserMessageTypographyContractsTest {
         val userTypography = source.substring(source.indexOf("private val UserBubbleTypography"), source.indexOf("private fun markdownInlineText"))
         assertTrue(source.contains("val typography = typographyOverride ?: if (assistantDocument) AssistantDocumentTypography else UserBubbleTypography"))
         for (token in listOf(
-            "headingOne = 18.sp", "headingTwo = 17.sp", "headingMinor = 16.sp",
-            "body = 15.sp", "bodyLineHeight = 23.sp", "note = 13.sp", "noteLineHeight = 19.sp",
+            "headingOne = ConversationBodyFontSize", "headingTwo = ConversationBodyFontSize", "headingMinor = ConversationBodyFontSize",
+            "body = ConversationBodyFontSize", "bodyLineHeight = ConversationBodyLineHeight",
+            "list = ConversationBodyFontSize", "listLineHeight = ConversationBodyLineHeight", "note = ConversationBodyFontSize", "noteLineHeight = ConversationBodyLineHeight",
             "headingOneWeight = FontWeight.SemiBold", "headingTwoWeight = FontWeight.Medium", "headingMinorWeight = FontWeight.Medium",
         )) assertTrue("missing restrained user type token $token", userTypography.contains(token))
         assertFalse(userTypography.contains("FontWeight.ExtraBold"))
@@ -21,7 +22,7 @@ class UserMessageTypographyContractsTest {
 
     @Test fun `assistant document hierarchy remains independent from the user bubble standard`() {
         val assistantTypography = source.substring(source.indexOf("private val AssistantDocumentTypography"), source.indexOf("private val UserBubbleTypography"))
-        assertTrue(assistantTypography.contains("headingOne = 26.sp"))
+        assertTrue(assistantTypography.contains("headingOne = ConversationBodyFontSize"))
         assertTrue(assistantTypography.contains("headingOneWeight = FontWeight.ExtraBold"))
         assertTrue(source.contains("Arrangement.spacedBy(if (assistantDocument) 8.dp else 6.dp)"))
     }

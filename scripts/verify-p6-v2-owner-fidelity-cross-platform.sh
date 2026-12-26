@@ -23,7 +23,7 @@ fi
     --rerun-tasks \
     --no-daemon
   test -s "$package_path"
-  node protocol/scripts/verify-v2-package.mjs "$package_path"
+  node scripts/run-node-test.mjs -- protocol/scripts/verify-v2-package.mjs "$package_path"
 )
 
 (

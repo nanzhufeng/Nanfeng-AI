@@ -15,12 +15,26 @@ class P6F2BImagePreviewUiContractsTest {
         val pdfViewer = workspace.substring(workspace.indexOf("private fun PdfPreviewDialog"), workspace.indexOf("private fun PdfPageCanvas"))
         val pager = workspace.substring(workspace.indexOf("private fun PreviewPagerButton"), workspace.indexOf("/** Audio keeps"))
         assertTrue(imageViewer.contains("val currentGeneratedImageIndex = generatedImageIds.indexOf(preview.id).coerceAtLeast(0)"))
-        assertTrue(imageViewer.contains("PreviewPagerButton(\n                        previous = true"))
-        assertTrue(imageViewer.contains("PreviewPagerButton(\n                        previous = false"))
+        for (step in listOf("- 1", "+ 1")) {
+            val button = imageViewer.substringAfter("generatedImageIds.getOrNull(currentGeneratedImageIndex $step)?.let { target ->")
+                .substringBefore("containerColor = buttonColor,")
+            assertTrue(button.trimStart().startsWith("PreviewPagerButton("))
+            val alignment = if (step == "- 1") "CenterStart" else "CenterEnd"
+            assertTrue(button.contains("modifier = Modifier.align(Alignment.$alignment)"))
+        }
         assertTrue(imageViewer.contains("\"${'$'}{currentGeneratedImageIndex + 1} / ${'$'}{generatedImageIds.size}\""))
+        assertTrue(imageViewer.contains("navigationBarsPadding().padding(bottom = pagerFooterHeight)"))
+        assertTrue(imageViewer.contains("Modifier.fillMaxSize().then(pagerViewportInsets).clipToBounds()"))
+        assertTrue(imageViewer.contains(".height(pagerFooterHeight)"))
         assertTrue(pdfViewer.contains("PreviewPagerButton(\n                            previous = true"))
         assertTrue(pdfViewer.contains("PreviewPagerButton(\n                            previous = false"))
-        for (token in listOf("shape = CircleShape", "modifier = modifier.size(52.dp)", "Icons.Rounded.ChevronLeft", "Icons.Rounded.ChevronRight", "contentDescription = if (previous) \"上一项\" else \"下一项\"")) assertTrue(token, pager.contains(token))
+        for (token in listOf("shape = CircleShape", "modifier = modifier.size(48.dp)", "Icons.Rounded.ChevronLeft", "Icons.Rounded.ChevronRight", "contentDescription = if (previous) \"上一项\" else \"下一项\"")) assertTrue(token, pager.contains(token))
+        assertFalse(pager.contains("IconButton("))
+        assertFalse(pager.contains("BorderStroke("))
+        assertFalse(pager.contains("shadowElevation"))
+        assertTrue(pager.contains("Color(0xFF30343A).copy(alpha = 0.68f)"))
+        assertTrue(pager.contains("contentColor = if (enabled) Color.White"))
+        assertTrue(imageViewer.contains("val buttonColor = Color(0xFF30343A).copy(alpha = 0.22f)"))
     }
 
     @Test fun `image chips open a direct original canvas with viewport-only gesture state`() {

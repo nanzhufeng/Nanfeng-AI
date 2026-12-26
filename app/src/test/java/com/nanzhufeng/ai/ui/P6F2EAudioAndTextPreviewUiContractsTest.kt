@@ -6,7 +6,7 @@ import org.junit.Test
 class P6F2EAudioAndTextPreviewUiContractsTest {
     @Test fun `workspace keeps explicit local audio and formatted inert text actions`() {
         val source = java.io.File("src/main/java/com/nanzhufeng/ai/ui/ConversationWorkspace.kt").readText()
-        for (token in listOf("AudioPreviewDialog", "TextPreviewDialog", "MessagePresentationRenderer().renderText", "TextPreviewTypography", "inertTextPreviewBlock", "onOpenAudioPreview", "onOpenTextPreview", "AttachmentTextSnippet", "AttachmentTextPreviewUnavailable", "textAttachmentFormatLabel", "preview?.textPreview")) assertTrue(token, source.contains(token))
+        for (token in listOf("AudioPreviewDialog", "TextPreviewDialog", "MessagePresentationRenderer().renderText", "TextPreviewTypography", "inertTextPreviewBlock", "onOpenAudioPreview", "onOpenTextPreview", "AttachmentTextSnippet", "AttachmentTextPreviewUnavailable", "textAttachmentFormatLabel", "DocumentAttachmentLabel")) assertTrue(token, source.contains(token))
         assertTrue(!source.contains("长按可选择复制；下载或分享仍使用未修改的原文件。"))
         assertTrue(!source.contains("内容按 inert UTF-8 纯文本显示"))
         assertTrue(!source.contains("不会渲染 HTML、执行链接、脚本或 Markdown 指令"))

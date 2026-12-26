@@ -96,10 +96,10 @@
   ],
   "models": [
     {
-      "presetId": "CLAUDE_OPUS_5_5",
+      "presetId": "CLAUDE_OPUS_5_6",
       "providerId": "OPENROUTER",
-      "modelId": "anthropic/claude-opus-5.5",
-      "displayName": "Claude Opus 5.5",
+      "modelId": "anthropic/claude-opus-5.6",
+      "displayName": "Claude Opus 5.6",
       "selection": "深度",
       "exceptionIds": [
         "OR_OPUS_MEDIUM",
@@ -107,10 +107,10 @@
       ]
     },
     {
-      "presetId": "CLAUDE_SONNET_5_5",
+      "presetId": "CLAUDE_SONNET_5_6",
       "providerId": "OPENROUTER",
-      "modelId": "anthropic/claude-sonnet-5.5",
-      "displayName": "Claude Sonnet 5.5",
+      "modelId": "anthropic/claude-sonnet-5.6",
+      "displayName": "Claude Sonnet 5.6",
       "selection": "日常",
       "exceptionIds": [
         "OR_HIGH",
@@ -520,8 +520,8 @@
     {
       "id": "CHAT_ATTACHMENT_READING",
       "appliesTo": [
-        "CLAUDE_OPUS_5_5",
-        "CLAUDE_SONNET_5_5",
+        "CLAUDE_OPUS_5_6",
+        "CLAUDE_SONNET_5_6",
         "GPT_6_2_SOL",
         "GPT_6_1_TERRA",
         "GPT_6_LUNA",
@@ -595,7 +595,7 @@
     {
       "id": "OR_OPUS_MEDIUM",
       "appliesTo": [
-        "CLAUDE_OPUS_5_5"
+        "CLAUDE_OPUS_5_6"
       ],
       "contract": "docs/P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md",
       "rule": "OpenRouter reasoning.effort=medium；不套RC的output_config参数。"
@@ -603,7 +603,7 @@
     {
       "id": "OR_HIGH",
       "appliesTo": [
-        "CLAUDE_SONNET_5_5",
+        "CLAUDE_SONNET_5_6",
         "GPT_6_2_SOL"
       ],
       "contract": "docs/P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md",
@@ -702,6 +702,6 @@
       "rule": "同一服务正式目录发布claude-sonnet-5-5与claude-sonnet-5.5，真实请求前者返回后者。只规范响应身份等价；请求ID、原始返回ID、Provider/渠道/版本/倍率保持，不作自动fallback。"
     }
   ],
-  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261220-haiku-retired.json",
+  "autoPolicy": "protocol/fixtures/auto-routing-rc-domestic-20261222-claude-56.json",
   "historicalPolicy": "保留各平台历史身份与授权原值；读取兼容不授予新发送权限。新默认、目录映射、同组API别名、精确冻结重试是不同规则，不做全局静默替换。"
 }

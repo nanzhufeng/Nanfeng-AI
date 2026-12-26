@@ -3,8 +3,8 @@ package com.nanzhufeng.ai.domain
 object NanfengModelServiceCatalog {
     /** Only current selections migrate; persisted response attribution keeps its original identity. */
     fun currentPreset(preset: ModelPresetId): ModelPresetId = when (preset) {
-        ModelPresetId.CLAUDE_OPUS_5 -> ModelPresetId.CLAUDE_OPUS_5_5
-        ModelPresetId.CLAUDE_SONNET_5 -> ModelPresetId.CLAUDE_SONNET_5_5
+        ModelPresetId.CLAUDE_OPUS_5, ModelPresetId.CLAUDE_OPUS_5_5 -> ModelPresetId.CLAUDE_OPUS_5_6
+        ModelPresetId.CLAUDE_SONNET_5, ModelPresetId.CLAUDE_SONNET_5_5 -> ModelPresetId.CLAUDE_SONNET_5_6
         ModelPresetId.CLAUDE_HAIKU_4_5 -> ModelPresetId.CLAUDE_HAIKU_5_5
         ModelPresetId.GPT_5_6_SOL, ModelPresetId.GPT_6_1_SOL -> ModelPresetId.GPT_6_2_SOL
         ModelPresetId.GPT_5_6_TERRA, ModelPresetId.GPT_5_6_LUNA -> ModelPresetId.GPT_6_LUNA
@@ -73,16 +73,30 @@ object NanfengModelServiceCatalog {
             usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
-            id = ModelPresetId.CLAUDE_OPUS_5_5,
-            displayName = "Claude Opus 5.5",
+            id = ModelPresetId.CLAUDE_OPUS_5_6,
+            displayName = "Claude Opus 5.6",
             description = "适合复杂任务，默认 Medium effort。",
             modelFamilyHint = "Anthropic",
         ),
         ModelPresetDescriptor(
-            id = ModelPresetId.CLAUDE_SONNET_5_5,
-            displayName = "Claude Sonnet 5.5",
+            id = ModelPresetId.CLAUDE_SONNET_5_6,
+            displayName = "Claude Sonnet 5.6",
             description = "高效处理日常工作，默认 High effort。",
             modelFamilyHint = "Anthropic",
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.CLAUDE_OPUS_5_5,
+            displayName = "Claude Opus 5.5",
+            description = "历史模型。",
+            modelFamilyHint = "Anthropic",
+            usage = ModelPresetUsage.RETIRED,
+        ),
+        ModelPresetDescriptor(
+            id = ModelPresetId.CLAUDE_SONNET_5_5,
+            displayName = "Claude Sonnet 5.5",
+            description = "历史模型。",
+            modelFamilyHint = "Anthropic",
+            usage = ModelPresetUsage.RETIRED,
         ),
         ModelPresetDescriptor(
             id = ModelPresetId.CLAUDE_HAIKU_5_5,
@@ -381,10 +395,10 @@ object NanfengModelServiceCatalog {
             ModelPresetId.QWEN_4_MAX,
             ModelPresetId.RELAYCORE_OPUS_5_5,
             ModelPresetId.RELAYCORE_GPT_6_2_ASTRA,
-            ModelPresetId.CLAUDE_SONNET_5_5,
+            ModelPresetId.CLAUDE_SONNET_5_6,
             ModelPresetId.GPT_6_LUNA,
             ModelPresetId.GPT_6_2_SOL,
-            ModelPresetId.CLAUDE_OPUS_5_5,
+            ModelPresetId.CLAUDE_OPUS_5_6,
             ModelPresetId.GEMINI_HELIUM,
         ),
         AutoTask.COMPLEX_REASONING to listOf(
@@ -401,9 +415,9 @@ object NanfengModelServiceCatalog {
             ModelPresetId.QWEN_3_7_PLUS,
             ModelPresetId.GLM_5_3_FLASH,
             ModelPresetId.QWEN_3_8_FLASH,
-            ModelPresetId.CLAUDE_OPUS_5_5,
+            ModelPresetId.CLAUDE_OPUS_5_6,
             ModelPresetId.GPT_6_2_SOL,
-            ModelPresetId.CLAUDE_SONNET_5_5,
+            ModelPresetId.CLAUDE_SONNET_5_6,
             ModelPresetId.GPT_6_LUNA,
             ModelPresetId.GEMINI_HELIUM,
         ),
@@ -417,9 +431,9 @@ object NanfengModelServiceCatalog {
             ModelPresetId.GLM_5_3,
             ModelPresetId.GEMINI_HELIUM,
             ModelPresetId.GPT_6_LUNA,
-            ModelPresetId.CLAUDE_SONNET_5_5,
+            ModelPresetId.CLAUDE_SONNET_5_6,
             ModelPresetId.GPT_6_2_SOL,
-            ModelPresetId.CLAUDE_OPUS_5_5,
+            ModelPresetId.CLAUDE_OPUS_5_6,
         ),
     )
 
@@ -486,6 +500,8 @@ private fun relayCoreFooterModelName(name: String): String = if (name == "Astra"
 }?.composerName ?: name
 
 fun composerModelShortNameForUser(displayName: String): String = if (displayName.trim().endsWith(" · RC")) assistantResponseFooterNameForUser(displayName) else RelayCoreModels.specByName(displayName)?.let { "${it.composerName} · RC" }?.takeIf { " · " in displayName } ?: when (modelDisplayNameForUser(displayName)) {
+    "Claude Opus 5.6" -> "Opus 5.6"
+    "Claude Sonnet 5.6" -> "Sonnet 5.6"
     "Claude Opus 5.5" -> "Opus 5.5"
     "Claude Sonnet 5.5" -> "Sonnet 5.5"
     "Claude Haiku 5.5" -> "Haiku 5.5"

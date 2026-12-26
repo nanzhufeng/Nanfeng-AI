@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
@@ -32,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,8 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -486,7 +482,11 @@ internal fun GlmOcrWorkspacePage(
         color = ForegroundSurface,
     ) {
         Column(Modifier.fillMaxSize()) {
-            OcrTopBar(onBack = returnToPreviousLevel)
+            CenteredBackPageHeader(
+                title = GLM_OCR_WORKSPACE_TITLE,
+                backContentDescription = if (detailVisible) "返回转写列表" else "返回侧栏",
+                onBack = returnToPreviousLevel,
+            )
             if (detailVisible) {
                 OcrTaskDetail(
                     state = state,
@@ -544,21 +544,6 @@ internal fun GlmOcrWorkspacePage(
             preview = preview,
             onClose = viewModel::closeTextPreview,
             onRequestAttachmentTransfer = viewModel::requestAttachmentTransfer,
-        )
-    }
-}
-
-@Composable
-private fun OcrTopBar(onBack: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-        }
-        Text(
-            GLM_OCR_WORKSPACE_TITLE,
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
         )
     }
 }

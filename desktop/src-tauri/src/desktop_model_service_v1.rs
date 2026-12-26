@@ -389,24 +389,42 @@ impl Serialize for PresetDescriptor {
     }
 }
 
-pub const PRESETS: [PresetDescriptor; 41] = [
+pub const PRESETS: [PresetDescriptor; 43] = [
+    PresetDescriptor {
+        id: "CLAUDE_OPUS_5_6",
+        provider_id: "OPENROUTER",
+        model_id: "anthropic/claude-opus-5.6",
+        display_name: "Claude Opus 5.6",
+        description: "适合复杂任务，默认 Medium effort。",
+        family: "Anthropic · OpenRouter",
+        chat_selectable: true,
+    },
+    PresetDescriptor {
+        id: "CLAUDE_SONNET_5_6",
+        provider_id: "OPENROUTER",
+        model_id: "anthropic/claude-sonnet-5.6",
+        display_name: "Claude Sonnet 5.6",
+        description: "高效处理日常工作，默认 High effort。",
+        family: "Anthropic · OpenRouter",
+        chat_selectable: true,
+    },
     PresetDescriptor {
         id: "CLAUDE_OPUS_5_5",
         provider_id: "OPENROUTER",
         model_id: "anthropic/claude-opus-5.5",
         display_name: "Claude Opus 5.5",
-        description: "适合复杂任务，默认 Medium effort。",
+        description: "历史模型。",
         family: "Anthropic · OpenRouter",
-        chat_selectable: true,
+        chat_selectable: false,
     },
     PresetDescriptor {
         id: "CLAUDE_SONNET_5_5",
         provider_id: "OPENROUTER",
         model_id: "anthropic/claude-sonnet-5.5",
         display_name: "Claude Sonnet 5.5",
-        description: "高效处理日常工作，默认 High effort。",
+        description: "历史模型。",
         family: "Anthropic · OpenRouter",
-        chat_selectable: true,
+        chat_selectable: false,
     },
     PresetDescriptor {
         id: "CLAUDE_HAIKU_5_5",
@@ -743,16 +761,18 @@ pub fn chat_presets() -> Vec<PresetDescriptor> {
 
 pub fn default_reasoning_effort(model_id: &str) -> Option<&'static str> {
     match model_id {
-        "anthropic/claude-opus-5.5" => Some("medium"),
-        "anthropic/claude-sonnet-5.5" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" | "google/gemini-4-neon" => Some("high"),
+        "anthropic/claude-opus-5.5" | "anthropic/claude-opus-5.6" => Some("medium"),
+        "anthropic/claude-sonnet-5.5" | "anthropic/claude-sonnet-5.6" | "openai/gpt-6.1-sol" | "openai/gpt-6.2-sol" | "google/gemini-4-neon" => Some("high"),
         _ => None,
     }
 }
 
 pub fn current_preset_id(value: &str) -> &str {
     match value {
-        "CLAUDE_OPUS_5" => "CLAUDE_OPUS_5_5",
-        "CLAUDE_SONNET_5" => "CLAUDE_SONNET_5_5",
+        "CLAUDE_OPUS_5" | "CLAUDE_OPUS_5_5"
+        | "anthropic/claude-opus-5.5" | "anthropic/claude-opus-5.6" => "CLAUDE_OPUS_5_6",
+        "CLAUDE_SONNET_5" | "CLAUDE_SONNET_5_5"
+        | "anthropic/claude-sonnet-5.5" | "anthropic/claude-sonnet-5.6" => "CLAUDE_SONNET_5_6",
         "CLAUDE_HAIKU_4_5" | "anthropic/claude-haiku-5.5" | "claude-haiku-5.5" => "CLAUDE_HAIKU_5_5",
         "inception/mercury-3" => "MERCURY_3",
         "RELAYCORE_GPT_6_1_SOL" | "gpt-6.1-sol" => "RELAYCORE_GPT_6_2_SOL",
@@ -764,8 +784,8 @@ pub fn current_preset_id(value: &str) -> &str {
         "GPT_5_6_SOL" | "GPT_6_1_SOL" | "openai/gpt-6.1-sol" => "GPT_6_2_SOL",
         "GPT_5_6_TERRA" => "GPT_6_LUNA",
         "GPT_5_6_LUNA" => "GPT_6_LUNA",
-        "anthropic/claude-opus-5" | "claude-opus-5" => "CLAUDE_OPUS_5_5",
-        "anthropic/claude-sonnet-5" | "claude-sonnet-5" => "CLAUDE_SONNET_5_5",
+        "anthropic/claude-opus-5" | "claude-opus-5" => "CLAUDE_OPUS_5_6",
+        "anthropic/claude-sonnet-5" | "claude-sonnet-5" => "CLAUDE_SONNET_5_6",
         "anthropic/claude-haiku-4.5" | "claude-haiku-4.5" => "CLAUDE_HAIKU_5_5",
         "openai/gpt-5.6-sol" | "gpt-5.6-sol" => "GPT_6_2_SOL",
         "openai/gpt-5.6-terra" | "gpt-5.6-terra" => "GPT_6_LUNA",
@@ -822,8 +842,10 @@ pub fn validate_provider(provider_id: &str) -> Result<(), String> {
 #[test]
 fn october_catalog_migrates_old_selections_and_excludes_them_from_new_choices() {
     for (old, new, model) in [
-        ("CLAUDE_OPUS_5", "CLAUDE_OPUS_5_5", "anthropic/claude-opus-5.5"),
-        ("CLAUDE_SONNET_5", "CLAUDE_SONNET_5_5", "anthropic/claude-sonnet-5.5"),
+        ("CLAUDE_OPUS_5", "CLAUDE_OPUS_5_6", "anthropic/claude-opus-5.6"),
+        ("CLAUDE_OPUS_5_5", "CLAUDE_OPUS_5_6", "anthropic/claude-opus-5.6"),
+        ("CLAUDE_SONNET_5", "CLAUDE_SONNET_5_6", "anthropic/claude-sonnet-5.6"),
+        ("CLAUDE_SONNET_5_5", "CLAUDE_SONNET_5_6", "anthropic/claude-sonnet-5.6"),
         ("GPT_5_6_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),
         ("GEMINI_4_ARGON", "GEMINI_4_NEON", "google/gemini-4-neon"),
         ("GPT_6_1_SOL", "GPT_6_2_SOL", "openai/gpt-6.2-sol"),

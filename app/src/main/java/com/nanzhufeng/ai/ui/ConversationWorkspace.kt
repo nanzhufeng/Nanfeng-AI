@@ -123,6 +123,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -193,6 +194,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
@@ -257,6 +259,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -284,6 +289,7 @@ import com.nanzhufeng.ai.domain.MessagePresentationRenderer
 import com.nanzhufeng.ai.domain.PresentationBlock
 import com.nanzhufeng.ai.domain.PresentationBlockIdentity
 import com.nanzhufeng.ai.domain.PresentedMessage
+import com.nanzhufeng.ai.domain.RetrievalReceipt
 import com.nanzhufeng.ai.domain.PresentedTranscriptMessage
 import com.nanzhufeng.ai.domain.ContextSelectionAuditRecord
 import com.nanzhufeng.ai.domain.AssistantResponseModelAttribution
@@ -344,15 +350,12 @@ private data class TranscriptScrollObservation(
 private const val ConversationModalOverlayZIndex = 2f
 // Show the full concrete model number in the Composer.  The fixed width admits
 // "5.6 Terra" without ellipsis while keeping the input lane usable on phones.
-private val ComposerModelCompactDisplayWidth = 88.dp
+private val ComposerModelCompactDisplayWidth = 104.dp
 private val ComposerModelExpandedDisplayWidth = 200.dp
 private val ComposerModelExpandedBreakpoint = 600.dp
 // Conversation chrome is intentionally neutral: the canvas recedes while white controls remain
 // bright, and their boundaries never rely on harsh black outlines.
 private val ConversationControlBorder: Color get() = NeutralBorder
-// Chat, work, and temporary chat are one workspace.  Keep their canvas visibly below the
-// white foreground controls, but neutral enough that no surface reads as a tinted card.
-private val ConversationWorkspaceCanvas: Color get() = PageBackground
 // Header controls stay clearly readable over the pale neutral canvas without
 // reintroducing an outline or a narrow, dark edge shadow around their surfaces.
 private val ConversationControlGlyph: Color get() = BodyText
@@ -392,19 +395,22 @@ private val AssistantFooterActionSpacing = 4.dp
 private val AssistantFooterGroupStartInset = 12.dp
 /** Reserved only for the passive scroll position marker, never for a second blank column. */
 private val ConversationScrollbarContentEndInset = 6.dp
+private val ConversationComposerClearance = 96.dp
+internal val ConversationTranscriptEndSpacing = 32.dp
 // This is scrollable LazyColumn content, not a painted header backing. Short transcripts begin
 // below the floating header; once there is enough content, the inset scrolls away naturally.
 private val ConversationTranscriptContentPadding = androidx.compose.foundation.layout.PaddingValues(
     top = 104.dp,
     end = ConversationScrollbarContentEndInset,
-    // This is scrollable content clearance for the true floating composer and navigation
-    // gesture area, never a fixed page-bottom bar.
-    bottom = 96.dp,
+    // Keep a reading gap above the floating composer at the end of the scrollable content.
+    bottom = ConversationComposerClearance + ConversationTranscriptEndSpacing,
 )
-// The previous 1.10 enlargement made the reading column feel crowded on phones.  Applying
-// 90% to that rendered size gives a true 10% reduction without shrinking chrome or hit areas.
-private const val ConversationTextScaleFactor = 0.99f
 private const val TransientMenuTextScaleFactor = 0.90f
+private val ConversationBodyFontSize = ConversationStandardFontSizeSp.sp
+private val ConversationBodyLineHeight = 25.sp
+private val DrawerPrimaryLineHeight = 22.sp
+private val DrawerConversationTitleFontSize = 16.sp
+private val DrawerConversationDateFontSize = 11.sp
 
 private fun Modifier.conversationForegroundShadow(
     shape: Shape,
@@ -415,28 +421,36 @@ private fun Modifier.conversationForegroundShadow(
  * Keeps the reading surfaces legible without globally scaling Composer controls, icons, or
  * touch targets. Both the drawer and rendered message body opt in to this same typography map.
  */
-private fun TextStyle.scaledForConversationText(): TextStyle = copy(
-    fontSize = fontSize * ConversationTextScaleFactor,
-    lineHeight = lineHeight * ConversationTextScaleFactor,
-)
-
-private fun Typography.scaledForConversationText(): Typography = copy(
-    displayLarge = displayLarge.scaledForConversationText(),
-    displayMedium = displayMedium.scaledForConversationText(),
-    displaySmall = displaySmall.scaledForConversationText(),
-    headlineLarge = headlineLarge.scaledForConversationText(),
-    headlineMedium = headlineMedium.scaledForConversationText(),
-    headlineSmall = headlineSmall.scaledForConversationText(),
-    titleLarge = titleLarge.scaledForConversationText(),
-    titleMedium = titleMedium.scaledForConversationText(),
-    titleSmall = titleSmall.scaledForConversationText(),
-    bodyLarge = bodyLarge.scaledForConversationText(),
-    bodyMedium = bodyMedium.scaledForConversationText(),
-    bodySmall = bodySmall.scaledForConversationText(),
-    labelLarge = labelLarge.scaledForConversationText(),
-    labelMedium = labelMedium.scaledForConversationText(),
-    labelSmall = labelSmall.scaledForConversationText(),
-)
+private fun Typography.scaledForConversationText(
+    standardFontSize: androidx.compose.ui.unit.TextUnit,
+    minimumLineHeight: androidx.compose.ui.unit.TextUnit,
+): Typography {
+    fun TextStyle.withStandardSize() = copy(
+        fontSize = standardFontSize,
+        lineHeight = if (lineHeight.type == minimumLineHeight.type && lineHeight.value > minimumLineHeight.value) {
+            lineHeight
+        } else {
+            minimumLineHeight
+        },
+    )
+    return copy(
+        displayLarge = displayLarge.withStandardSize(),
+        displayMedium = displayMedium.withStandardSize(),
+        displaySmall = displaySmall.withStandardSize(),
+        headlineLarge = headlineLarge.withStandardSize(),
+        headlineMedium = headlineMedium.withStandardSize(),
+        headlineSmall = headlineSmall.withStandardSize(),
+        titleLarge = titleLarge.withStandardSize(),
+        titleMedium = titleMedium.withStandardSize(),
+        titleSmall = titleSmall.withStandardSize(),
+        bodyLarge = bodyLarge.withStandardSize(),
+        bodyMedium = bodyMedium.withStandardSize(),
+        bodySmall = bodySmall.withStandardSize(),
+        labelLarge = labelLarge.withStandardSize(),
+        labelMedium = labelMedium.withStandardSize(),
+        labelSmall = labelSmall.withStandardSize(),
+    )
+}
 
 private fun TextStyle.scaledForTransientMenuText(): TextStyle = copy(
     fontSize = fontSize * TransientMenuTextScaleFactor,
@@ -498,7 +512,11 @@ private fun composerModelFullDisplayLabel(presets: List<ModelPresetId>): String 
 @Composable
 private fun ConversationTextScale(content: @Composable () -> Unit) {
     val baseTypography = MaterialTheme.typography
-    val scaledTypography = remember(baseTypography) { baseTypography.scaledForConversationText() }
+    val fontSize = scaledConversationTextUnit(ConversationBodyFontSize)
+    val minimumLineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight)
+    val scaledTypography = remember(baseTypography, fontSize, minimumLineHeight) {
+        baseTypography.scaledForConversationText(fontSize, minimumLineHeight)
+    }
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
         shapes = MaterialTheme.shapes,
@@ -599,6 +617,7 @@ internal val LocalImportedCitationSources = staticCompositionLocalOf<
 
 /** Real local Room conversations only. This is intentionally a workspace, not a permanent QA card. */
 @OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.ui.ExperimentalComposeUiApi::class,
 )
@@ -615,7 +634,7 @@ internal fun ConversationWorkspaceDialog(
     onSurfaceChanged: (com.nanzhufeng.ai.domain.ConversationSurface) -> Unit,
     onDraftChanged: (String) -> Unit,
     onSubmitDraft: (com.nanzhufeng.ai.domain.ConversationId?, com.nanzhufeng.ai.domain.NormalChatEgressAuthorization?) -> Unit,
-    onRetryNormalSend: () -> Unit,
+    onRetryWithBudget: (Long) -> Unit,
     onMarkNormalSendFailed: () -> Unit,
     onStartFixture: () -> Unit,
     onStartFailureFixture: () -> Unit,
@@ -730,7 +749,7 @@ internal fun ConversationWorkspaceDialog(
     val transcriptScrollCaptureVisualModifier = if (systemScrollCaptureInProgress) {
         Modifier
     } else {
-        Modifier.conversationEdgeGrayFade()
+        Modifier.conversationEdgeGrayFade(edgeColor = ConversationWorkspaceCanvas)
     }
     var choosingModel by rememberSaveable { mutableStateOf(false) }
     var renameConversationId by remember { mutableStateOf<String?>(null) }
@@ -824,6 +843,20 @@ internal fun ConversationWorkspaceDialog(
     val normalTranscriptLeadingItems = listOf(state.importedFromChatGptExport, state.importedFromClaudeExport, state.importedFromChatGptZip).count { it }
     var chatFollowLatest by rememberSaveable { mutableStateOf(true) }
     var workFollowLatest by rememberSaveable { mutableStateOf(true) }
+    var retrievalGrant by rememberSaveable(state.selectedConversationId, state.draft?.attachments) { mutableStateOf(0L) }
+    var editingBudget by remember(state.selectedConversationId, state.draft?.attachments) { mutableStateOf(false) }
+    var continuingSearch by remember(state.selectedConversationId,state.normalSendRecovery) { mutableStateOf(false) }
+    val onRetryNormalSend: () -> Unit = {
+        if (state.normalSendRecovery?.attachmentSearch==true && state.normalSendRecovery.retrievalBudget?.canSearch()==false) continuingSearch=true else onRetryWithBudget(0)
+    }
+    if (continuingSearch) RetrievalBudgetDialog(state.normalSendRecovery?.retrievalBudget,onDismiss={ continuingSearch=false }) {
+        continuingSearch=false
+        onRetryWithBudget(it)
+    }
+    if (editingBudget) RetrievalBudgetDialog(null,retrievalGrant,{ editingBudget=false }) {
+        retrievalGrant=it
+        editingBudget=false
+    }
     var composerMenu by remember { mutableStateOf(ComposerMenu.NONE) }
     var composerAddAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var composerModelAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -944,7 +977,7 @@ internal fun ConversationWorkspaceDialog(
         onDrawerOpenChanged(false)
         drawerScope.launch { drawerState.close() }
     }
-    val searchReturnSwipeModifier = if (returnToSearchAfterSearchOpen && !searchPageVisible) {
+    val searchReturnSwipeModifier = if (returnToSearchAfterSearchOpen && !searchPageVisible && !drawerState.isOpen) {
         Modifier.searchAttachmentReturnSwipe(onReturn = ::returnToSearchAfterSearchOpen)
     } else {
         Modifier
@@ -1047,7 +1080,7 @@ internal fun ConversationWorkspaceDialog(
             onDrawerOpenChanged(false)
             drawerScope.launch { drawerState.close() }
         },
-        LocalReadingDrawerOpen provides if (!returnToSearchAfterSearchOpen && !searchPageVisible) {
+        LocalReadingDrawerOpen provides if (!searchPageVisible) {
             {
                 if (drawerState.isClosed) drawerScope.launch {
                     kotlinx.coroutines.yield()
@@ -1065,8 +1098,8 @@ internal fun ConversationWorkspaceDialog(
     state.attachmentTransfer?.let { transfer -> AttachmentTransferEffect(transfer, onConsumeAttachmentTransfer) }
     ConversationDrawerLayout(
             drawerState = drawerState,
-            // Horizontal reading children keep first claim. Search return owns its separate edge gesture.
-            gesturesEnabled = !searchPageVisible && !returnToSearchAfterSearchOpen,
+            // The search page covers the drawer. A conversation opened from search can still use it.
+            gesturesEnabled = !searchPageVisible,
             drawerContent = {
                 Box(
                     modifier = Modifier
@@ -1077,7 +1110,8 @@ internal fun ConversationWorkspaceDialog(
                         .then(closedDrawerSemanticsModifier),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                    val drawerWidth = if (workMode || state.temporaryRecovery != null) Modifier.widthIn(max = 680.dp) else Modifier
+                    Box(drawerWidth.fillMaxSize()) {
                         ConversationTextScale {
                             if (state.temporaryRecovery != null) {
                                 TemporaryConversationNavigationDrawer(
@@ -1144,7 +1178,7 @@ internal fun ConversationWorkspaceDialog(
                 color = ConversationWorkspaceCanvas,
                 modifier = Modifier
                     .fillMaxSize()
-                    .conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)
+                    .conversationDrawerBackdrop(drawerState, ConversationDrawerFrostTint)
                     .then(if (drawerOpen) Modifier.semantics { hideFromAccessibility() } else Modifier)
                     .clearComposerFocusOnBlankTap(focusManager),
             ) {
@@ -1354,7 +1388,25 @@ internal fun ConversationWorkspaceDialog(
                             listState.scrollToTrueBottom()
                         }
                     }
-                    Box(Modifier.fillMaxSize()) {
+                    val captureInput = remember(state.selectedConversationId) { TranscriptCaptureInput() }
+                    if (systemScrollCaptureInProgress) androidx.compose.runtime.SideEffect { captureInput.interrupt() }
+                    TranscriptPullToCreate(
+                        conversationId = state.selectedConversationId,
+                        enabled = state.selectedConversationId != null && state.messages.isNotEmpty() &&
+                            !state.isLoading && !state.isCreating && !state.isSending &&
+                            state.runtime?.isTerminal != false &&
+                            state.draft?.text.isNullOrBlank() && state.draft?.attachments.orEmpty().isEmpty() &&
+                            !drawerOpen && !drawerState.isOpen && !searchPageVisible &&
+                            !returnToSearchAfterSearchOpen && !systemScrollCaptureInProgress &&
+                            !WindowInsets.isImeVisible && composerMenu == ComposerMenu.NONE &&
+                            editingMessageId == null,
+                        // Only offer the end of the list to a direct gesture. The list itself
+                        // remains scrollable for system capture and accessibility.
+                        canScrollForward = { listState.canScrollForward || !captureInput.allowsEndPull(systemScrollCaptureInProgress) },
+                        indicatorBottomInset = ConversationComposerClearance,
+                        transcriptBottomPadding = ConversationTranscriptContentPadding.calculateBottomPadding(),
+                        onCreate = onCreate,
+                    ) { pullRevealModifier ->
                         LazyColumn(
                             state = listState,
                             contentPadding = ConversationTranscriptContentPadding,
@@ -1364,7 +1416,9 @@ internal fun ConversationWorkspaceDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Transparent)
-                                .then(transcriptScrollCaptureVisualModifier),
+                                .then(transcriptScrollCaptureVisualModifier)
+                                .observeTranscriptCaptureInput(captureInput, systemScrollCaptureInProgress)
+                                .then(pullRevealModifier),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                         if (state.importedFromChatGptExport) item(key = "chatgpt-imported-provenance", contentType = "chatgpt-imported-provenance") {
@@ -1553,12 +1607,14 @@ internal fun ConversationWorkspaceDialog(
                                 val shownDraft = state.draft
                                 val shownRouting = state.normalChatRouting
                                 val shownModelId = com.nanzhufeng.ai.domain.effectiveComposerModelId(state.p6gConversationOverride, state.p6gGlobalDefault)
-                                val authorization = if (shownRouting != null &&
+                                val sendApproval = if (shownRouting != null &&
                                     shownRouting.canAuthorize(shownDraft, shownModelId) &&
                                     state.surface == com.nanzhufeng.ai.domain.ConversationSurface.CHAT
                                 ) com.nanzhufeng.ai.domain.NormalChatEgressAuthorization.forUserSend(
                                     shownDraft, System.currentTimeMillis(), shownModelId, shownRouting,
                                 ) else null
+                                val amount = if (shownDraft.attachments.isNotEmpty() && shownRouting?.webSearchEnabled==true) retrievalGrant else 0L
+                                val authorization = sendApproval?.copy(retrievalGrantMicros=amount)
                                 onSubmitDraft(state.selectedConversationId, authorization)
                             },
                             onStop = onStop,
@@ -1638,7 +1694,13 @@ internal fun ConversationWorkspaceDialog(
                         ComposerAttachmentAction(Icons.Rounded.PhotoCamera, "相机") { composerMenu = ComposerMenu.NONE; onAddCamera() },
                         ComposerAttachmentAction(Icons.Rounded.AddPhotoAlternate, "图片") { composerMenu = ComposerMenu.NONE; onAddImage() },
                         ComposerAttachmentAction(Icons.Rounded.AttachFile, "文件") { composerMenu = ComposerMenu.NONE; onAddFile() },
-                    ),
+                    ) + if (state.draft?.attachments.orEmpty().isNotEmpty() && state.normalChatRouting?.webSearchEnabled==true &&
+                        state.surface==com.nanzhufeng.ai.domain.ConversationSurface.CHAT) listOf(
+                        ComposerAttachmentAction(Icons.Rounded.Language, if (retrievalGrant==0L) "检索预算（可选）" else "检索预算 ${com.nanzhufeng.ai.domain.RetrievalBudget.money(retrievalGrant)}") {
+                            composerMenu=ComposerMenu.NONE
+                            editingBudget=true
+                        }
+                    ) else emptyList(),
                     conversationWebSearchEnabled = state.conversationWebSearchOverride?.enabled ?: state.globalWebSearchEnabled,
                     onToggleConversationWebSearch = { enabled -> onSetCurrentConversationWebSearchEnabled(enabled) },
                     conversationStyle = state.conversationStyleOverride?.style ?: state.globalConversationStyle,
@@ -1856,8 +1918,7 @@ internal fun ConversationWorkspaceDialog(
             )
         }
     }
-    // Register after ModalNavigationDrawer so this handler wins over the drawer's internal
-    // callback: physical left/right Back closes into the current chat canvas, never Activity.
+    // Back closes the drawer first and keeps the conversation's return to search available.
     if (drawerState.isOpen) BackHandler { drawerScope.launch { drawerState.close() } }
     if (interceptsSystemBack && !drawerState.isOpen) BackHandler(onBack = onDismiss)
     if (returnToSearchAfterSearchOpen && !drawerState.isOpen) {
@@ -2095,7 +2156,7 @@ private fun ConversationShellHeader(
             if (!title.isNullOrBlank()) key(titleOwnerId) {
                 InlineConversationTitle(
                     title = title, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    style = centeredControlTextStyle(scaledConversationTextUnit(16.sp)),
+                    style = centeredControlTextStyle(scaledConversationTextUnit(ConversationBodyFontSize)),
                     renameRequested = renameRequested, onRename = onRename, onRenameFinished = onRenameFinished,
                 )
             } else Spacer(Modifier.weight(1f))
@@ -2420,26 +2481,19 @@ private suspend fun LazyListState.scrollToTrueTop() {
 private val ScreenEdgeGestureWidth = 24.dp
 private val ScreenEdgeGestureTravel = 48.dp
 private const val ScreenEdgeGestureHorizontalRatio = 1.3f
-/** A search result may temporarily open its owner conversation; only an inward edge swipe returns. */
+/** The right edge can return to search; rightward drags belong to the drawer. */
 private fun Modifier.searchAttachmentReturnSwipe(onReturn: () -> Unit): Modifier = pointerInput(onReturn) {
     val edgeWidthPx = ScreenEdgeGestureWidth.toPx()
     val returnThresholdPx = ScreenEdgeGestureTravel.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val direction = when {
-            down.position.x <= edgeWidthPx -> 1
-            down.position.x >= size.width - edgeWidthPx -> -1
-            else -> 0
-        }
-        if (direction == 0) return@awaitEachGesture
+        if (down.position.x < size.width - edgeWidthPx) return@awaitEachGesture
         var previousPosition = down.position
         var horizontalDistancePx = 0f
         var verticalDistancePx = 0f
         var returned = false
         while (!returned) {
-            // Read raw coordinates rather than participating in drag consumption: nested
-            // transcript rows and the drawer may own their own gesture, but this one-shot
-            // source return must still observe either horizontal direction.
+            // Read raw coordinates because transcript rows and the drawer may consume motion.
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             val delta = change.position - previousPosition
@@ -2447,7 +2501,7 @@ private fun Modifier.searchAttachmentReturnSwipe(onReturn: () -> Unit): Modifier
             horizontalDistancePx += delta.x
             verticalDistancePx += delta.y
             if (
-                horizontalDistancePx * direction >= returnThresholdPx &&
+                -horizontalDistancePx >= returnThresholdPx &&
                 abs(horizontalDistancePx) > abs(verticalDistancePx) * ScreenEdgeGestureHorizontalRatio
             ) {
                 returned = true
@@ -2715,7 +2769,12 @@ private fun ConversationNavigationDrawer(
         val drawerNavigationInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val drawerScrollableEndInset = drawerNavigationInset + (if (batchEditing) 156.dp else 96.dp)
         val drawerListState = rememberLazyListState()
-        Box(modifier = Modifier.fillMaxSize()) {
+        val sectionLabelStyle = MaterialTheme.typography.labelSmall.copy(
+            fontSize = scaledConversationTextUnit(ConversationBodyFontSize),
+            lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight),
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val footerWidth = if (maxWidth > 680.dp) 656.dp else maxWidth
             LazyColumn(
                 state = drawerListState,
                 modifier = Modifier
@@ -2754,8 +2813,8 @@ private fun ConversationNavigationDrawer(
                             Text(
                                 "定时任务",
                                 color = BodyText,
-                                fontSize = scaledConversationTextUnit(16.sp),
-                                lineHeight = scaledConversationTextUnit(20.sp),
+                                fontSize = scaledConversationTextUnit(ConversationBodyFontSize),
+                                lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -2781,8 +2840,8 @@ private fun ConversationNavigationDrawer(
                             Text(
                                 GLM_OCR_WORKSPACE_TITLE,
                                 color = BodyText,
-                                fontSize = scaledConversationTextUnit(16.sp),
-                                lineHeight = scaledConversationTextUnit(20.sp),
+                                fontSize = scaledConversationTextUnit(ConversationBodyFontSize),
+                                lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -2823,7 +2882,7 @@ private fun ConversationNavigationDrawer(
                 }
                 if (pinned.isNotEmpty() && state.listScope == ConversationListScope.ACTIVE) {
                     item(key = "drawer-pinned-header", contentType = "section-header") {
-                        Text("已置顶", style = MaterialTheme.typography.labelSmall, color = SecondaryText)
+                        Text("已置顶", style = sectionLabelStyle, color = SecondaryText)
                     }
                     items(
                         items = pinned,
@@ -2860,7 +2919,7 @@ private fun ConversationNavigationDrawer(
                     }
                 }
                 item(key = "drawer-recent-header", contentType = "section-header") {
-                    Text("最近", style = MaterialTheme.typography.labelSmall, color = SecondaryText)
+                    Text("最近", style = sectionLabelStyle, color = SecondaryText)
                 }
                 items(
                     items = content,
@@ -2936,7 +2995,7 @@ private fun ConversationNavigationDrawer(
                     }
                     Text(
                         "南枫 AI",
-                        fontSize = scaledAppTextUnit(22.sp),
+                        fontSize = scaledConversationTextUnit(ConversationBodyFontSize),
                         lineHeight = drawerIdentityTitleLineHeight,
                         fontFamily = DrawerIdentityRoundedFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -2964,24 +3023,26 @@ private fun ConversationNavigationDrawer(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .widthIn(max = footerWidth)
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val newConversationFontSize = scaledConversationTextUnit(ConversationBodyFontSize)
                 Button(
                     onClick = { if (!dismissRevealedConversation()) onCreate() },
                     shape = CircleShape,
                     modifier = Modifier
-                        .height(singleLineControlHeight(44.dp, MaterialTheme.typography.labelLarge.fontSize, 16.dp))
+                        .height(singleLineControlHeight(44.dp, newConversationFontSize, 16.dp))
                         .conversationForegroundShadow(shape = CircleShape),
                     colors = ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color.White),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_lucide_file_pen), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("新对话", style = centeredControlTextStyle(MaterialTheme.typography.labelLarge.fontSize), maxLines = 1)
+                    Text("新对话", style = centeredControlTextStyle(newConversationFontSize), maxLines = 1)
                 }
                 Surface(
                     color = ForegroundSurface.copy(alpha = 0.94f),
@@ -3032,6 +3093,7 @@ private fun ConversationNavigationDrawer(
 @Composable
 private fun DrawerListModeButton(
     label: String,
+    labelStyle: TextStyle,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -3045,8 +3107,7 @@ private fun DrawerListModeButton(
         modifier = modifier.fillMaxHeight().clip(shape),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(label, style = centeredControlTextStyle(scaledConversationTextUnit(12.sp)), fontWeight = FontWeight.Bold,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(label, style = labelStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -3065,7 +3126,12 @@ internal fun DrawerNavigationListControls(
     // the drawer; the two circular utilities share that same compact scale instead
     // of leaving the pen/cloud actions visually oversized beside it.
     val modeShape = RoundedCornerShape(50)
-    val labelStyle = centeredControlTextStyle(scaledConversationTextUnit(12.sp))
+    val labelStyle = centeredControlTextStyle(scaledAppTextUnit(12.sp)).copy(fontWeight = FontWeight.Bold)
+    val modeSurface = if (ConversationWorkspaceCanvas.luminance() < 0.25f) {
+        ForegroundSurface
+    } else {
+        ForegroundSurface.copy(alpha = 0.88f)
+    }
     val modeHeight = singleLineControlHeight(26.dp, labelStyle.fontSize)
     val labelPixels = androidx.compose.ui.text.rememberTextMeasurer().measure("本地", style = labelStyle).size.width
     val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { labelPixels.toDp() }
@@ -3073,15 +3139,15 @@ internal fun DrawerNavigationListControls(
         val modeWidth = maxOf(maxWidth / 3f, labelWidth * 2f + 28.dp).coerceAtMost((maxWidth - 82.dp).coerceAtLeast(0.dp))
         val modeStart = minOf((maxWidth - modeWidth) / 2f, maxWidth - 82.dp - modeWidth).coerceAtLeast(0.dp)
         Surface(
-            color = ForegroundSurface,
+            color = modeSurface,
             shape = modeShape,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             modifier = Modifier.align(Alignment.CenterStart).offset(x = modeStart).width(modeWidth).height(modeHeight).conversationForegroundShadow(modeShape),
         ) {
             Row(Modifier.fillMaxSize().padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                DrawerListModeButton("本地", selected = !cloudListVisible, modifier = Modifier.weight(1f), onClick = onShowLocal)
-                DrawerListModeButton("云端", selected = cloudListVisible, modifier = Modifier.weight(1f), onClick = onShowCloud)
+                DrawerListModeButton("本地", labelStyle, selected = !cloudListVisible, modifier = Modifier.weight(1f), onClick = onShowLocal)
+                DrawerListModeButton("云端", labelStyle, selected = cloudListVisible, modifier = Modifier.weight(1f), onClick = onShowCloud)
             }
         }
         Row(
@@ -5390,7 +5456,11 @@ private fun ConversationNavigationRow(
     // Preserve the 8dp gap between cards.  The visual density requested for the drawer comes
     // from reducing each row's vertical text breathing room, not by making card gaps merge.
     val baseRowHeight = if (batchEditing) 44.dp else 36.dp
-    val titleTextStyle = centeredControlTextStyle(scaledConversationTextUnit(14.sp)).copy(lineHeight = scaledConversationTextUnit(18.sp))
+    val titleTextStyle = centeredControlTextStyle(scaledAppTextUnit(DrawerConversationTitleFontSize))
+        .copy(
+            lineHeight = scaledConversationTextUnit(DrawerPrimaryLineHeight),
+            color = DrawerConversationTitleText,
+        )
     val rowHeight = (measuredControlTextHeight(titleTextStyle) + 8.dp).coerceAtLeast(baseRowHeight)
     val density = LocalDensity.current
     // The four shortcuts are one compact part of the row: they only exist visually while
@@ -5541,11 +5611,35 @@ private fun ConversationNavigationRow(
                             .semantics { contentDescription = "正在生成回复" },
                     )
                 }
-                InlineConversationTitle(title = conversation.title, modifier = Modifier.weight(1f), style = titleTextStyle.copy(color = if (selected) AccentOrange else BodyText), enabled = !batchEditing, renameRequested = renameRequested, onRename = onRename, onRenameFinished = onRenameFinished,
-                    onClick = { if (batchEditing) onBatchSelectionChanged(!batchSelected) else if (revealed) onRevealChanged(false) else onSelect(conversation.id) },
-                    onLongClick = { if (!batchEditing) rowBounds?.let { onRequestConversationActions(conversation, it) } },
-                )
-                Text(conversationListLocalDate(conversation.createdAt), modifier = Modifier.wrapContentWidth(Alignment.End), style = centeredControlTextStyle(MaterialTheme.typography.labelSmall.fontSize, MaterialTheme.typography.labelSmall), color = SecondaryText, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    InlineConversationTitle(
+                        title = conversation.title,
+                        modifier = Modifier.weight(1f),
+                        style = titleTextStyle,
+                        enabled = !batchEditing,
+                        renameRequested = renameRequested,
+                        onRename = onRename,
+                        onRenameFinished = onRenameFinished,
+                        onClick = { if (batchEditing) onBatchSelectionChanged(!batchSelected) else if (revealed) onRevealChanged(false) else onSelect(conversation.id) },
+                        onLongClick = { if (!batchEditing) rowBounds?.let { onRequestConversationActions(conversation, it) } },
+                    )
+                    Text(
+                        text = conversationListLocalDate(conversation.createdAt),
+                        modifier = Modifier.wrapContentWidth(Alignment.End),
+                        style = centeredControlTextStyle(
+                            scaledConversationTextUnit(DrawerConversationDateFontSize),
+                            MaterialTheme.typography.labelSmall,
+                        ),
+                        color = SecondaryText,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                }
             }
         }
     }
@@ -6187,8 +6281,13 @@ private fun conversationFindMatches(
     }
 }
 
+// Rendering and find anchors must use exactly the same block indices.
+private fun PresentedMessage.readingBlocks() = blocks.filterNot {
+    it is PresentationBlock.AttachmentReference || it is PresentationBlock.Reasoning
+}
+
 private fun conversationFindTextSegments(message: PresentedMessage): List<ConversationFindTextSegment> = buildList {
-    message.blocks.filterNot { it is PresentationBlock.AttachmentReference }.forEachIndexed { blockIndex, block ->
+    message.readingBlocks().forEachIndexed { blockIndex, block ->
         when (block) {
             is PresentationBlock.Heading -> add(ConversationFindTextSegment(conversationFindBlockKey(blockIndex), conversationVisibleInlineText(block.spans)))
             is PresentationBlock.Paragraph -> add(ConversationFindTextSegment(conversationFindBlockKey(blockIndex), conversationVisibleInlineText(block.spans)))
@@ -6320,7 +6419,7 @@ private fun MessageBubble(
     val roleVisual = chatRoleVisual(message.role)
     var messageBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val textBlocks = remember(message.blocks) {
-        message.blocks.filterNot { it is PresentationBlock.AttachmentReference }
+        message.readingBlocks()
     }
     val attachmentBlocks = remember(message.blocks) {
         message.blocks.filterIsInstance<PresentationBlock.AttachmentReference>()
@@ -6343,32 +6442,30 @@ private fun MessageBubble(
     } else emptyList()
     val textContent: @Composable () -> Unit = {
         CompositionLocalProvider(LocalReplyEmphasisPlan provides replyEmphasis) {
-            ConversationTextScale {
-                // Text selection belongs to the rendered transcript, so Android keeps the handles and
-                // copy toolbar at the original message position instead of moving to a separate dialog.
-                SelectionContainer {
-                    // Assistant replies are an open reading document. User prose keeps the compact
-                    // padding of its own right-aligned bubble, so the two roles never share a fake
-                    // card geometry merely because they use the same Markdown renderer.
-                    Column(
-                        modifier = if (isAssistantDocument) {
-                            Modifier.padding(
-                                start = ConversationAssistantReadingStartInset,
-                                top = 8.dp,
-                                end = ConversationAssistantReadingEndInset,
-                                bottom = 8.dp,
-                            )
-                        } else Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (isAssistantDocument) 16.dp else 7.dp),
-                    ) {
-                        if (message.blocks.isEmpty()) Text("正在等待本地输出…", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                        textBlocks.forEachIndexed { blockIndex, block ->
-                            PresentationBlockView(
-                                block, attachmentPreviews, roleVisual.body, transcript.metadata.createdAt, isAssistantDocument,
-                                onOpenImagePreview, onOpenPdfPreview, onOpenVideoPreview, onOpenAudioPreview, onOpenTextPreview,
-                                findBlockIndex = blockIndex,
-                            )
-                        }
+            // Text selection belongs to the rendered transcript, so Android keeps the handles and
+            // copy toolbar at the original message position instead of moving to a separate dialog.
+            SelectionContainer {
+                // Assistant replies are an open reading document. User prose keeps the compact
+                // padding of its own right-aligned bubble, so the two roles never share a fake
+                // card geometry merely because they use the same Markdown renderer.
+                Column(
+                    modifier = if (isAssistantDocument) {
+                        Modifier.padding(
+                            start = ConversationAssistantReadingStartInset,
+                            top = 8.dp,
+                            end = ConversationAssistantReadingEndInset,
+                            bottom = 8.dp,
+                        )
+                    } else Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isAssistantDocument) 16.dp else 7.dp),
+                ) {
+                    if (message.blocks.isEmpty()) Text("正在等待本地输出…", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    textBlocks.forEachIndexed { blockIndex, block ->
+                        PresentationBlockView(
+                            block, attachmentPreviews, roleVisual.body, transcript.metadata.createdAt, isAssistantDocument,
+                            onOpenImagePreview, onOpenPdfPreview, onOpenVideoPreview, onOpenAudioPreview, onOpenTextPreview,
+                            findBlockIndex = blockIndex,
+                        )
                     }
                 }
             }
@@ -6415,84 +6512,105 @@ private fun MessageBubble(
             }
         }
     }
-    when (message.role) {
-        com.nanzhufeng.ai.domain.MessageRole.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // A user bubble measures from its content.  Only the available transcript width
-            // limits long text; there is deliberately no visual minimum width for short text.
-            if (textBlocks.isNotEmpty()) RightAlignedUserBubble(surfaceColor = roleVisual.surface,
-                onAnchorChanged = { messageBounds = it },
-                // Long-pressing readable center text selects it in place. The bubble's
-                // four-sided edge zone remains a separate target for the action popup.
-                onLongPress = { pressPosition -> messageBounds?.let { anchorBounds -> onLongPress(message.messageId, anchorBounds, pressPosition) } },
-            ) { textContent() }
-            // The group is deliberately a sibling of the user text surface.  Its own preview
-            // controls keep their long-press metadata overlay; attachment-only messages still
-            // expose the message action sheet from the group boundary.
-            if (attachmentBlocks.isNotEmpty()) Box(
-                modifier = Modifier
-                    .onGloballyPositioned { messageBounds = it.boundsInRoot() }
-                    .pointerInput(message.messageId) {
-                        detectTapGestures(onLongPress = { pressPosition ->
-                            messageBounds?.let { anchorBounds -> onLongPress(message.messageId, anchorBounds, pressPosition) }
-                        })
-                    },
-                contentAlignment = Alignment.CenterEnd,
-            ) { attachmentContent() }
-        }
-        // Assistant prose belongs to the open transcript column, not a functional card/bubble.
-        com.nanzhufeng.ai.domain.MessageRole.ASSISTANT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            transcript.metadata.workDurationLabel?.let { duration ->
-                Text(
-                    duration,
-                    color = SecondaryText,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(
-                        start = ConversationAssistantReadingStartInset,
-                        end = ConversationAssistantReadingEndInset,
-                    ),
+    val assistantFooterStyle = MaterialTheme.typography.labelSmall
+    ConversationTextScale {
+        when (message.role) {
+            com.nanzhufeng.ai.domain.MessageRole.USER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A user bubble measures from its content.  Only the available transcript width
+                // limits long text; there is deliberately no visual minimum width for short text.
+                if (textBlocks.isNotEmpty()) RightAlignedUserBubble(surfaceColor = roleVisual.surface,
+                    onAnchorChanged = { messageBounds = it },
+                    // Long-pressing readable center text selects it in place. The bubble's
+                    // four-sided edge zone remains a separate target for the action popup.
+                    onLongPress = { pressPosition -> messageBounds?.let { anchorBounds -> onLongPress(message.messageId, anchorBounds, pressPosition) } },
+                ) { textContent() }
+                // The group is deliberately a sibling of the user text surface.  Its own preview
+                // controls keep their long-press metadata overlay; attachment-only messages still
+                // expose the message action sheet from the group boundary.
+                if (attachmentBlocks.isNotEmpty()) Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { messageBounds = it.boundsInRoot() }
+                        .pointerInput(message.messageId) {
+                            detectTapGestures(onLongPress = { pressPosition ->
+                                messageBounds?.let { anchorBounds -> onLongPress(message.messageId, anchorBounds, pressPosition) }
+                            })
+                        },
+                    contentAlignment = Alignment.CenterEnd,
+                ) { attachmentContent() }
+            }
+            // Assistant prose belongs to the open transcript column, not a functional card/bubble.
+            com.nanzhufeng.ai.domain.MessageRole.ASSISTANT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                transcript.metadata.workDurationLabel?.let { duration ->
+                    Text(
+                        duration,
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(
+                            start = ConversationAssistantReadingStartInset,
+                            end = ConversationAssistantReadingEndInset,
+                        ),
+                    )
+                }
+                // A PARTIAL assistant message is the durable in-progress state created before the
+                // first chunk arrives. Render it explicitly instead of leaving a blank transcript
+                // gap, and keep the small indicator while streamed text continues to arrive.
+                if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.PARTIAL) {
+                    AssistantGenerationStatus(
+                        transcript.metadata.waitingPreview?.let { preview ->
+                            assistantGenerationPhaseOverride?.let { preview.copy(phase = it) } ?: preview
+                        },
+                        hasPartialText = textBlocks.isNotEmpty(),
+                        isRetrying = assistantGenerationIsRetry,
+                        phaseOverride = assistantGenerationPhaseOverride,
+                    )
+                }
+                val scopePaused=transcript.metadata.safeErrorCode=="WEB_SEARCH_SCOPE_INCOMPLETE" &&
+                    transcript.metadata.retrievalReceipt!=null && message.deliveryState==com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED
+                if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED && !scopePaused) {
+                    AssistantGenerationFailure(transcript.metadata.safeErrorCode, onRetryFailedAssistant, failedAssistantDetailOverride)
+                } else if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.CANCELLED) {
+                    AssistantGenerationFailure("USER_CANCELLED", onRetryFailedAssistant, failedAssistantDetailOverride ?: "已保留生成内容；可以点击重试继续回答。")
+                }
+                if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.COMPLETE &&
+                    responseAttributions.any { it.webSearchRequested == true } &&
+                    responseAttributions.none { it.webSearchUsed == true }
+                ) {
+                    Text(
+                        "联网未核实：服务商返回了完整文字，但没有提供可验证的搜索结果。以下内容仅供参考。",
+                        color = ErrorRed,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(
+                            start = ConversationAssistantReadingStartInset,
+                            end = ConversationAssistantReadingEndInset,
+                        ),
+                    )
+                }
+                val reasoning = remember(message.blocks) {
+                    message.blocks.filterIsInstance<PresentationBlock.Reasoning>().map { it.text }.filter { it.isNotBlank() }
+                }
+                AssistantProcessRow(message.messageId.value, reasoning, transcript.metadata.retrievalReceipt)
+                if (textBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth()) { textContent() }
+                if (scopePaused) onRetryFailedAssistant?.let { retry ->
+                    TextButton(onClick = retry) { Text("继续检索（可能收费）") }
+                }
+                if (attachmentBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { assistantAttachmentContent() }
+                if (importedCitationConversationId != null && message.importedCitationReferences.isNotEmpty()) {
+                    ImportedCitationShortcut(importedCitationConversationId, message.messageId, message.importedCitationReferences)
+                }
+                AssistantMessageActionRow(
+                    transcript = transcript,
+                    copiedAssistantMessageId = copiedAssistantMessageId,
+                    contextSelections = contextSelections,
+                    responseAttributions = responseAttributions,
+                    metadataStyle = assistantFooterStyle,
+                    onCopy = onCopyAssistant,
+                    onShare = onShareAssistant,
+                    onBranch = onBranchAssistant,
                 )
             }
-            // A PARTIAL assistant message is the durable in-progress state created before the
-            // first chunk arrives. Render it explicitly instead of leaving a blank transcript
-            // gap, and keep the small indicator while streamed text continues to arrive.
-            if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.PARTIAL) {
-                AssistantGenerationStatus(
-                    transcript.metadata.waitingPreview?.let { preview ->
-                        assistantGenerationPhaseOverride?.let { preview.copy(phase = it) } ?: preview
-                    },
-                    hasPartialText = textBlocks.isNotEmpty(),
-                    isRetrying = assistantGenerationIsRetry,
-                    phaseOverride = assistantGenerationPhaseOverride,
-                )
+            else -> Surface(color = roleVisual.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { textContent(); attachmentContent() }
             }
-            if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED) {
-                AssistantGenerationFailure(transcript.metadata.safeErrorCode, onRetryFailedAssistant, failedAssistantDetailOverride)
-            } else if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.CANCELLED) {
-                AssistantGenerationFailure("USER_CANCELLED", onRetryFailedAssistant, failedAssistantDetailOverride ?: "已保留生成内容；可以点击重试继续回答。")
-            }
-            if (message.deliveryState == com.nanzhufeng.ai.domain.MessageDeliveryState.COMPLETE &&
-                responseAttributions.any { it.webSearchRequested == true } &&
-                responseAttributions.none { it.webSearchUsed == true }
-            ) {
-                Text(
-                    "联网未核实：服务商返回了完整文字，但没有提供可验证的搜索结果。以下内容仅供参考。",
-                    color = ErrorRed,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(
-                        start = ConversationAssistantReadingStartInset,
-                        end = ConversationAssistantReadingEndInset,
-                    ),
-                )
-            }
-            if (textBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth()) { textContent() }
-            if (attachmentBlocks.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { assistantAttachmentContent() }
-            if (importedCitationConversationId != null && message.importedCitationReferences.isNotEmpty()) {
-                ImportedCitationShortcut(importedCitationConversationId, message.messageId, message.importedCitationReferences)
-            }
-            AssistantMessageActionRow(transcript, copiedAssistantMessageId, contextSelections, responseAttributions, onCopyAssistant, onShareAssistant, onBranchAssistant)
-        }
-        else -> Surface(color = roleVisual.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { textContent(); attachmentContent() }
         }
     }
 }
@@ -6573,8 +6691,8 @@ private fun AssistantGenerationStatus(
                 preview.preface,
                 color = BodyText,
                 style = MaterialTheme.typography.bodyMedium,
-                fontSize = scaledConversationTextUnit(16.sp),
-                lineHeight = scaledConversationTextUnit(26.sp),
+                fontSize = scaledConversationTextUnit(ConversationBodyFontSize),
+                lineHeight = scaledConversationTextUnit(ConversationBodyLineHeight),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
@@ -6631,7 +6749,11 @@ private fun AssistantGenerationFailure(safeErrorCode: String?, onRetry: (() -> U
             Text(if(safeErrorCode=="USER_CANCELLED") "已停止生成" else "回答未完成", color = ErrorRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Text(detail, color = BodyText, style = MaterialTheme.typography.bodySmall)
             onRetry?.let { retry ->
-                TextButton(onClick = retry) { Text("重试") }
+                if (safeErrorCode=="WEB_SEARCH_SCOPE_INCOMPLETE") {
+                    TextButton(onClick = retry) { Text("继续检索（可能收费）") }
+                } else {
+                    TextButton(onClick = retry) { Text("重试") }
+                }
             }
         }
     }
@@ -6675,6 +6797,7 @@ private fun AssistantMessageActionRow(
     copiedAssistantMessageId: String?,
     contextSelections: List<ContextSelectionAuditRecord>,
     responseAttributions: List<AssistantResponseModelAttribution>,
+    metadataStyle: TextStyle,
     onCopy: (PresentedTranscriptMessage) -> Unit,
     onShare: (PresentedTranscriptMessage) -> Unit,
     onBranch: (MessageNodeId) -> Unit,
@@ -6686,11 +6809,10 @@ private fun AssistantMessageActionRow(
     // The conversation footer is a compact reading surface. It projects the persisted cost
     // label without estimate provenance and rounds only this rendered amount; settings and the
     // cost ledger keep their full source-qualified accounting label.
-    val cost = assistantFooterCostDisplay(transcript.metadata.costLabel)
+    val cost = assistantFooterCostDisplay(transcript.metadata.retrievalReceipt?.costLabel ?: transcript.metadata.costLabel)
         ?: if (transcript.message.deliveryState in setOf(com.nanzhufeng.ai.domain.MessageDeliveryState.COMPLETE, com.nanzhufeng.ai.domain.MessageDeliveryState.FAILED)) "金额未知" else null
     val answerInformation = contextSelections.answerInformationDisclosure(responseAttributions)
     var answerInformationVisible by remember(transcript.message.messageId) { mutableStateOf(false) }
-    val metadataStyle = MaterialTheme.typography.labelSmall
     Column(
         modifier = Modifier.fillMaxWidth().padding(
             // Keep the established internal order and spacing; only align the complete footer
@@ -6774,7 +6896,7 @@ private fun AssistantMessageActionRow(
                             text = if (costOnOwnLine) primaryMetadata else inlineMetadata,
                             color = SecondaryText,
                             style = metadataStyle,
-                            maxLines = 1,
+                            maxLines = if (costOnOwnLine) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (costOnOwnLine) {
@@ -6988,6 +7110,119 @@ private fun MessageActionPopup(
                 }
                 content()
             }
+        }
+    }
+}
+
+private enum class AssistantDetail(val title: String) {
+    REASONING("思考过程"), RETRIEVAL("检索详情")
+}
+
+@Composable
+internal fun AssistantProcessRow(messageId: String, reasoning: List<String>, receipt: RetrievalReceipt?) {
+    if (reasoning.isEmpty() && receipt == null) return
+    var selected by rememberSaveable(messageId) { mutableStateOf<AssistantDetail?>(null) }
+    val scope = receipt?.headline?.substringBefore(" · ")
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(
+        start = ConversationAssistantReadingStartInset, end = ConversationAssistantReadingEndInset,
+    )) {
+        val both = reasoning.isNotEmpty() && receipt != null
+        val available = if (both) (maxWidth - 8.dp) / 2 else maxWidth
+        val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        fun fits(label: String) = with(density) {
+            // Two insets, the glyph and its gap. Measure with the active conversation font.
+            41.dp + measurer.measure(label, style = style, maxLines = 1).size.width.toDp() <= available
+        }
+        val count = scope?.removeSuffix(" 项")
+        val compact = (reasoning.isNotEmpty() && !fits("思考过程")) || (count != null && !fits(count))
+        val iconOnly = compact && !fits("检索")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (reasoning.isNotEmpty()) AssistantProcessButton(
+                Icons.Rounded.AutoAwesome, BrandGreen, if (compact) "思考" else "思考过程",
+                "查看思考过程", iconOnly, Modifier.widthIn(max = available),
+            ) { selected = AssistantDetail.REASONING }
+            if (count != null) AssistantProcessButton(
+                Icons.Rounded.Search, AccentOrange, if (compact) "检索" else count,
+                "查看$scope", iconOnly, Modifier.widthIn(max = available),
+            ) { selected = AssistantDetail.RETRIEVAL }
+        }
+    }
+    selected?.let { detail ->
+        if ((detail == AssistantDetail.RETRIEVAL && receipt == null) ||
+            (detail == AssistantDetail.REASONING && reasoning.isEmpty())) {
+            LaunchedEffect(detail) { selected = null }
+            return@let
+        }
+        val dismiss = { selected = null }
+        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                DismissibleDialogBackdrop(dismiss)
+                Surface(
+                    modifier = Modifier.padding(16.dp).widthIn(max = 620.dp).fillMaxWidth().heightIn(max = 640.dp),
+                    color = ForegroundSurface, contentColor = BodyText, shape = P5AMultilineSurfaceShape,
+                ) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            Text(detail.title, Modifier.padding(horizontal = 48.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center)
+                            IconButton(onClick = dismiss, modifier = Modifier.align(Alignment.CenterEnd)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "关闭${detail.title}")
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (detail == AssistantDetail.REASONING) {
+                                items(reasoning) { text ->
+                                    SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium) }
+                                }
+                            } else if (receipt != null) {
+                                item { Text(receipt.headline, style = MaterialTheme.typography.titleSmall) }
+                                if (receipt.summary.isNotBlank()) item {
+                                    Text(receipt.summary.trim(), style = MaterialTheme.typography.bodyMedium, color = SecondaryText)
+                                }
+                                item { Text("本次费用 ${receipt.costLabel}", style = MaterialTheme.typography.labelLarge) }
+                                receipt.batches.forEach { batch ->
+                                    item { Text(batch.heading, style = MaterialTheme.typography.titleSmall, color = BrandGreen) }
+                                    items(batch.items) { RetrievalEvidenceItem(it) }
+                                }
+                                if (receipt.batches.isEmpty()) {
+                                    if (receipt.evidence.isEmpty()) item {
+                                        Text("没有可回读的完整检索证据", color = SecondaryText)
+                                    }
+                                    items(receipt.evidence) { RetrievalEvidenceItem(it) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantProcessButton(
+    icon: ImageVector, tint: Color, label: String, description: String,
+    iconOnly: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick, shape = P5AInteractiveShape, color = tint.copy(alpha = 0.1f),
+        modifier = modifier.widthIn(min = 48.dp).semantics { contentDescription = description; role = Role.Button },
+    ) {
+        Row(
+            Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            if (!iconOnly) Text(label, style = MaterialTheme.typography.labelLarge, color = BodyText,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -7233,7 +7468,7 @@ private fun CompactConversationRenameField(
                 .border(1.dp, Color(0xFF79747E), shape)
                 .padding(horizontal = 12.dp),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = scaledConversationTextUnit(16.sp), color = BodyText),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = scaledConversationTextUnit(ConversationBodyFontSize), color = BodyText),
             decorationBox = { innerTextField ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { innerTextField() }
             },
@@ -7254,7 +7489,12 @@ private fun CompactConversationRenameField(
 @Composable
 private fun TranscriptDateDivider(label: String) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
     HorizontalDivider(modifier = Modifier.weight(1f), color = SubtleDivider)
-    Text(label, modifier = Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = SecondaryText)
+    Text(
+        label,
+        modifier = Modifier.padding(horizontal = 10.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = SecondaryText,
+    )
     HorizontalDivider(modifier = Modifier.weight(1f), color = SubtleDivider)
 }
 
@@ -7555,18 +7795,22 @@ private data class ConversationMessageTypography(
 )
 
 private val AssistantDocumentTypography = ConversationMessageTypography(
-    headingOne = 26.sp, headingTwo = 22.sp, headingMinor = 18.sp,
+    headingOne = ConversationBodyFontSize, headingTwo = ConversationBodyFontSize, headingMinor = ConversationBodyFontSize,
     headingOneLineHeight = 35.sp, headingTwoLineHeight = 31.sp, headingMinorLineHeight = 26.sp,
     headingOneWeight = FontWeight.ExtraBold, headingTwoWeight = FontWeight.Bold, headingMinorWeight = FontWeight.Bold,
-    body = 16.sp, bodyLineHeight = 25.sp, note = 13.sp, noteLineHeight = 21.sp, list = 15.sp, listLineHeight = 24.sp,
+    body = ConversationBodyFontSize, bodyLineHeight = ConversationBodyLineHeight,
+    note = ConversationBodyFontSize, noteLineHeight = ConversationBodyLineHeight,
+    list = ConversationBodyFontSize, listLineHeight = ConversationBodyLineHeight,
 )
 
-/** User bubble scale: 15sp body, only 1–3sp between heading levels, and never ExtraBold. */
+/** User bubbles share the conversation body size, with a quieter heading hierarchy. */
 private val UserBubbleTypography = ConversationMessageTypography(
-    headingOne = 18.sp, headingTwo = 17.sp, headingMinor = 16.sp,
-    headingOneLineHeight = 26.sp, headingTwoLineHeight = 24.sp, headingMinorLineHeight = 23.sp,
+    headingOne = ConversationBodyFontSize, headingTwo = ConversationBodyFontSize, headingMinor = ConversationBodyFontSize,
+    headingOneLineHeight = 27.sp, headingTwoLineHeight = 26.sp, headingMinorLineHeight = 25.sp,
     headingOneWeight = FontWeight.SemiBold, headingTwoWeight = FontWeight.Medium, headingMinorWeight = FontWeight.Medium,
-    body = 15.sp, bodyLineHeight = 23.sp, note = 13.sp, noteLineHeight = 19.sp, list = 15.sp, listLineHeight = 23.sp,
+    body = ConversationBodyFontSize, bodyLineHeight = ConversationBodyLineHeight,
+    note = ConversationBodyFontSize, noteLineHeight = ConversationBodyLineHeight,
+    list = ConversationBodyFontSize, listLineHeight = ConversationBodyLineHeight,
 )
 
 /** A file reads like a document: its first Markdown heading is the visible document title. */
@@ -7670,13 +7914,16 @@ private fun PresentationBlockView(block: PresentationBlock, attachmentPreviews: 
                 modifier = Modifier.readingHorizontalScroll(rememberScrollState()),
                 literalCode = block.code,
                 codeLanguage = block.language,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = scaledConversationTextUnit(13.sp)),
-                lineHeight = scaledConversationTextUnit(22.sp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = scaledConversationTextUnit(if (typographyOverride == null) ConversationBodyFontSize else 13.sp),
+                ),
+                lineHeight = scaledConversationTextUnit(if (typographyOverride == null) ConversationBodyLineHeight else 22.sp),
                 findMessageId = findMessageId,
                 findSegmentKey = blockFindKey,
             )
         }
-        is PresentationBlock.Table -> MarkdownTable(block, findBlockIndex)
+        is PresentationBlock.Table -> MarkdownTable(block, findBlockIndex, useConversationFont = typographyOverride == null)
         is PresentationBlock.AssistantStructure -> AssistantStructureContent(block.root, bodyColor, findMessageId, blockFindKey)
         is PresentationBlock.PlainText -> {
             val chart = remember(block.raw, assistantDocument) { if (assistantDocument) parseAssistantChart(block.raw) else null }
@@ -7698,6 +7945,7 @@ private fun PresentationBlockView(block: PresentationBlock, attachmentPreviews: 
             }
         }
         is PresentationBlock.AttachmentReference -> AttachmentPreviewChip(
+            attachmentId = block.attachment.id,
             preview = attachmentPreviews[block.attachment.id],
             messageNodeId = block.identity.messageId,
             displayName = block.attachment.displayName,
@@ -7712,7 +7960,7 @@ private fun PresentationBlockView(block: PresentationBlock, attachmentPreviews: 
             searchAnchorAttachmentId = searchAnchorAttachmentId,
             searchAnchorRequestId = searchAnchorRequestId,
         )
-        is PresentationBlock.Reasoning -> AssistantReasoningDisclosure(block)
+        is PresentationBlock.Reasoning -> Unit // Presented by AssistantProcessRow only.
         is PresentationBlock.SafeToolSummary -> InlinePresentationText(
             spans = listOf(InlinePresentation.Text(conversationSafeToolSummaryText(block))),
             color = SecondaryText,
@@ -7793,43 +8041,22 @@ private fun AssistantStructureContent(
     }
 }
 
-/** A multi-line disclosure uses a rounded rectangle, never a pill-shaped card. */
+internal fun retrievalItemText(item:String):String = item.lineSequence()
+    .filterNot { it.startsWith("来源：") }
+    .joinToString("\n").replace(Regex("""https?://\S+"""),"")
+    .replace(Regex("""(?m)^\s*#{1,6}\s*|\*\*|`|[|]""")," ")
+    .replace(Regex("""(?m)^(已检索|已核实|与材料矛盾|证据不足，仍未核实)：\s*(?:\1|未核实)[：:\s]*"""),"$1：")
+    .replace(Regex("""(?m)^[ \t]*\d{1,2}:\d{2}(?::\d{2})?[ \t]+"""),"")
+    .replace(Regex("""[ \t]+""")," ").trim()
+
 @Composable
-private fun AssistantReasoningDisclosure(block: PresentationBlock.Reasoning) {
-    var expanded by rememberSaveable(block.identity.messageId.value, block.identity.contentBlockPosition) { mutableStateOf(false) }
-    Surface(
-        onClick = { expanded = !expanded },
-        color = NeutralSystemSurface,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = if (expanded) "收起思考过程" else "展开思考过程"
-        },
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "思考过程",
-                    color = SecondaryText,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = SecondaryText,
-                )
-            }
-            if (expanded) {
-                Text(
-                    text = block.text,
-                    color = SecondaryText,
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = scaledConversationTextUnit(20.sp),
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-        }
-    }
+private fun RetrievalEvidenceItem(item:String) {
+    val links=item.lineSequence().filter { it.startsWith("来源：") }.mapNotNull {
+        val url=com.nanzhufeng.ai.ai.AttachmentWebSearchPlan.publicUrl(it.removePrefix("来源：")) ?: return@mapNotNull null
+        InlinePresentation.Link(java.net.URI(url).host ?: "网页来源", url)
+    }.toList()
+    Text(retrievalItemText(item),color=BodyText,style=MaterialTheme.typography.bodyMedium)
+    if (links.isNotEmpty()) SourceLinkShortcut(links)
 }
 
 @Composable
@@ -7930,7 +8157,7 @@ private fun CopyableInformationSurface(label: String, value: String, content: @C
 }
 
 @Composable
-private fun MarkdownTable(block: PresentationBlock.Table, findBlockIndex: Int? = null) {
+private fun MarkdownTable(block: PresentationBlock.Table, findBlockIndex: Int?, useConversationFont: Boolean) {
     val scrollState = rememberScrollState()
     val copyTable = rememberConversationCopyTextAction()
     var copied by remember(block.identity) { mutableStateOf(false) }
@@ -7970,6 +8197,7 @@ private fun MarkdownTable(block: PresentationBlock.Table, findBlockIndex: Int? =
                             cellWidths = cellWidths,
                             headerBackground = tableHeaderSurface,
                             dividerColor = tableDivider,
+                            useConversationFont = useConversationFont,
                             trailingHeaderInset = 38.dp,
                             findMessageId = findBlockIndex?.let { block.identity.messageId },
                             findSegmentKey = { cellIndex -> findBlockIndex?.let { conversationFindTableHeaderKey(it, cellIndex) } },
@@ -7982,6 +8210,7 @@ private fun MarkdownTable(block: PresentationBlock.Table, findBlockIndex: Int? =
                                 cellWidths = cellWidths,
                                 headerBackground = tableHeaderSurface,
                                 dividerColor = tableDivider,
+                                useConversationFont = useConversationFont,
                                 findMessageId = findBlockIndex?.let { block.identity.messageId },
                                 findSegmentKey = { cellIndex -> findBlockIndex?.let { conversationFindTableCellKey(it, index, cellIndex) } },
                             )
@@ -8043,6 +8272,7 @@ private fun MarkdownTableRow(
     cellWidths: List<androidx.compose.ui.unit.Dp>,
     headerBackground: Color,
     dividerColor: Color,
+    useConversationFont: Boolean,
     trailingHeaderInset: androidx.compose.ui.unit.Dp = 0.dp,
     findMessageId: MessageNodeId? = null,
     findSegmentKey: (Int) -> String? = { null },
@@ -8067,8 +8297,8 @@ private fun MarkdownTableRow(
                     color = BodyText,
                     style = if (header) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
                     fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
-                    fontSize = scaledConversationTextUnit(if (header) 14.sp else 15.sp),
-                    lineHeight = scaledConversationTextUnit(23.sp),
+                    fontSize = scaledConversationTextUnit(if (useConversationFont) ConversationBodyFontSize else if (header) 14.sp else 15.sp),
+                    lineHeight = scaledConversationTextUnit(if (useConversationFont) ConversationBodyLineHeight else 23.sp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                     findMessageId = findMessageId,
@@ -8506,7 +8736,7 @@ private fun SourceLinkShortcut(sources: List<InlinePresentation.Link>) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             if (sources.size > 1) OverlappingSourceWebsiteGlyphs(sources) else SourceWebsiteGlyph(primary)
-            Text(sourceShortcutLabel(sources), style = centeredControlTextStyle(scaledConversationTextUnit(12.sp)), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sourceShortcutLabel(sources), style = centeredControlTextStyle(scaledConversationTextUnit(ConversationBodyFontSize)), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     if (visible) SourceLinksDialog(sources = sources, onDismiss = { visible = false })
@@ -8710,6 +8940,7 @@ private fun DraftComposer(
                     ) {
                         draft.attachments.forEach { attachment ->
                             ComposerAttachmentPreview(
+                                attachmentId = attachment.id,
                                 preview = state.attachmentPreviews[attachment.id],
                                 displayName = attachment.displayName,
                                 mimeType = attachment.mimeType,
@@ -8750,6 +8981,7 @@ private fun ComposerModelEntry(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val shape = RoundedCornerShape(50)
+    val modelFontSize = scaledAppTextUnit(12.sp)
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val modelWidth = if (windowWidth >= ComposerModelExpandedBreakpoint) {
         ComposerModelExpandedDisplayWidth
@@ -8771,7 +9003,7 @@ private fun ComposerModelEntry(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().height(singleLineControlHeight(36.dp, 12.sp)),
+            modifier = Modifier.fillMaxWidth().height(singleLineControlHeight(36.dp, modelFontSize)),
             shape = shape,
             color = if (pressed) NeutralSystemSurface else Color.Transparent,
         ) {
@@ -8783,7 +9015,7 @@ private fun ComposerModelEntry(
                     Text(
                         label,
                         modifier = Modifier.weight(1f, fill = false),
-                        style = centeredControlTextStyle(12.sp),
+                        style = centeredControlTextStyle(modelFontSize),
                         fontFamily = ComposerModelRoundedBoldFontFamily,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -8793,12 +9025,12 @@ private fun ComposerModelEntry(
                         Text(
                             "RC",
                             color = SecondaryText,
-                            fontSize = 7.sp,
-                            lineHeight = 9.sp,
+                            style = centeredControlTextStyle(scaledAppTextUnit(7.sp))
+                                .copy(lineHeight = scaledAppTextUnit(9.sp)),
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.align(Alignment.Top).padding(start = 2.dp).offset(y = (-3).dp)
+                            modifier = Modifier.padding(start = 2.dp)
                                 .semantics { hideFromAccessibility() },
                         )
                     }
@@ -8899,9 +9131,41 @@ private fun ConversationComposerDock(
     }
 }
 
-/** Draft attachments reuse the transcript's local preview geometry; only removal is draft-only. */
+@Composable
+private fun DocumentAttachmentLabel(
+    displayName: String?,
+    opensPreview: Boolean,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val dark = isDarkFilePreviewSurface()
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .background(if (dark) Color(0xFF292B2E) else Color(0xFFF2F2F2), CircleShape)
+            .padding(start = 14.dp, end = if (trailing == null) 13.dp else 4.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, tint = if (dark) Color(0xFFA8C1FF) else Color(0xFF3158A8), modifier = Modifier.size(21.dp))
+        Text(
+            text = displayName?.takeIf(String::isNotBlank) ?: "本地附件",
+            modifier = Modifier.weight(1f, fill = false),
+            color = BodyText,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (opensPreview) Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(17.dp))
+        trailing?.invoke()
+    }
+}
+
+/** Draft documents share the transcript's label and retain the direct remove action. */
 @Composable
 private fun ComposerAttachmentPreview(
+    attachmentId: AttachmentId,
     preview: ConversationAttachmentPreview?,
     displayName: String?,
     mimeType: String,
@@ -8920,36 +9184,34 @@ private fun ComposerAttachmentPreview(
     // Draft previews and persisted conversation attachments must make the same
     // capability decision as search/open: MIME first, then a safe filename fallback.
     val isText = com.nanzhufeng.ai.domain.isSafeTextAttachment(mimeType, displayName)
+    val isArchive = com.nanzhufeng.ai.domain.isSafeArchiveAttachment(mimeType, displayName)
+    val canOpenDocument = isPdf || isText || isArchive
+    val isDocument = !isImage && !isVideo && !isAudio
     val previewCorner = if (isVideo) 20.dp else 10.dp
-    val bitmap = rememberDecodedBitmap(preview?.thumbnail?.bytes, preview?.id)
-    // Keep the exact same content bounds as a sent attachment. This makes a PDF first page,
-    // text excerpt, audio cue or video poster readable before send instead of turning all
-    // formats into one generic attachment icon.
+    val bitmap = rememberDecodedBitmap(preview?.thumbnail?.bytes?.takeUnless { isDocument }, preview?.id)
     val previewModifier = when {
         isVideo -> Modifier.widthIn(min = 144.dp, max = 220.dp).height(128.dp)
         isImage -> originalAspectPreviewModifier(bitmap, maxEdge = 220.dp, fallbackSize = 92.dp)
         isAudio -> Modifier.width(176.dp).height(42.dp)
-        isText -> Modifier.widthIn(min = 164.dp, max = 228.dp).heightIn(min = 96.dp, max = 128.dp)
-        else -> Modifier.size(92.dp)
-    }.clip(RoundedCornerShape(previewCorner))
+        else -> Modifier.widthIn(max = 296.dp)
+    }.clip(if (isDocument) CircleShape else RoundedCornerShape(previewCorner))
     var attachmentInfoVisible by rememberSaveable("composer-attachment-info-${preview?.id?.value ?: displayName}") { mutableStateOf(false) }
     var attachmentBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var attachmentPressPosition by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val openAttachment = {
-        preview?.id?.let { id ->
-            when {
-                isImage -> onOpenImagePreview(id)
-                isPdf -> onOpenPdfPreview(id)
-                isVideo -> onOpenVideoPreview(id)
-                isAudio -> onOpenAudioPreview(id)
-                isText -> onOpenTextPreview(id)
-            }
+        when {
+            isImage -> onOpenImagePreview(attachmentId)
+            isPdf -> onOpenPdfPreview(attachmentId)
+            isVideo -> onOpenVideoPreview(attachmentId)
+            isAudio -> onOpenAudioPreview(attachmentId)
+            isText || isArchive -> onOpenTextPreview(attachmentId)
         }
+        Unit
     }
     Box(
         modifier = previewModifier
             .onGloballyPositioned { attachmentBounds = it.boundsInRoot() }
-            .pointerInput(preview?.id, mimeType) {
+            .pointerInput(attachmentId, mimeType) {
                 detectTapGestures(
                     onTap = { openAttachment() },
                     onLongPress = { pressPosition ->
@@ -8958,9 +9220,21 @@ private fun ComposerAttachmentPreview(
                     },
                 )
             }
-            .semantics { contentDescription = "${attachmentKindLabel(mimeType)}附件，点击预览，长按查看信息" },
+            .semantics {
+                contentDescription = if (isDocument) "附件：${displayName ?: "本地附件"}" else "${attachmentKindLabel(mimeType)}附件，点击预览，长按查看信息"
+                if (isDocument && canOpenDocument) {
+                    role = Role.Button
+                    onClick(label = "打开附件预览") { openAttachment(); true }
+                }
+            },
     ) {
-        if (isAudio) {
+        if (isDocument) {
+            DocumentAttachmentLabel(displayName, opensPreview = canOpenDocument) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "移除草稿附件：${displayName ?: "本地附件"}", tint = SecondaryText, modifier = Modifier.size(16.dp))
+                }
+            }
+        } else if (isAudio) {
             AudioMessageAttachmentPlayer(
                 mimeType = mimeType,
                 durationMillis = preview?.audioDurationMillis,
@@ -8976,30 +9250,17 @@ private fun ComposerAttachmentPreview(
                 contentDescription = if (isVideo) "草稿视频代表帧" else "草稿图片预览",
                 contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
-            ) else Box(
-                Modifier.fillMaxSize()
-                    .background(if (isPdf || isText) ForegroundSurface else NeutralAssistantSurface)
-                    .border(if (isPdf || isText) 1.dp else 0.dp, Color(0x141E2925), RoundedCornerShape(10.dp)),
-            ) {
-                val textPreview = preview?.textPreview
-                when {
-                    isText && textPreview?.text != null -> AttachmentTextSnippet(textPreview.text, mimeType, Modifier.fillMaxSize())
-                    isText -> AttachmentTextPreviewUnavailable(
-                        mimeType = mimeType,
-                        reason = textPreview?.unavailableReason ?: preview?.unavailableReason ?: "文本预览不可用",
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    else -> Icon(
-                        imageVector = if (isImage) Icons.Rounded.AddPhotoAlternate else Icons.Rounded.AttachFile,
-                        contentDescription = if (isImage) "草稿图片预览不可用" else "草稿附件",
-                        tint = SecondaryText,
-                        modifier = Modifier.align(Alignment.Center).size(24.dp),
-                    )
-                }
+            ) else Box(Modifier.fillMaxSize().background(NeutralAssistantSurface), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isImage) Icons.Rounded.AddPhotoAlternate else Icons.Rounded.AttachFile,
+                    contentDescription = if (isImage) "草稿图片预览不可用" else "草稿附件",
+                    tint = SecondaryText,
+                    modifier = Modifier.size(24.dp),
+                )
             }
             if (isVideo) VideoAttachmentOverlay(preview?.videoDurationMillis)
         }
-        IconButton(
+        if (!isDocument) IconButton(
             onClick = onRemove,
             modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(28.dp),
         ) {
@@ -9015,7 +9276,7 @@ private fun ComposerAttachmentPreview(
         attachmentBounds?.let { bounds ->
             attachmentPressPosition?.takeIf { attachmentInfoVisible }?.let { pressPosition ->
                 AttachmentInfoPopup(
-                    attachmentId = preview?.id ?: return@let,
+                    attachmentId = attachmentId,
                     messageNodeId = null,
                     anchorBounds = bounds,
                     pressPosition = pressPosition,
@@ -9801,6 +10062,7 @@ private fun AssistantGeneratedImageGroup(
 
 @Composable
 private fun AttachmentPreviewChip(
+    attachmentId: AttachmentId,
     preview: ConversationAttachmentPreview?,
     messageNodeId: MessageNodeId,
     displayName: String?,
@@ -9823,10 +10085,11 @@ private fun AttachmentPreviewChip(
     // tap action intentionally share the domain safety gate used by search and the
     // extractor, including DOCX/XLSX/PPTX and safe octet-stream filename fallbacks.
     val isText = com.nanzhufeng.ai.domain.isSafeTextAttachment(mimeType, displayName)
-    val previewCorner = if (isVideo) 20.dp else if (isImage) 10.dp else 10.dp
-    val bitmap = rememberDecodedBitmap(preview?.thumbnail?.bytes, preview?.id)
-    // Attachments are content, not message bubbles: a photo is its own rounded pixel surface;
-    // only video/document-like content receives a deliberate card treatment.
+    val isArchive = com.nanzhufeng.ai.domain.isSafeArchiveAttachment(mimeType, displayName)
+    val canOpenDocument = isPdf || isText || isArchive
+    val isDocument = !isImage && !isVideo && !isAudio
+    val previewCorner = if (isVideo) 20.dp else 10.dp
+    val bitmap = rememberDecodedBitmap(preview?.thumbnail?.bytes?.takeUnless { isDocument }, preview?.id)
     val previewModifier = when {
         // A deliberately short, uniform video card makes a representative frame read as
         // video at a glance, while photos retain their natural aspect ratio.
@@ -9835,32 +10098,30 @@ private fun AttachmentPreviewChip(
         // The in-transcript audio preview is a compact attachment cue.  Only the dedicated
         // player expands; keeping this short avoids turning a message attachment into a row.
         isAudio -> Modifier.width(176.dp).height(42.dp)
-        isText -> Modifier.widthIn(min = 164.dp, max = 228.dp).heightIn(min = 96.dp, max = 128.dp)
-        else -> Modifier.size(92.dp)
+        else -> Modifier.widthIn(max = 560.dp)
     }.clip(RoundedCornerShape(previewCorner))
     var attachmentInfoVisible by rememberSaveable("attachment-info-${preview?.id?.value ?: displayName}") { mutableStateOf(false) }
     var attachmentBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var attachmentPressPosition by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val openAttachment = {
-        preview?.id?.let { id ->
-            when {
-                isImage -> onOpenImagePreview(id)
-                isPdf -> onOpenPdfPreview(id)
-                isVideo -> onOpenVideoPreview(id)
-                isAudio -> onOpenAudioPreview(id)
-                isText -> onOpenTextPreview(id)
-            }
+        when {
+            isImage -> onOpenImagePreview(attachmentId)
+            isPdf -> onOpenPdfPreview(attachmentId)
+            isVideo -> onOpenVideoPreview(attachmentId)
+            isAudio -> onOpenAudioPreview(attachmentId)
+            isText || isArchive -> onOpenTextPreview(attachmentId)
         }
+        Unit
     }
     Box(
         modifier = Modifier
             .onGloballyPositioned { attachmentBounds = it.boundsInRoot() }
             .searchAttachmentAnchorHighlight(
-                targeted = preview?.id == searchAnchorAttachmentId,
+                targeted = attachmentId == searchAnchorAttachmentId,
                 requestId = searchAnchorRequestId,
-                cornerRadius = previewCorner,
+                cornerRadius = if (isDocument) 1000.dp else previewCorner,
             )
-            .pointerInput(preview?.id, mimeType) {
+            .pointerInput(attachmentId, mimeType) {
                 detectTapGestures(
                     onTap = { openAttachment() },
                     onLongPress = { pressPosition ->
@@ -9869,9 +10130,17 @@ private fun AttachmentPreviewChip(
                     },
                 )
             }
-            .semantics { contentDescription = "${attachmentKindLabel(mimeType)}附件，点击预览，长按查看信息" },
+            .semantics {
+                contentDescription = if (isDocument) "附件：${displayName ?: "本地附件"}" else "${attachmentKindLabel(mimeType)}附件，点击预览，长按查看信息"
+                if (isDocument && canOpenDocument) {
+                    role = Role.Button
+                    onClick(label = "打开附件预览") { openAttachment(); true }
+                }
+            },
     ) {
-        if (isAudio) {
+        if (isDocument) {
+            DocumentAttachmentLabel(displayName, opensPreview = canOpenDocument, modifier = Modifier.widthIn(max = 560.dp))
+        } else if (isAudio) {
             AudioMessageAttachmentPlayer(
                 mimeType = mimeType,
                 durationMillis = preview?.audioDurationMillis,
@@ -9882,31 +10151,13 @@ private fun AttachmentPreviewChip(
             else -> Modifier
         })) {
             if (bitmap != null) Image(bitmap = bitmap.asImageBitmap(), contentDescription = if (isVideo) "本地视频代表帧" else "本地图片缩略图", contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            else Box(
-                Modifier.fillMaxSize()
-                    .background(if (isPdf || isText) ForegroundSurface else NeutralAssistantSurface)
-                    .border(if (isPdf || isText) 1.dp else 0.dp, Color(0x141E2925), RoundedCornerShape(10.dp)),
-            ) {
-                val textPreview = preview?.textPreview
-                when {
-                    isText && textPreview?.text != null -> AttachmentTextSnippet(
-                        text = textPreview.text,
-                        mimeType = mimeType,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    isText -> AttachmentTextPreviewUnavailable(
-                        mimeType = mimeType,
-                        reason = textPreview?.unavailableReason ?: preview?.unavailableReason ?: "文本预览不可用",
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+            else Box(Modifier.fillMaxSize().background(NeutralAssistantSurface))
             if (isVideo) VideoAttachmentOverlay(preview?.videoDurationMillis)
         }
         attachmentBounds?.let { bounds ->
             attachmentPressPosition?.takeIf { attachmentInfoVisible }?.let { pressPosition ->
                 AttachmentInfoPopup(
-                    attachmentId = preview?.id ?: return@let,
+                    attachmentId = attachmentId,
                     messageNodeId = messageNodeId,
                     anchorBounds = bounds,
                     pressPosition = pressPosition,
@@ -10207,30 +10458,26 @@ private fun PreviewCloseButton(dark: Boolean, onClose: () -> Unit, modifier: Mod
 @Composable
 private fun PreviewPagerButton(
     previous: Boolean,
-    enabled: Boolean,
-    dark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = Color(0xFF30343A).copy(alpha = 0.68f),
 ) {
-    val container = if (dark) Color.White.copy(alpha = 0.20f) else Color(0xFFF1F4F2)
-    val content = if (dark) Color.White else BodyText
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(52.dp)) {
-        Surface(
-            color = container,
-            contentColor = content,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.28f) else NeutralBorder.copy(alpha = 0.72f)),
-            shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    if (previous) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
-                    contentDescription = if (previous) "上一项" else "下一项",
-                    tint = content,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+    // Tint the background independently so the white glyph stays fully opaque.
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.size(48.dp),
+        shape = CircleShape,
+        color = if (enabled) containerColor else Color(0xFF565C64).copy(alpha = 0.50f),
+        contentColor = if (enabled) Color.White else Color(0xFFD4D8DD),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (previous) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
+                contentDescription = if (previous) "上一项" else "下一项",
+                modifier = Modifier.size(28.dp),
+            )
         }
     }
 }
@@ -10395,14 +10642,12 @@ private fun PdfPreviewDialog(
                         PreviewPagerButton(
                             previous = true,
                             enabled = it.pageNumber > 1 && !loading,
-                            dark = darkFilePreview,
                             onClick = { onOpenPage(it.pageNumber - 1) },
                         )
                         Text("第 ${it.pageNumber} / ${it.pageCount} 页", style = MaterialTheme.typography.labelSmall, color = SecondaryText, modifier = Modifier.padding(horizontal = 10.dp))
                         PreviewPagerButton(
                             previous = false,
                             enabled = it.pageNumber < it.pageCount && !loading,
-                            dark = darkFilePreview,
                             onClick = { onOpenPage(it.pageNumber + 1) },
                         )
                     }
@@ -11385,10 +11630,17 @@ private fun ImagePreviewDialog(
     var offsetY by rememberSaveable(preview.id.value) { mutableStateOf(0f) }
     val currentPreviewZoom = rememberUpdatedState(zoom)
     val imageGestureScope = rememberCoroutineScope()
+    val pagerFooterHeight = maxOf(48.dp, with(LocalDensity.current) { 24.sp.toDp() } + 16.dp)
+    val pagerViewportInsets = if (hasMultipleGeneratedImages) {
+        Modifier.navigationBarsPadding().padding(bottom = pagerFooterHeight)
+    } else Modifier
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().then(pagerViewportInsets).clipToBounds(),
+                    contentAlignment = Alignment.Center,
+                ) {
                     if (bitmap == null) Text(preview.unavailableReason ?: "本地原图已损坏，无法预览。", color = Color.White)
                     else BoxWithConstraints(
                         modifier = Modifier.fillMaxSize(),
@@ -11646,6 +11898,35 @@ private fun ImagePreviewDialog(
                             )
                         }
                     }
+                    if (hasMultipleGeneratedImages) {
+                        val buttonColor = Color(0xFF30343A).copy(alpha = 0.22f)
+                        generatedImageIds.getOrNull(currentGeneratedImageIndex - 1)?.let { target ->
+                            PreviewPagerButton(
+                                previous = true,
+                                onClick = {
+                                    zoom = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                    onOpenImagePreview(target)
+                                },
+                                modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp).zIndex(3f),
+                                containerColor = buttonColor,
+                            )
+                        }
+                        generatedImageIds.getOrNull(currentGeneratedImageIndex + 1)?.let { target ->
+                            PreviewPagerButton(
+                                previous = false,
+                                onClick = {
+                                    zoom = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                    onOpenImagePreview(target)
+                                },
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).zIndex(3f),
+                                containerColor = buttonColor,
+                            )
+                        }
+                    }
                 }
                 if (chrome.visible) {
                     PreviewCloseButton(dark = true, onClose = onClose, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
@@ -11661,44 +11942,18 @@ private fun ImagePreviewDialog(
                     )
                 }
                 if (hasMultipleGeneratedImages) {
-                    PreviewPagerButton(
-                        previous = true,
-                        enabled = currentGeneratedImageIndex > 0,
-                        dark = true,
-                        onClick = {
-                            generatedImageIds.getOrNull(currentGeneratedImageIndex - 1)?.let { target ->
-                                zoom = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                onOpenImagePreview(target)
-                            }
-                        },
-                        modifier = Modifier.align(Alignment.CenterStart).padding(12.dp).zIndex(3f),
-                    )
-                    PreviewPagerButton(
-                        previous = false,
-                        enabled = currentGeneratedImageIndex < generatedImageIds.lastIndex,
-                        dark = true,
-                        onClick = {
-                            generatedImageIds.getOrNull(currentGeneratedImageIndex + 1)?.let { target ->
-                                zoom = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                onOpenImagePreview(target)
-                            }
-                        },
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp).zIndex(3f),
-                    )
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.56f),
-                        contentColor = Color.White,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).zIndex(3f),
+                    Box(
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .height(pagerFooterHeight),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "${currentGeneratedImageIndex + 1} / ${generatedImageIds.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -12130,6 +12385,7 @@ private fun TemporaryConversationPane(
                         recovery.draftAttachmentIds.forEach { id ->
                             attachmentPreviews[id]?.let { preview ->
                                 ComposerAttachmentPreview(
+                                    attachmentId = id,
                                     preview = preview,
                                     displayName = preview.displayName,
                                     mimeType = preview.mimeType,

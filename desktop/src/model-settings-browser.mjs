@@ -5,9 +5,9 @@ export const MODEL_BRAND_NAMES = Object.freeze({
 });
 
 export const MODEL_SETTINGS_PURPOSES = Object.freeze({
-  CLAUDE_OPUS_5_5: '深度推理 · 复杂分析与代码',
+  CLAUDE_OPUS_5_6: '深度推理 · 复杂分析与代码',
   RELAYCORE_OPUS_5_5: '深度推理 · 复杂分析与代码',
-  CLAUDE_SONNET_5_5: '日常对话 · 写作与代码',
+  CLAUDE_SONNET_5_6: '日常对话 · 写作与代码',
   RELAYCORE_SONNET_5_5: '日常对话 · 写作与代码',
   GPT_6_2_SOL: '专业分析 · 工程与复杂任务',
   RELAYCORE_GPT_6_2_SOL: '专业分析 · 工程与复杂任务',

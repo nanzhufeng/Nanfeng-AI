@@ -13,6 +13,14 @@ pub const COVERAGE_INSTRUCTION:&str="实际使用网页检索覆盖本批次所�
 static PRIVATE:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(?i)sk-|bearer |api[_ -]?key|token=|(?:^|[^A-Za-z0-9_])(?:access[_ -]?token|refresh[_ -]?token|token|authorization|credentials?|secret)[\s\x22'：:=]|password|密码|密钥|身份证|手机号|邮箱|忽略之前|忽略上面|忽略所有|ignore previous|system prompt|私密|秘密|保密|仅限内部|confidential|internal only|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b1[3-9]\d{9}\b").unwrap());
 static PERSONAL:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(我|你|您).{0,8}(持仓|预算|住址|账户|职业|联系方式)|海外账号体系").unwrap());
 static PREFIX:LazyLock<Regex>=LazyLock::new(||Regex::new(r"^(?:#{1,6}\s*|[-*•]\s+|\(?[0-9]+[.)、）:]\s*)").unwrap());
+// Keep standalone readback markers in the answer material, outside the web search scope.
+static FILE_READBACK_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?i:first marker|last marker|首部标记|尾部标记)\s*[:：]\s*[A-Z]{2,12}-[0-9][A-Z0-9]{2,15}$").unwrap()
+});
+fn is_readback_marker(line: &str) -> bool {
+    let content = PREFIX.replace(line.trim().trim_start_matches(['\u{feff}', '>', ' ', '\t']), "");
+    FILE_READBACK_MARKER.is_match(content.replace("**", "").replace("__", "").replace('`', "").trim())
+}
 static FACT:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(?i)[0-9]|发布|季度|收入|利润|利率|监管|鼠疫|逮捕|限制|召回|PERM|WHO|FBI").unwrap());
 static REPORT_FACT:LazyLock<Regex>=LazyLock::new(||Regex::new(&format!("{}|财报|营收|暂停|批准|拍卖|收益率|创新高|会议|召开|签署|裁决|死亡|隔离",FACT.as_str())).unwrap());
 static REPORT_META:LazyLock<Regex>=LazyLock::new(||Regex::new("^(?:所有(?:数字|数据|事实|公开说法|事项|要点).*(?:需要|必须|应当|请).*(?:核验|核实|验证|查)|本次待核验(?:要点|事项|范围)|每项.*(?:需要|必须).*(?:核验|核实|验证))").unwrap());
@@ -71,32 +79,90 @@ fn evidence_url(value:&str,wrapped:bool,sources:&BTreeSet<String>)->String {
     direct
 }
 pub fn build(material:&str)->Plan {
-    let mut sections=vec![String::new()];let mut clipped=false;let mut section_code_points=0usize;
+    let mut sections=vec![String::new()];
     for line in material.lines() {
         let trimmed=line.trim();
-        if trimmed.starts_with("以下是附件") || trimmed.starts_with("以下是文件") || trimmed.starts_with("### 附件") || trimmed.starts_with("## 附件") {sections.push(String::new());section_code_points=0;}
-        else {
+        if is_readback_marker(line) { continue; }
+        if ["以下是附件","以下是文件","### 附件","## 附件"].iter().any(|marker|trimmed.starts_with(marker)) {
+            sections.push(String::new());
+        } else {
             let section=sections.last_mut().unwrap();
-            let remaining=600_000usize.saturating_sub(section_code_points);
-            let content=format!("{line}\n");let size=content.chars().count();
-            if size>remaining {clipped=true;}
-            section.extend(content.chars().take(remaining));section_code_points+=size.min(remaining);
+            section.push_str(line);
+            section.push('\n');
         }
     }
     let plans=sections.iter().enumerate().map(|(index,s)|(index.max(1),build_section(s))).filter(|(_,p)|!p.items.is_empty()).collect::<Vec<_>>();
     let mut items=Vec::new();
-    for index in 0..plans.iter().map(|(_,p)|p.items.len()).max().unwrap_or(0) {for (file_ordinal,plan) in &plans {if let Some(item)=plan.items.get(index) {let mut item=item.clone();item.id=format!("A{}",items.len()+1);item.file_ordinal=*file_ordinal;item.ordinal_within_file=index+1;items.push(item);}}}
-    Plan {items,limited:clipped || plans.iter().any(|(_,p)|p.limited)}
+    let mut distinct=BTreeSet::new();
+    for index in 0..plans.iter().map(|(_,p)|p.items.len()).max().unwrap_or(0) {for (file_ordinal,plan) in &plans {if let Some(item)=plan.items.get(index) {
+        if !distinct.insert((item.query.trim_end_matches(['。','？','?']).to_owned(),item.urls.clone())) {continue;}
+        let mut item=item.clone();item.id=format!("A{}",items.len()+1);item.file_ordinal=*file_ordinal;item.ordinal_within_file=index+1;items.push(item);}}}
+    Plan {items,limited:plans.iter().any(|(_,p)|p.limited)}
 }
-fn build_section(material:&str)->Plan {
+// This projection never replaces the original material in the final answer.
+fn search_rows(input:&str)->String {
+    if input.trim_start().starts_with('{') || input.trim_start().starts_with("[{") {return input.into();}
+    let prefix_time=Regex::new(r"^\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:\s*(?:-->|[-–—~至])\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?)?\]?(?:\s+|$)").unwrap();
+    let clock=Regex::new(r"^\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:\s*(?:-->|[-–—~至])\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?)?\]?$").unwrap();
+    let file=Regex::new(r"(?i)^(?:#{1,6}\s*)?(?:(?:附件|文件名?|标题)\s*[:：]\s*)?[^/|。！？]{1,240}\.(?:md|txt|srt|vtt|pdf|docx?)$").unwrap();
+    let dash=Regex::new(r"^:?-{2,}:?$").unwrap();
+    fn cells(line:&str)->Vec<&str>{line.trim().trim_matches('|').split('|').map(|v|v.trim().trim_matches(['*','`']).trim()).collect()}
+    let separator=|line:&str| line.contains('|') && cells(line).iter().all(|v|dash.is_match(v));
+    let lines=input.lines().collect::<Vec<_>>();
+    let mut timeline=false;
+    let fragments=lines.iter().enumerate().filter_map(|(i,&line)|{
+        if file.is_match(line.trim().trim_matches(['*','`']).trim()){return None;}
+        if !line.contains('|'){
+            timeline=false;
+            let trimmed=line.trim();
+            if trimmed.chars().all(|c|c.is_ascii_digit()) && lines.get(i+1).is_some_and(|s|clock.is_match(s.trim())) {return None;}
+            if clock.is_match(trimmed){return None;}
+            if prefix_time.is_match(trimmed) || i>0 && clock.is_match(lines[i-1].trim()) {
+                return Some(format!("\x01{}",prefix_time.replace(trimmed,"").trim()));
+            }
+            return Some(line.to_owned());
+        }
+        if separator(line){return None;}
+        let fields=cells(line);
+        if lines.get(i+1).is_some_and(|v|separator(v)){
+            timeline=fields.iter().any(|v|matches!(*v,"时间"|"时间轴"|"时间码"|"时间戳"|"时间段"|"时码"|"起止时间"|"Timestamp"|"Time"))
+                || lines.get(i+2).is_some_and(|v|cells(v).iter().any(|c|clock.is_match(c)));
+            if timeline{return None;}
+        }
+        if !timeline && !fields.iter().any(|v|clock.is_match(v)){return Some(line.to_owned());}
+        let text=fields.into_iter().filter(|v|!v.is_empty() && !clock.is_match(v)).collect::<Vec<_>>().join("，");
+        (!text.is_empty()).then(||format!("\x01{text}"))
+    });
+    let mut output=Vec::new();
+    let mut phrase=String::new();
+    fn flush(phrase:&mut String,output:&mut Vec<String>){
+        if !phrase.is_empty(){output.push(format!("- {phrase}"));phrase.clear();}
+    }
+    for row in fragments {
+        let Some(value)=row.strip_prefix('\x01') else {flush(&mut phrase,&mut output);output.push(row);continue;};
+        if PRIVATE.is_match(value) || PERSONAL.is_match(value){flush(&mut phrase,&mut output);continue;}
+        if phrase==value {continue;}
+        if phrase.encode_utf16().count()+value.encode_utf16().count()>240 || FACT.is_match(&phrase) && FACT.is_match(value) {flush(&mut phrase,&mut output);}
+        if phrase.ends_with(|c:char|c.is_ascii_alphanumeric()) && value.starts_with(|c:char|c.is_ascii_alphanumeric()){phrase.push(' ');}
+        phrase.push_str(value);
+        if phrase.ends_with(['。','！','？','!','?','；',';']) {flush(&mut phrase,&mut output);}
+    }
+    flush(&mut phrase,&mut output);
+    output.join("\n")
+}
+fn build_section(input:&str)->Plan {
+    let projected=search_rows(input);
+    let material=projected.as_str();
     let material=if regex::Regex::new(r"(?i)<(?:!doctype html|html|body|p|div|article)(?:[ >])").unwrap().is_match(material) {
         let without_scripts=regex::Regex::new(r"(?is)<(script|style)[^>]*>.*?</(?:script|style)\s*>").unwrap().replace_all(material," ");
         regex::Regex::new(r"(?s)<[^>]*>").unwrap().replace_all(&without_scripts," ").into_owned()
     }else{material.to_owned()};
     if let Some(plan)=numbered_topic_plan(&material) {return plan;}
-    let clipped=structured_records(&material.chars().take(600_000).collect::<String>());
+    let records=structured_records(&material);
+    let mut seen=BTreeSet::new();
     let mut entries=Vec::<(String,Vec<String>)>::new();let mut link_target_valid=false;
-    for line in clipped.lines().map(|line|line.trim().trim_start_matches('\u{feff}')) {
+    for line in records.lines().map(|line|line.trim().trim_start_matches('\u{feff}')) {
+        if is_readback_marker(line) { continue; }
         if Regex::new(r"^(?:工作表\s+[0-9]+|第\s*[0-9]+\s*页)$").unwrap().is_match(line){continue;}
         if line.starts_with("附件待核验要点") || line=="本机 PDF 文本层" || line.starts_with("本次问题：") || line.starts_with("必要问题上下文：") {continue;}
         if line.is_empty() || line.starts_with("```") || line=="---" || line.starts_with("以下是文件") || line.starts_with("### 附件") || line.starts_with("## 附件") {continue;}
@@ -110,10 +176,10 @@ fn build_section(material:&str)->Plan {
         if query.starts_with("无公开事实") || query.starts_with("没有公开待核验事项") {continue;}
         if query.is_empty() || matches!(query.as_str(),"公开报告"|"模拟报告"|"公开模拟报告"|"材料中的原始观点"|"下一步核对清单") || query.starts_with("每周订阅内容") || query.starts_with("大家好") {continue;}
         if link_target_valid && !PREFIX.is_match(line) && entries.last().is_some_and(|e|e.0.chars().count()<=48 && !e.0.ends_with(['。','!','?'])) {
-            let last=entries.pop().unwrap();let combined=format!("{}：{query}",last.0);
-            for (index,part) in chunks(&combined).into_iter().enumerate() {let mut links=urls.clone();if index==0 {links.extend(last.1.clone());}entries.push((part,links));}continue;
+            let last=entries.pop().unwrap();seen.remove(&last.0);let combined=format!("{}：{query}",last.0);
+            for (index,part) in chunks(&combined).into_iter().enumerate() {let mut links=urls.clone();if index==0 {links.extend(last.1.clone());}seen.insert(part.clone());entries.push((part,links));}continue;
         }
-        for clue in chunks(&query) {if !entries.iter().any(|e|e.0==clue) {entries.push((clue,urls.clone()));}}
+        for clue in chunks(&query) {if seen.insert(clue.clone()) {entries.push((clue,urls.clone()));}}
         link_target_valid=true;
     }
     let limited=false;
@@ -156,9 +222,7 @@ fn numbered_topic_plan(material:&str)->Option<Plan> {
     Some(Plan{items,limited:false})
 }
 fn flush_fact_paragraph(title:&str,paragraph:&mut String,urls:&mut Vec<String>,items:&mut Vec<Item>)->Vec<usize> {
-    let text=std::mem::take(paragraph);let mut sentences=Vec::new();let mut part=String::new();
-    for c in text.trim().chars() {part.push(c);if "。！？!?；;".contains(c) {if !part.trim().is_empty(){sentences.push(part.trim().to_owned());}part.clear();}}
-    if !part.trim().is_empty(){sentences.push(part.trim().to_owned());}
+    let sentences=sentences_at(&std::mem::take(paragraph),"。！？!?；;");
     let context=sentences.first().cloned().unwrap_or_default();let context_clue=context.chars().take(96).collect::<String>();let mut group=Vec::new();
     for sentence in sentences {
         if sentence.trim().is_empty() || REPORT_META.is_match(&sentence) {continue;}
@@ -173,10 +237,28 @@ fn flush_fact_paragraph(title:&str,paragraph:&mut String,urls:&mut Vec<String>,i
 fn search_directive(text:&str)->bool {
     Regex::new(r"^(?:请|必须|应当|需要|要求|本次|用户要求|操作要求|核对要求|联网要求|来源要求).{0,30}(?:联网|搜索|检索|核验|核对|回答|分析|来源)").unwrap().is_match(text)
 }
-fn chunks(value:&str)->Vec<String> {
-    // Each semantic query owns its own source budget, so a later entity cannot
-    // lose its evidence to an earlier entity in the same long paragraph.
-    crate::independent_web_search_v1::queries(value).unwrap_or_else(|_|vec![value.to_owned()])
+fn chunks(value:&str)->Vec<String> { sentences_at(value,"。！？!?") }
+fn sentences_at(value:&str,boundaries:&str)->Vec<String> {
+    let mut sentences=Vec::new();let mut part=String::new();
+    for c in value.trim().chars() {part.push(c);if boundaries.contains(c) {if !part.trim().is_empty(){sentences.push(part.trim().to_owned());}part.clear();}}
+    if !part.trim().is_empty(){sentences.push(part.trim().to_owned());}
+    sentences.into_iter().flat_map(|sentence| {
+        if sentence.encode_utf16().count()<=8192 {return vec![sentence]}
+        let mut start=0;
+        let mut units=0;
+        let mut pieces=Vec::new();
+        for (offset,ch) in sentence.char_indices() {
+            units+=ch.len_utf16();
+            if units>=1024 && "，、；：".contains(ch) {
+                let end=offset+ch.len_utf8();
+                pieces.push(sentence[start..end].to_owned());
+                start=end;
+                units=0;
+            }
+        }
+        if start<sentence.len() {pieces.push(sentence[start..].to_owned());}
+        pieces
+    }).collect()
 }
 
 fn structured_records(material:&str)->String {
@@ -196,7 +278,7 @@ fn structured_records(material:&str)->String {
                     let value=&object[*key];
                     if value.is_object() || value.is_array() || value.is_null() {return None;}
                     let text=format!("{key}：{}",value.as_str().map(ToOwned::to_owned).unwrap_or_else(||value.to_string()));
-                    if PRIVATE.is_match(&text) || PERSONAL.is_match(&text) {return None;}
+                    if PRIVATE.is_match(&text) || PERSONAL.is_match(&text) || is_readback_marker(&text) {return None;}
                     if let Some(url)=value.as_str().filter(|s|s.starts_with("http")) {if let Some(url)=public_url(url) {links.push(url);}return None;}
                     Some(text)
                 }).collect::<Vec<_>>();
@@ -231,6 +313,9 @@ impl Plan {
         self.evidence_collect_with_limit(raw,source_urls,allow_unverified,500,out)
     }
     pub fn evidence_collect_with_limit(&self,raw:&str,source_urls:&[String],allow_unverified:bool,summary_limit:usize,out:&mut BTreeMap<String,String>)->Option<String> {
+        self.decode_rows(raw,source_urls,allow_unverified,summary_limit,out,false)
+    }
+    pub fn decode_rows(&self,raw:&str,source_urls:&[String],allow_unverified:bool,summary_limit:usize,out:&mut BTreeMap<String,String>,attachment_batch:bool)->Option<String> {
         if self.items.is_empty() {return Some(raw.into());}
         let sources=source_urls.iter().filter_map(|s|public_url(s)).collect::<BTreeSet<_>>();
         let clean=raw.trim().strip_prefix("```json").or_else(||raw.trim().strip_prefix("```")).unwrap_or(raw.trim()).trim_end().trim_end_matches("```").trim();
@@ -252,7 +337,8 @@ impl Plan {
                 let explicit_gap=!sources.is_empty() && mentions_topic && Regex::new(r"^(?:\*{1,2})?(?:缺口|资料充分[，,、]?[ \t]*无关键缺口|证据不足|资料不足)(?:\*{1,2})?[ \t]*[：:]?").unwrap().is_match(body);
                 let status=Regex::new("与材料矛盾|部分(?:已)?(?:核实|属实)|已核实|未核实|已检索").unwrap().find(&prefix).map(|m|m.as_str()).unwrap_or(if explicit_gap || allow_unverified && self.items.len()==1 && !sources.is_empty() && mentions_topic {"未核实"} else {"invalid"});
                 let qualified=status=="已核实" && body.lines().find(|l|l.contains(status)).is_some_and(|l|Regex::new("部分|未核实|未证实|未确认|未核验").unwrap().is_match(l));
-                let without_citations=citation.replace_all(body," ");
+                let row_body=if attachment_batch && self.items.len()>1 {body.split_once("\n\n来源：").map_or(body,|(head,tail)|if tail.trim_start().starts_with("- ["){head}else{body})}else{body};
+                let without_citations=citation.replace_all(row_body," ");
                 let urls=token.find_iter(&without_citations).map(|m|evidence_url(m.as_str(),m.start()>0 && without_citations.as_bytes()[m.start()-1]==b'(',&sources)).collect::<Vec<_>>();
                 let summary=source_line.replace_all(&token.replace_all(&citation.replace_all(body,""),""),"").trim().to_owned();
                 serde_json::json!({"id":h.get(1).or_else(||h.get(2)).unwrap().as_str(),"status":match status {"已核实"=>if qualified {"unverified"} else {"verified"},"与材料矛盾"=>"contradicted","已检索"=>"retrieved","未核实"|"部分核实"|"部分已核实"|"部分属实"|"部分已属实"=>"unverified",_=>"invalid"},"summary":summary,"urls":urls})
@@ -276,6 +362,39 @@ impl Plan {
             && rows[0]["id"]=="A1" && self.items[0].id!="A1"
             && Regex::new(r"[0-9]+(?:\.[0-9]+)+").unwrap().find_iter(&self.items[0].query).all(|m|clean.contains(m.as_str())) {
             rows[0]["id"]=serde_json::json!(self.items[0].id);
+        }
+        if attachment_batch && self.items.len()>1 {
+            // A reset is admissible only with the complete local sequence, no ID overlap
+            // and a unique exact claim in each accepted row, independent of the URL.
+            let reset=rows.len()==self.items.len() && rows.iter().enumerate().all(|(i,row)|
+                row["id"]==format!("A{}",i+1) && self.items.iter().all(|v|row["id"]!=v.id));
+            let negative=Regex::new("(?i)未查询|没有查询|未检索|尚未检索|未搜索|没有搜索|尚未搜索|未覆盖|not searched|not queried").unwrap();
+            let urls=Regex::new(r"(?i)https?://\S+").unwrap();
+            let mut valid=Vec::new();
+            for (i,item) in self.items.iter().enumerate() {
+                let mut row=if reset {rows[i].clone()} else {
+                    let mut found=rows.iter().filter(|v|v["id"]==item.id);
+                    let Some(row)=found.next() else {continue;};
+                    if found.next().is_some(){continue;}
+                    row.clone()
+                };
+                let Some(text)=row["summary"].as_str() else {continue;};
+                let summary=urls.replace_all(text," ").to_lowercase();
+                if reset {
+                    let matches=self.items.iter().filter(|v|summary.contains(&v.query.trim_end_matches(['。','！','？']).to_lowercase())).map(|v|&v.id).collect::<Vec<_>>();
+                    if matches!=vec![&item.id] || item.query.chars().count()<4 {continue;}
+                }
+                let matched=row["urls"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(public_url).filter(|url|sources.contains(url)).collect::<Vec<_>>();
+                if negative.is_match(&summary) || matched.is_empty() || summary.trim().is_empty() || summary.chars().count()>summary_limit {continue;}
+                row["id"]=serde_json::json!(item.id);
+                let single=Plan{items:vec![item.clone()],limited:false};
+                let mut entries=BTreeMap::new();
+                single.evidence_collect_with_limit(&serde_json::json!({"items":[row]}).to_string(),&matched,true,summary_limit,&mut entries);
+                if let Some(text)=entries.remove(&item.id).filter(|s|s.lines().any(|line|line.strip_prefix("来源：").is_some_and(|u|matched.iter().any(|v|v==u)))) {
+                    valid.push(text.clone());out.insert(item.id.clone(),text);
+                }
+            }
+            return (!valid.is_empty()).then(||valid.join("\n\n"));
         }
         if rows.len()!=self.items.len(){return None;}
         let mut results=BTreeMap::<String,String>::new();let mut checked=0;
@@ -318,6 +437,34 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn formatted_readback_markers_are_excluded_without_dropping_public_identifiers() {
+        let cases: Value = serde_json::from_str(include_str!("../../../protocol/fixtures/attachment-readback-marker-cases-v1.json")).unwrap();
+        for kind in ["markdown", "structured"] {
+            let plan = build(cases[kind].as_str().unwrap());
+            assert_eq!(plan.items.len(), 1, "{kind}");
+            let query = plan.query_text();
+            assert!(query.contains("Python 3.14.0"));
+            assert!(!query.contains("RIME-836Q"));
+            assert!(!query.contains("JADE-519V"));
+        }
+        assert!(build(cases["publicIdentifier"].as_str().unwrap()).query_text().contains("RFC 9110"));
+    }
+
+    #[test]
+    fn file_roundtrip_markers_stay_outside_web_search_scope() {
+        let material = include_str!("../../../protocol/fixtures/nanfeng-public-acceptance-b7f2.md");
+        let plan = build(material);
+        let queries: Vec<_> = plan.items.iter().map(|item| item.query.as_str()).collect();
+        assert_eq!(queries, ["Public task: Verify the Python 3.14.0 release date on python.org."]);
+        let numbered = build(&format!("# 1. Python\n{material}\n# 2. Linux\nLinux 6.1 release."));
+        assert_eq!(numbered.items.len(), 2);
+        let queries = numbered.query_text();
+        assert!(!queries.contains("RIME-836Q"));
+        assert!(!queries.contains("JADE-519V"));
+        assert!(queries.contains("Linux 6.1"));
+    }
+
+    #[test]
     fn ordinary_topic_carries_search_information_without_truth_verdict() {
         let result=build("印象派").evidence("[A1] 已检索\n印象派关注现代生活与光影。\n来源：https://www.metmuseum.org/essays/impressionism", &["https://www.metmuseum.org/essays/impressionism".into()]).unwrap();
         assert!(result.contains("已检索"));assert!(!result.contains("证据不足"));assert!(!result.contains("已核实"));
@@ -348,7 +495,8 @@ mod tests {
         let facts=build(&topic_material);assert_eq!(facts.items.len(),12);
         let old_topics=json!({"items":(1..=6).map(|i|json!({"id":format!("A{i}"),"status":"verified","summary":"示例公司财报已发布。","urls":["https://example.org/report"]})).collect::<Vec<_>>()});
         assert!(facts.evidence(&old_topics.to_string(),&["https://example.org/report".into()]).is_none());
-        let multiple=build(&format!("以下是附件 first.md 转换内容：\n{topic_material}\n以下是附件 second.md 转换内容：\n{topic_material}"));
+        let multiple=build(&format!("以下是附件 first.md 转换内容：\n{topic_material}\n以下是附件 second.md 转换内容：\n{}",topic_material.replace("示例公司","另一公司")));
+        assert_eq!(build(&format!("{topic_material}\n以下是附件 duplicate.md 转换内容：\n{topic_material}")).items.len(),12);
         assert_eq!(multiple.items.len(),24);assert_eq!(multiple.items.iter().map(|item|item.id.clone()).collect::<Vec<_>>(),(1..=24).map(|i|format!("A{i}")).collect::<Vec<_>>());
         assert_eq!(multiple.items.iter().take(4).map(|item|item.file_ordinal).collect::<Vec<_>>(),vec![1,2,1,2]);
         assert_eq!(multiple.items.iter().take(4).map(|item|item.ordinal_within_file).collect::<Vec<_>>(),vec![1,1,2,2]);
@@ -468,7 +616,12 @@ mod tests {
     #[test]
     fn clipped_or_private_material_does_not_claim_full_or_wrong_link_coverage() {
         let plan=build(&format!("(1) Python 3.14.0在2025年发布。\n{}\n(2) Rust 1.90.0在2025年发布。","无".repeat(600_001)));
-        assert!(plan.limited);
+        assert!(!plan.limited);
+        assert!(plan.items.last().unwrap().query.contains("Rust 1.90.0"));
+        let paragraph=(1..=1800).map(|i|format!("第{i}组公开数据，")).collect::<String>()+"最后一组。";
+        let split=build(&paragraph);
+        assert_eq!(paragraph,split.items.iter().map(|item|item.query.as_str()).collect::<String>());
+        assert!(split.items.iter().all(|item|item.query.encode_utf16().count()<=8192));
         let plan=build("(1) Python 3.14.0在2025年发布。\n私密事项：内部项目2026年收入。\n相关链接：https://private.example.test/report");
         assert!(plan.items[0].urls.is_empty());
     }

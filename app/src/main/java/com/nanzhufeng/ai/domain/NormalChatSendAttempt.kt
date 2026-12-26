@@ -46,5 +46,10 @@ interface NormalChatSendAttemptStore {
     /** Any process-interrupted in-flight request has an unknown server outcome until the user decides. */
     fun markInterruptedAsUnknown(updatedAt: Instant): Int
     fun loadSearchCheckpoint(id:NormalChatSendAttemptId,fingerprint:String,itemId:String):NormalChatSearchCheckpoint? = null
+    fun priorSearchItems(id:NormalChatSendAttemptId):Set<String> = emptySet()
+    fun searchBudget(id:NormalChatSendAttemptId): RetrievalBudget? = null
+    fun saveSearchBatch(id:NormalChatSendAttemptId, assistant:MessageNodeId?, rows:List<NormalChatSearchCheckpoint>, reused:Boolean, budget:RetrievalBudget?=null) {
+        if (!reused) rows.forEach { saveSearchCheckpoint(id,it) }
+    }
     fun saveSearchCheckpoint(id:NormalChatSendAttemptId,value:NormalChatSearchCheckpoint) {}
 }

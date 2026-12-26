@@ -98,9 +98,31 @@ class OctoberModelUpgradeTest {
         assertNull(snapshot.modelFor(ModelPresetId.CLAUDE_OPUS_5))
         assertEquals("Opus 5", composerModelShortNameForUser("Claude Opus 5"))
     }
+    @Test fun `OpenRouter Claude 5 point 6 requires exact IDs and keeps previous versions distinct`() {
+        val parsed = com.nanzhufeng.ai.data.OpenRouterCatalogJsonParser.parse(
+            java.io.File("../protocol/fixtures/model-upgrade-20261009.json").readBytes(),
+        )
+        val verifier = OpenRouterRegistrySnapshotVerifier()
+        val now = java.time.Instant.parse("2026-12-22T00:00:00Z")
+        val oldCatalog = verifier.verify(OpenRouterCatalogResponse(parsed, null), now)!!
+        for ((old, current, name) in listOf(
+            Triple(ModelPresetId.CLAUDE_OPUS_5_5, ModelPresetId.CLAUDE_OPUS_5_6, "opus"),
+            Triple(ModelPresetId.CLAUDE_SONNET_5_5, ModelPresetId.CLAUDE_SONNET_5_6, "sonnet"),
+        )) {
+            val legacy = parsed.single { it.id == "anthropic/claude-$name-5.5" }
+            val updated = legacy.copy(id = "anthropic/claude-$name-5.6")
+            assertNull(oldCatalog.modelFor(current))
+            val newCatalog = verifier.verify(OpenRouterCatalogResponse(parsed + updated, null), now)!!
+            assertEquals(updated.id, newCatalog.modelFor(current)?.id)
+            assertEquals(legacy.id, newCatalog.modelFor(old)?.id)
+            assertEquals(current, NanfengModelServiceCatalog.currentPreset(old))
+            assertTrue(NanfengModelServiceCatalog.chatPresets.none { it.id == old })
+        }
+    }
+
     @Test fun `current menus contain new daily models and Sol immediately before DeepSeek Pro`() {
         val daily = ComposerModelRoutingCatalog.daily.flatMap { it.routes }.map { it.name }
-        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_5", "GPT_6_LUNA", "GEMINI_HELIUM")))
+        assertTrue(daily.containsAll(listOf("CLAUDE_SONNET_5_6", "GPT_6_LUNA", "GEMINI_HELIUM")))
         assertFalse(daily.contains("GEMINI_3_8_FLASH"))
         assertFalse(daily.contains("GEMINI_4_HYDROGEN"))
         assertEquals("Gemini 3.8", composerModelShortNameForUser("Gemini 3.8 Flash"))
@@ -108,11 +130,11 @@ class OctoberModelUpgradeTest {
         val deep = ComposerModelRoutingCatalog.deep.flatMap { it.routes }.map { it.name }
         assertEquals(deep.indexOf("DEEPSEEK_V4_PRO") - 1, deep.indexOf("GPT_6_2_SOL"))
         assertFalse(deep.contains("GPT_5_6_SOL"))
-        assertTrue(deep.contains("CLAUDE_OPUS_5_5"))
+        assertTrue(deep.contains("CLAUDE_OPUS_5_6"))
     }
 
     @Test fun `new Claude efforts apply to explicit choices and Auto presets without losing web search`() {
-        for ((id, effort) in listOf("CLAUDE_SONNET_5_5" to "high", "CLAUDE_OPUS_5_5" to "medium")) {
+        for ((id, effort) in listOf("CLAUDE_SONNET_5_6" to "high", "CLAUDE_OPUS_5_6" to "medium")) {
             val preset = ModelPresetId.valueOf(id)
             val choice = ComposerModelRoutingCatalog.choices.single { preset in it.routes }
             assertEquals(effort, OpenRouterDeepReasoningPolicy.forChoice(choice).reasoningEffort?.wireValue)

@@ -1,0 +1,14 @@
+{
+  "items": 20,
+  "cases": [
+    {"currency": "USD", "micros": [100,100,100,100,100], "calls": 5},
+    {"currency": "USD", "micros": [2500,2500,2500,2500], "calls": 4},
+    {"currency": "USD", "micros": [100,4800,1000], "calls": 3},
+    {"currency": "USD", "micros": [100,9000000], "calls": 2},
+    {"currency": "USD", "micros": [100,null], "calls": 2},
+    {"currency": "USD", "micros": [null], "calls": 1},
+    {"currency": "CNY", "micros": [100,100,100,100,100], "calls": 5},
+    {"currency": "CNY", "micros": [30000,30000], "calls": 2},
+    {"currency": "CNY", "micros": [9223372036854775807], "calls": 1}
+  ]
+}

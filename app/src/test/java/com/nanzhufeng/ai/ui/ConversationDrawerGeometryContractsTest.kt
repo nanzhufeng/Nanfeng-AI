@@ -19,7 +19,7 @@ class ConversationDrawerGeometryContractsTest {
 
         assertTrue(drawer.contains(".fillMaxSize()\n                        .conversationDrawerMotion"))
         assertTrue(drawer.contains(".then(closedDrawerSemanticsModifier)"))
-        assertTrue(drawer.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerBaseSurface)"))
+        assertTrue(drawer.contains(".conversationDrawerBackdrop(drawerState, ConversationDrawerFrostTint)"))
         assertTrue(drawer.contains(".conversationDrawerMotion(drawerState)"))
         assertTrue(source.contains("Modifier.fillMaxSize().statusBarsPadding().padding("))
         assertTrue(row.contains("val baseRowHeight = if (batchEditing) 44.dp else 36.dp"))

@@ -101,7 +101,7 @@ pub async fn execute_attachment_cached(
     let plan=scope::from_messages(&parent.messages);let planned=plan.items.len();
     let mut all_queries=Vec::new();let mut stop=None;
     for item in &plan.items {match queries(&item.query) {Ok(q)=>all_queries.push(q),Err(code)=>{stop=Some(code);break;}}}
-    if all_queries.iter().map(Vec::len).sum::<usize>()>48 {stop=Some("WEB_SEARCH_BUDGET_EXHAUSTED");}
+    if all_queries.iter().map(Vec::len).sum::<usize>()>crate::attachment_web_search_execution_v1::MAX_CALLS {stop=Some("WEB_SEARCH_BUDGET_EXHAUSTED");}
     if planned==0 {stop=Some("WEB_SEARCH_QUERY_EMPTY");}
     let start=std::time::Instant::now();let mut covered=0;let mut body=String::new();let mut native_sources=Vec::new();
     if stop.is_none() {
@@ -122,7 +122,7 @@ pub async fn execute_attachment_cached(
                         let sources=chosen.iter().map(|s|{let mut s=(*s).clone();s["content"]=json!(excerpt(s["content"].as_str().unwrap(),&q,500/chosen.len().max(1)));s}).collect::<Vec<_>>();
                         cache.put(&cache_key,ServiceEvidence{service:SERVICE_ID.into(),engine:ENGINE_ID.into(),plan_version:PLAN_VERSION.into(),query:q,call_id:call_id.clone(),sources:sources.clone(),elapsed_ms:result.elapsed_ms})?;
                         found.extend(sources);},
-                    Err(failure)=>{audit(&call_id,None,Some(&failure))?;match failure {
+                    Err(failure)=>{audit(&call_id,None,Some(&failure))?;if failure.stops_followup(){return Err(failure);}match failure {
                         Failure::Cancelled=>return Err(Failure::Cancelled),
                         Failure::Explicit{code,..}|Failure::Quantified{code,..}|Failure::Unknown{code}=>{stop=Some(code);item_complete=false;break;}
                     }}

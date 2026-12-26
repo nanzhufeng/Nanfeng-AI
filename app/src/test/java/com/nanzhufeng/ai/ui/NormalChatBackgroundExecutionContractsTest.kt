@@ -19,7 +19,10 @@ class NormalChatBackgroundExecutionContractsTest {
         }
         assertTrue(viewModel.contains("normalChatBackgroundExecution.ownsExecution()"))
         assertTrue(viewModel.contains("NormalChatBackgroundOperation.SEND"))
-        assertTrue(viewModel.contains("NormalChatBackgroundOperation.RETRY"))
+        assertTrue(viewModel.contains("normalChatBackgroundExecution.beginRetry(id,additionalMicros,approvalKey)"))
+        assertTrue(service.contains("NormalChatBackgroundOperation.RETRY"))
+        assertTrue(service.contains("additionalMicros=intent.getLongExtra(\"RETRIEVAL_GRANT\""))
+        assertTrue(service.contains("intent.getStringExtra(\"RETRIEVAL_APPROVAL\")"))
         assertTrue(viewModel.contains("normalChatBackgroundExecution.cancel(visibleRuntime.conversationId)"))
         assertTrue(viewModel.contains("normalChatBackgroundExecution.runningConversationIds()"))
         assertTrue(viewModel.contains("runningConversationIds = projectedRunningConversationIds"))

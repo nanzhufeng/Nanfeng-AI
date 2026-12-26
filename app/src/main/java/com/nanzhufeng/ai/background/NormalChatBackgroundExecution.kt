@@ -36,6 +36,8 @@ enum class NormalChatBackgroundOperation { SEND, RETRY }
 /** Starts the Android foreground-service execution owner using only opaque local ids. */
 interface NormalChatBackgroundExecution {
     fun begin(conversationId: ConversationId, operation: NormalChatBackgroundOperation = NormalChatBackgroundOperation.SEND, authorization: NormalChatEgressAuthorization? = null): Boolean
+    fun beginRetry(id:ConversationId, amount:Long, key:String):Boolean =
+        amount==0L && begin(id,NormalChatBackgroundOperation.RETRY)
     fun cancel(conversationId: ConversationId)
     fun ownsExecution(): Boolean
     fun isRunning(conversationId: ConversationId): Boolean
@@ -52,7 +54,12 @@ object NoopNormalChatBackgroundExecution : NormalChatBackgroundExecution {
 }
 
 class AndroidNormalChatBackgroundExecution(private val context: Context, private val dataArea: ConversationSurface = ConversationSurface.CHAT) : NormalChatBackgroundExecution {
-    override fun begin(conversationId: ConversationId, operation: NormalChatBackgroundOperation, authorization: NormalChatEgressAuthorization?): Boolean = runCatching {
+    override fun begin(conversationId: ConversationId, operation: NormalChatBackgroundOperation, authorization: NormalChatEgressAuthorization?): Boolean =
+        start(conversationId,operation,authorization,0,null)
+    override fun beginRetry(id:ConversationId, amount:Long, key:String) =
+        start(id,NormalChatBackgroundOperation.RETRY,null,amount,key)
+
+    private fun start(conversationId:ConversationId,operation:NormalChatBackgroundOperation,authorization:NormalChatEgressAuthorization?,amount:Long,key:String?):Boolean = runCatching {
         context.startForegroundService(
             Intent(context, if (dataArea == ConversationSurface.CHAT) NormalChatGenerationForegroundService::class.java else WorkChatGenerationForegroundService::class.java)
                 .setAction(NormalChatGenerationForegroundService.ACTION_BEGIN)
@@ -66,6 +73,9 @@ class AndroidNormalChatBackgroundExecution(private val context: Context, private
                 .putExtra(NormalChatGenerationForegroundService.EXTRA_EGRESS_MODELS, authorization?.recipientPresets?.map { authorization.recipientModelIds.getValue(it) }?.toTypedArray())
                 .putExtra(NormalChatGenerationForegroundService.EXTRA_EGRESS_AUX_PRESETS, authorization?.auxiliaryRecipientModelIds?.keys?.map { it.name }?.toTypedArray())
                 .putExtra(NormalChatGenerationForegroundService.EXTRA_EGRESS_AUX_MODELS, authorization?.auxiliaryRecipientModelIds?.values?.toTypedArray())
+                .putExtra("RETRIEVAL_GRANT",authorization?.retrievalGrantMicros ?: amount)
+                .putExtra("RETRIEVAL_APPROVAL",key)
+                .putExtra("RETRY_APPROVED_AT",System.currentTimeMillis())
                 .putExtra("EGRESS_AUX_SERVICE_IDS",authorization?.auxiliaryServiceEngines?.keys?.toTypedArray())
                 .putExtra("EGRESS_AUX_SERVICE_ENGINES",authorization?.auxiliaryServiceEngines?.values?.toTypedArray()),
         )
@@ -104,6 +114,7 @@ open class NormalChatGenerationForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<ConversationId, Job>()
     /** UI wake-ups are metadata-only and coalesced; an SSE provider can emit many tiny chunks. */
+    private val trailingProgress = ConcurrentHashMap<ConversationId, Job>()
     private val lastProgressPublishedAtMs = ConcurrentHashMap<ConversationId, Long>()
     private val container by lazy { AppContainer(applicationContext, dataArea = dataArea) }
     private var wakeLock: PowerManager.WakeLock? = null
@@ -157,7 +168,7 @@ open class NormalChatGenerationForegroundService : Service() {
                     val serviceEngines=intent.getStringArrayExtra("EGRESS_AUX_SERVICE_ENGINES").orEmpty().toList()
                     require(serviceIds.size==serviceEngines.size)
                     NormalChatEgressAuthorization(approvedAtEpochMs, fingerprint, version,
-                        requireNotNull(intent.getStringExtra(EXTRA_EGRESS_CHOICE)), presets, presets.zip(modelIds).toMap(), auxiliaryPresets.zip(auxiliaryModels).toMap(),serviceIds.zip(serviceEngines).toMap())
+                        requireNotNull(intent.getStringExtra(EXTRA_EGRESS_CHOICE)), presets, presets.zip(modelIds).toMap(), auxiliaryPresets.zip(auxiliaryModels).toMap(),serviceIds.zip(serviceEngines).toMap(),intent.getLongExtra("RETRIEVAL_GRANT",0L))
                 }.getOrNull()
             }
         // Enter foreground immediately. The count is refreshed after this conversation joins
@@ -185,6 +196,9 @@ open class NormalChatGenerationForegroundService : Service() {
                         )
                         NormalChatBackgroundOperation.RETRY -> container.normalChatOpenRouterExecutor.retryLatestAttempt(
                             conversationId,
+                            additionalMicros=intent.getLongExtra("RETRIEVAL_GRANT",0L),
+                            expectedBudget=if (System.currentTimeMillis()-intent.getLongExtra("RETRY_APPROVED_AT",0L) in 0..300_000)
+                                intent.getStringExtra("RETRIEVAL_APPROVAL") else "expired",
                             // The first running broadcast can precede the durable retry
                             // placeholder. Publish again after it is persisted so the visible
                             // conversation redraws in-place before provider output arrives.
@@ -216,6 +230,7 @@ open class NormalChatGenerationForegroundService : Service() {
                             else -> "UNKNOWN"
                         }, finalCharacters)
                         jobs.remove(conversationId)
+                        trailingProgress.remove(conversationId)?.cancel()
                         lastProgressPublishedAtMs.remove(conversationId)
                         lastTraceAt.remove(conversationId)
                         submittedUserIds.remove(conversationId)
@@ -264,7 +279,20 @@ open class NormalChatGenerationForegroundService : Service() {
             lastTraceAt[conversationId] = now
         }
         val previous = lastProgressPublishedAtMs[conversationId]
-        if (previous != null && now - previous < STREAM_PROGRESS_COALESCE_MS) return
+        if (previous != null && now - previous < STREAM_PROGRESS_COALESCE_MS) {
+            // The last checkpoint of a batch can follow onAccepted immediately, then a long read.
+            trailingProgress.computeIfAbsent(conversationId) {
+                serviceScope.launch(Dispatchers.Main) {
+                    kotlinx.coroutines.delay(STREAM_PROGRESS_COALESCE_MS)
+                    trailingProgress.remove(conversationId)
+                    if (jobs.containsKey(conversationId) && lastProgressPublishedAtMs[conversationId] == previous) {
+                        lastProgressPublishedAtMs[conversationId] = SystemClock.elapsedRealtime()
+                        publishExecutionState(conversationId,running=true,progress=true)
+                    }
+                }
+            }
+            return
+        }
         lastProgressPublishedAtMs[conversationId] = now
         publishExecutionState(conversationId, running = true, progress = true)
     }

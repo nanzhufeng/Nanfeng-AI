@@ -21,8 +21,8 @@
 
 | 预设身份 | 模型 | API ID | 凭据身份 | 选择位置 | 专属规则 |
 |---|---|---|---|---|---|
-| `CLAUDE_OPUS_5_5` | Claude Opus 5.5 | `anthropic/claude-opus-5.5` | `OPENROUTER` | 深度 | OR_OPUS_MEDIUM, CHAT_ATTACHMENT_READING |
-| `CLAUDE_SONNET_5_5` | Claude Sonnet 5.5 | `anthropic/claude-sonnet-5.5` | `OPENROUTER` | 日常 | OR_HIGH, CHAT_ATTACHMENT_READING |
+| `CLAUDE_OPUS_5_6` | Claude Opus 5.6 | `anthropic/claude-opus-5.6` | `OPENROUTER` | 深度 | OR_OPUS_MEDIUM, CHAT_ATTACHMENT_READING |
+| `CLAUDE_SONNET_5_6` | Claude Sonnet 5.6 | `anthropic/claude-sonnet-5.6` | `OPENROUTER` | 日常 | OR_HIGH, CHAT_ATTACHMENT_READING |
 | `GPT_6_2_SOL` | GPT-6.2 Sol | `openai/gpt-6.2-sol` | `OPENROUTER` | 深度 | OR_HIGH, CHAT_ATTACHMENT_READING |
 | `GPT_6_1_TERRA` | GPT-6.1 Terra | `openai/gpt-6.1-terra` | `OPENROUTER` | 日常 | CHAT_ATTACHMENT_READING |
 | `GPT_6_LUNA` | GPT-6 Luna | `openai/gpt-6-luna` | `OPENROUTER` | 日常 | CHAT_ATTACHMENT_READING |
@@ -54,14 +54,14 @@
 
 | 规则 ID | 适用预设 | 规则摘要／权威合同 |
 |---|---|---|
-| CHAT_ATTACHMENT_READING | `CLAUDE_OPUS_5_5`, `CLAUDE_SONNET_5_5`, `GPT_6_2_SOL`, `GPT_6_1_TERRA`, `GPT_6_LUNA`, `GEMINI_HELIUM`, `DEEPSEEK_V4_PRO`, `DEEPSEEK_V4_FLASH`, `MUSE_WONDER`, `GEMINI_4_NEON`, `GLM_5_3`, `GLM_5_3_FLASH`, `QWEN_3_7_PLUS`, `QWEN_4_MAX`, `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON`, `QWEN_3_8_FLASH` | 原生、本机完整提取或准确披露的辅助识读共用准备；图片/PDF由OpenRouter Haiku、音视频由OpenRouter Argon读取，原选模型最终回答；独立材料授权和物理计量，不伪造原生能力，失败停止，UNKNOWN不重发。（[合同](../P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md)） |
+| CHAT_ATTACHMENT_READING | `CLAUDE_OPUS_5_6`, `CLAUDE_SONNET_5_6`, `GPT_6_2_SOL`, `GPT_6_1_TERRA`, `GPT_6_LUNA`, `GEMINI_HELIUM`, `DEEPSEEK_V4_PRO`, `DEEPSEEK_V4_FLASH`, `MUSE_WONDER`, `GEMINI_4_NEON`, `GLM_5_3`, `GLM_5_3_FLASH`, `QWEN_3_7_PLUS`, `QWEN_4_MAX`, `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON`, `QWEN_3_8_FLASH` | 原生、本机完整提取或准确披露的辅助识读共用准备；图片/PDF由OpenRouter Haiku、音视频由OpenRouter Argon读取，原选模型最终回答；独立材料授权和物理计量，不伪造原生能力，失败停止，UNKNOWN不重发。（[合同](../P6D2_CROSS_PLATFORM_COMPOSER_ATTACHMENT_ADAPTER_CONTRACT.md)） |
 | RC_REQUIRED | `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA` | Sol/Astra普通文字Responses使用required、external_web_access=true及include web_search_call.action.sources；附件路径遵循RC_COMPANION，真实来源和返回身份分别验证。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_COMPANION | `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5`, `RELAYCORE_GPT_6_2_SOL`, `RELAYCORE_GPT_6_2_ASTRA`, `RELAYCORE_GEMINI_4_HYDROGEN`, `RELAYCORE_GEMINI_4_CARBON` | 普通文字Sol/Astra自身Responses，其余四款及RC六款联网附件由固定OpenRouter Luna协作Exa Fast限量检索后交回原模型；准确接收方／材料授权，来源、不同币种用量及失败分别保留。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_CLAUDE_EFFORT | `RELAYCORE_OPUS_5_5`, `RELAYCORE_SONNET_5_5` | 普通Messages SSE；Opus medium、Sonnet high，system与完整原材料保留。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_OPUS_ALIAS | `RELAYCORE_OPUS_5_5` | 唯一已验同组别名：claude-opus-5-5→claude-opus-5.5；不是运行时自动fallback。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
 | RC_ASTRA_ADAPTIVE | `RELAYCORE_GPT_6_2_ASTRA` | 简单查询low，复杂查询medium，effort与搜索上下文一致，模型身份保持。（[合同](../RELAYCORE_MODEL_CURRENT_CONTRACT.md)） |
-| OR_OPUS_MEDIUM | `CLAUDE_OPUS_5_5` | OpenRouter reasoning.effort=medium；不套RC的output_config参数。（[合同](../P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md)） |
-| OR_HIGH | `CLAUDE_SONNET_5_5`, `GPT_6_2_SOL` | 当前OpenRouter默认high；联网不能删除reasoning字段。（[合同](../P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md)） |
+| OR_OPUS_MEDIUM | `CLAUDE_OPUS_5_6` | OpenRouter reasoning.effort=medium；不套RC的output_config参数。（[合同](../P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md)） |
+| OR_HIGH | `CLAUDE_SONNET_5_6`, `GPT_6_2_SOL` | 当前OpenRouter默认high；联网不能删除reasoning字段。（[合同](../P6G_MODEL_SELECTION_AUTO_ROUTER_CONTRACT.md)） |
 | QWEN_MAX | `QWEN_4_MAX` | Responses enable_thinking=true、reasoning low，上限16384；离线字段由Qwen适配器处理。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
 | GLM_BUDGET | `GLM_5_3`, `GLM_5_3_FLASH` | thinking enabled；内部显式附件检索low，原选最终回答及普通请求max（C12）；Mac输出预算32768，Android受当前profile约束，预算不冒充用量。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |
 | ZHIPU_SCOPE | `GLM_5_3`, `GLM_5_3_FLASH` | 附件要点作为search_query；关闭意图分支并要求实际搜索及来源。（[合同](../C12_MODEL_NETWORK_PARITY_CONTRACT.md)） |

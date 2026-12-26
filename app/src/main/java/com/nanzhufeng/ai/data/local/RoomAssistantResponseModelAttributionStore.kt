@@ -64,6 +64,11 @@ class RoomAssistantResponseModelAttributionStore(
             .groupBy(AssistantResponseModelAttribution::assistantMessageId)
     }
 
+    override fun failedRetrievals(
+        path: List<com.nanzhufeng.ai.domain.MessageNode>,
+        selections: Map<MessageNodeId,List<com.nanzhufeng.ai.domain.ContextSelectionAuditRecord>>,
+    ) = database.failedRetrievalReceipts(path,selections)
+
     override fun listCostedNewestFirst(): List<AssistantResponseModelAttribution> {
         val entities = database.assistantResponseModelAttributionDao().listCostedNewestFirst()
         if (entities.isEmpty()) return emptyList()

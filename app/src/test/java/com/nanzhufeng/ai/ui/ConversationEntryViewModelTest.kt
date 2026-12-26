@@ -106,7 +106,7 @@ class ConversationEntryViewModelTest {
         try {
             runBlocking(Dispatchers.IO) {
                 container.conversationRepository.save(failed)
-                com.nanzhufeng.ai.data.local.RoomNormalChatSendAttemptStore(db).create(NormalChatSendAttempt(NormalChatSendAttemptId("retry-start-fixture"),user,pinned.conversation.id,ProviderId.OPENROUTER,"anthropic/claude-opus-5.5","retry-start-fixture",NormalChatSendAttemptStatus.FAILED,clock.instant(),clock.instant(),safeErrorCode="NETWORK"))
+                com.nanzhufeng.ai.data.local.RoomNormalChatSendAttemptStore(db).create(NormalChatSendAttempt(NormalChatSendAttemptId("retry-start-fixture"),user,pinned.conversation.id,ProviderId.OPENROUTER,"anthropic/claude-opus-5.6","retry-start-fixture",NormalChatSendAttemptStatus.FAILED,clock.instant(),clock.instant(),safeErrorCode="NETWORK"))
             }
             val starts=java.util.concurrent.atomic.AtomicInteger()
             val background=object:com.nanzhufeng.ai.background.NormalChatBackgroundExecution {
